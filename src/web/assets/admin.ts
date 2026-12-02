@@ -160,8 +160,13 @@ export const ADMIN_JS = String.raw`
         if (f.type === "select") {
           dd = HG.dropdown({ options: [{ value: "", label: "（無）" }].concat(f.options || []), value: cur || "" });
           ctl = dd.el;
-        } else { ctl = el("input", { type: "text", maxlength: f.max_length || 50 }); ctl.value = cur || ""; }
-        function current() { return String(dd ? dd.get() : ctl.value).trim(); }
+        } else {
+          var inp = el("input", { type: "text", maxlength: f.max_length || 50 }); inp.value = cur || ""; ctl = inp;
+          // Same related-words list the member sees (系統、中心): opens the whole list on touch, any typed character narrows it.
+          if (f.suggest) ctl = HG.suggestBox(inp, function (q) { return api("GET", "/v1/vocab/suggestions?pool=" + encodeURIComponent(f.suggest) + "&q=" + encodeURIComponent(q)).then(function (r) { return (r.body && r.body.suggestions) || []; }); }, undefined, { openOnFocus: true });
+          ctl.getValue = function () { return inp.value; };
+        }
+        function current() { return String(dd ? dd.get() : ctl.getValue()).trim(); }
         return el("div", { class: "row" }, [el("label", { text: view(f) }),
           el("div", { class: "inline" }, [ctl, el("button", { text: "修改", onclick: function () {
             api("PUT", "/v1/admin/members/" + id + "/amway/" + f.key, { value: current() === "" ? null : current() }).then(function (res) { say(box, res.status === 200, res.status === 200 ? "已修改並通知會員" : errText(res)); });
