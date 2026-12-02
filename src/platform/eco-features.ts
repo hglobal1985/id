@@ -44,7 +44,7 @@ export interface EcoFeatureInfo {
 
 export const DEFAULT_SITES: UptimeSite[] = [
   { name: "行動大學", url: "https://learn.hglobal1985.com/api/v2/version" },
-  { name: "繳作業系統", url: "https://check.hglobal1985.com/version" },
+  { name: "繳作業系統", url: "https://homework.hglobal1985.com/api/version" },
   { name: "會員中心", url: "https://id.hglobal1985.com/v1/health" },
 ];
 
