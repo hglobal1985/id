@@ -212,3 +212,6 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 會員刪除帳號：App 設定頁的確認視窗要手動輸入 ok（串接指令三、20），然後 `POST /v1/me/delete-account`（Bearer Access Token，body `{}`）；不再需要 `/v1/auth/nonce`、`/auth/google/start?purpose=delete_account`、`/v1/auth/reauth`、`reauth_token`（舊版 App 帶了也會被忽略；`/v1/auth/reauth` 端點暫時保留給舊版 App，不再需要）。
 - 後台管理員的危險操作用 passkey 確認（6.21）；**第一把 passkey 任何有效的登入階段都能建立，不再要求剛登入過 Google**；已經有 passkey 後再加新的才要先用 passkey 確認。
 - 新增功能不要再加「請重新登入」的要求，一律用輸入 ok。檢查清單第 36、47 項已更新。
+
+## 6.23 會員編號固定與預設打勾（2026-12-03.1）
+杜杜龍 2026-12-03 決定：①取消勾選「我是Amway會員」時，會員編號回到「固定的那一組隨機編號」（`members.reserved_number_country`／`reserved_number`；第一次隨機產生的那組，打勾時 `rememberRandomNumber` 記下，之後打勾又取消都回到同一組；沒有記錄的舊會員第一次取消時才產生並記下）。②migration 0038 一次性把所有正常會員設為已勾選（之後會員可自己取消）。③App 的基本資料視窗：新會員預設打勾可取消、取消後 Amway 欄位隱藏且可直接關閉；會員編號欄只顯示編號，國家由 App 背景判斷後送出。檢查清單第 48 項。

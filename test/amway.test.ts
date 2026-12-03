@@ -158,7 +158,7 @@ describe("enable switch", () => {
     expect(p.fields.display_name.visibility).toBe("public");
   });
 
-  it("turning the switch off gives a fresh random number (country + 0 + digits); the 'recommended to change' note ends once the member changed it", async () => {
+  it("turning the switch off gives a random number (country + 0 + digits) that is then fixed for every later time; the 'recommended to change' note ends once the member changed it", async () => {
     const m = await member("g-a", "甲");
     const prof = async () => ((await (await call(m, "GET", "/v1/me/profile")).json()) as { fields: { member_number: { value: { country: string; number: string }[]; note?: string } } }).fields.member_number;
     expect((await prof()).note).toBe("隨機產生，不可修改");
@@ -175,9 +175,9 @@ describe("enable switch", () => {
     expect((await prof()).note).toBe("隨機產生，不可修改");
     await enable(m);
     expect((await prof()).note).toBeUndefined();
-    // Every time it is turned off the number is drawn again.
+    // Every time it is turned off the same fixed random number comes back (杜杜龍 2026-12-03).
     const again = (await (await call(m, "PUT", "/v1/me/amway/enabled", { enabled: false })).json()) as { member_number: { number: string }[] };
-    expect(again.member_number[0]?.number).not.toBe(body.member_number[0]?.number);
+    expect(again.member_number[0]?.number).toBe(body.member_number[0]?.number);
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'member_number.reset'").get()?.n).toBe(2);
   });
 
