@@ -520,10 +520,10 @@ describe("logout", () => {
     expect(res.headers.get("location")).toBeNull();
   });
 
-  it("without a redirect shows the signed-out page", async () => {
+  it("without a redirect goes back to the member center home (no old signed-out page)", async () => {
     const res = await req("/oauth/logout");
-    expect(res.status).toBe(200);
-    expect(await res.text()).toContain("已登出");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/");
   });
 });
 

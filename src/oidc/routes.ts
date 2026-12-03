@@ -340,7 +340,8 @@ export function registerOidcRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     }
     clearCookie(c, SESSION_COOKIE);
     if (target) return redirectWith(c, target, { state: q.state });
-    return html(c, messagePage("已登出", "您已安全登出。", { href: "/login", label: "重新登入" }));
+    // 沒有指定要回哪個 App：回到會員中心首頁（現行設計，杜杜龍 2026-12-03：不再顯示舊的深紫色「已登出」頁）。
+    return c.redirect("/", 302);
   });
 }
 
