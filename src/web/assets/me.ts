@@ -502,10 +502,13 @@ export const ME_JS = String.raw`
   // ---- member number (same logic as starry.phd: random, <country><0 + 6 digits>; Amway members may change it) ----
   function numberRow() {
     var f = S.profile.fields.member_number, def = S.def.member_number, canEdit = isAmway();
+    // 會員編號必填、預設空白（杜杜龍 2026-12-03）：Amway 欄位顯示（沒勾「非Amway會員」）而且編號還是系統的隨機編號（customized 不是 true）時，欄位留空、一定要自己填。
+    var mustFill = canEdit && f.customized === false;
     // The note comes from the server: it also knows whether the "recommended to change" reminder is already done for good.
     var note = canEdit ? f.note : (f.note || def.help_when_not_amway);
     function display() {
       var list = numbers();
+      if (mustFill) return el("span", { class: "help", text: "尚未填寫" });
       return el("div", { class: "chips" }, list.map(function (e, i) { return el("span", { class: "badge num", text: pid(e) + (i === 0 ? "（預設）" : "") }); }));
     }
     var cands = el("div");
@@ -523,14 +526,15 @@ export const ME_JS = String.raw`
       function addRow(e) {
         var dd = HG.dropdown({ options: def.options, value: e.country, searchable: true });
         var shown = e.number.indexOf(e.country) === 0 ? e.number.slice(e.country.length) : e.number;
-        var num = el("input", { type: "text", maxlength: 20, inputmode: "numeric", "aria-label": "會員編號", placeholder: "編號" }); num.value = shown;
+        var blank = mustFill && list.children.length === 0;
+        var num = el("input", { type: "text", maxlength: 20, inputmode: "numeric", "aria-label": "會員編號", placeholder: "編號" }); num.value = blank ? "" : shown;
         var row = el("div", { class: "num-line" }, [dd.el, num, max > 1 ? el("button", { type: "button", class: "small", text: "移除", onclick: function () { row.remove(); placePlus(); } }) : null]);
-        row.getValue = function () { return { country: dd.get(), number: num.value === shown ? e.number : num.value }; };
+        row.getValue = function () { return { country: dd.get(), number: blank ? num.value : (num.value === shown ? e.number : num.value) }; };
         list.appendChild(row);
       }
       numbers().forEach(addRow);
       placePlus();
-      return { node: el("div", {}, [list]), typing: false, get: function () { return Array.prototype.map.call(list.children, function (r) { return r.getValue(); }); } };
+      return { node: el("div", {}, [list]), typing: false, get: function () { var v = Array.prototype.map.call(list.children, function (r) { return r.getValue(); }); return mustFill && !String((v[0] || {}).number || "").trim() ? [] : v; } };
     }
     function save(v) {
       return api("PUT", "/v1/me/profile/fields/member_number", { value: v }).then(function (r) {
@@ -553,7 +557,7 @@ export const ME_JS = String.raw`
     function after() {
       api("GET", "/v1/me/profile").then(function (r) { if (r.status === 200) { S.profile = r.body; swap("avatar"); } });
     }
-    var row = makeRow({ label: f.label, note: note, forced: true, display: display, editor: editor, save: save, valid: valid, after: after, noEdit: !canEdit });
+    var row = makeRow({ label: f.label, note: mustFill ? "" : note, required: function () { return mustFill; }, invalidText: "請填寫會員編號（必填）", forced: true, display: display, editor: editor, save: save, valid: valid, after: after, noEdit: !canEdit });
     row.appendChild(cands);
     return row;
   }
