@@ -166,9 +166,11 @@ describe("enable switch", () => {
     expect((await prof()).note).toBe("隨機產生，不可修改");
     await enable(m);
     expect((await prof()).note).toBe("建議修改會員編號");
+    expect(((await (await call(m, "GET", "/v1/me/profile")).json()) as { fields: { member_number: { customized: boolean } } }).fields.member_number.customized).toBe(false);
     // Changing it once ends the reminder for good, even after the switch goes off and on again.
     expect((await call(m, "PUT", "/v1/me/profile/fields/member_number", { value: [{ country: "TW", number: "9475831" }] })).status).toBe(200);
     expect((await prof()).note).toBeUndefined();
+    expect(((await (await call(m, "GET", "/v1/me/profile")).json()) as { fields: { member_number: { customized: boolean } } }).fields.member_number.customized).toBe(true);
     const off = await call(m, "PUT", "/v1/me/amway/enabled", { enabled: false });
     const body = (await off.json()) as { enabled: boolean; member_number: { country: string; number: string }[] };
     expect(body.member_number).toHaveLength(1);

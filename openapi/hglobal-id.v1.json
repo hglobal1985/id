@@ -435,6 +435,10 @@
                     "string",
                     "null"
                   ]
+                },
+                "customized": {
+                  "type": "boolean",
+                  "description": "member_number only: true once the member typed and saved a number of their own (false = still the system's random number; Apps leave the box blank and require the member to fill it while 「非Amway會員」 is not ticked)"
                 }
               },
               "required": [

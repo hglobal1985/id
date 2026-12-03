@@ -95,6 +95,7 @@ const ProfileFieldSchema = z.object({
   note: z.string().optional().openapi({ description: "member_number only: 隨機產生，不可修改 (Amway off) / 建議修改會員編號 (Amway on)" }),
   max_items: z.number().int().optional(),
   public_url: z.string().nullable().optional(),
+  customized: z.boolean().optional().openapi({ description: "member_number only: true once the member typed and saved a number of their own (false = still the system's random number; Apps leave the box blank and require the member to fill it while 「非Amway會員」 is not ticked)" }),
 });
 
 const ProfileSchema = z
@@ -306,6 +307,7 @@ export function registerProfileRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
       ...(amway ? (member.number_customized === 1 ? {} : { note: MEMBER_NUMBER_DEFINITION.help_when_amway }) : { note: MEMBER_NUMBER_DEFINITION.help_when_not_amway }),
       max_items: amway ? MEMBER_NUMBER_DEFINITION.max_items_when_amway : MEMBER_NUMBER_DEFINITION.max_items,
       public_url: numbers[0] ? `${issuer}/${encodeURIComponent(publicId(numbers[0]))}` : null,
+      customized: member.number_customized === 1,
     };
     const birthday = typeof fields.birthday?.value === "string" ? fields.birthday.value : null;
     const chart = birthday ? lifeChartOf(birthday) : null;
