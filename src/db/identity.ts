@@ -2,7 +2,7 @@
 import { hashSecret, randomToken, uuidv7 } from "../lib/crypto";
 import { epochSeconds, taipeiIso } from "../lib/time";
 import { auditStatement } from "./audit";
-import { ensureMemberNumber } from "./member-numbers";
+import { ensureMemberNumber, rememberRandomNumber } from "./member-numbers";
 
 /**
  * 登入「永不過期」（杜杜龍 2026-11-27）：會員中心網站、所有 App 與共用登入，只要沒有按登出、沒有被停權或「登出所有裝置」，就一直保持登入。
@@ -103,6 +103,9 @@ export async function upsertMemberByGoogle(
   ).run();
   // Every member has a member number from the start (random, from the sign-up country).
   await ensureMemberNumber(db, id, cc, now, requestId);
+  // 新會員預設就是 Amway 會員（杜杜龍 2026-12-03）：Amway 欄位直接顯示；不是會員的人自己勾「非Amway會員」。先記下隨機編號，之後取消會回到同一組。
+  await rememberRandomNumber(db, id);
+  await db.prepare("UPDATE members SET amway_enabled = 1 WHERE id = ?").bind(id).run();
   const member = await db.prepare("SELECT * FROM members WHERE id = ?").bind(id).first<MemberRow>();
   if (!member) throw new Error("member upsert failed");
   return { member, created: true };

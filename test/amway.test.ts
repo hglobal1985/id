@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createApp } from "../src/app";
 import { createTestD1, type TestD1 } from "./helpers/d1.mjs";
-import { createSession, upsertMemberByGoogle } from "../src/db/identity";
+import { createSession } from "../src/db/identity";
+import { upsertMemberByGoogle } from "./helpers/legacy-member";
+import { upsertMemberByGoogle as realUpsert } from "../src/db/identity";
 import { issueTokens } from "../src/oidc/tokens";
 import { defaultDeps } from "../src/deps";
 import type { Env } from "../src/env";
@@ -179,6 +181,17 @@ describe("enable switch", () => {
     const again = (await (await call(m, "PUT", "/v1/me/amway/enabled", { enabled: false })).json()) as { member_number: { number: string }[] };
     expect(again.member_number[0]?.number).toBe(body.member_number[0]?.number);
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'member_number.reset'").get()?.n).toBe(2);
+  });
+
+  it("a brand-new member is an Amway member from the start (fields shown by default); turning it off brings back the same number", async () => {
+    const { member: created } = await realUpsert(db, { sub: "g-new", emailVerified: true, name: "新" }, "TW", new Date(), "req");
+    expect(created.amway_enabled).toBe(1);
+    const before = db.raw.prepare("SELECT country, number FROM member_numbers WHERE member_id = ?").get(created.id) as { country: string; number: string };
+    const { session } = await createSession(db, created.id, new Date());
+    const t = await issueTokens(env, defaultDeps, ISSUER, { clientId: "elearning", memberId: created.id, sessionId: session.id, scope: ALL, authTime: Math.floor(Date.now() / 1000) });
+    const m = { id: created.id, token: t.access_token };
+    const off = (await (await call(m, "PUT", "/v1/me/amway/enabled", { enabled: false })).json()) as { member_number: { country: string; number: string }[] };
+    expect(off.member_number[0]).toEqual(before);
   });
 
   it("a couple bound by an Amway number is unbound when one turns the switch off", async () => {

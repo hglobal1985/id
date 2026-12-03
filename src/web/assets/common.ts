@@ -65,7 +65,7 @@ export const COMMON_JS = String.raw`
         if (d.field_key === "member_number") return "24 小時內最多修改 3 次會員編號" + (secs ? "，約 " + Math.max(1, Math.ceil(secs / 3600)) + " 小時後可再修改" : "") + "。";
         return "修改太頻繁，請稍後再試。";
       }
-      if (c === "amway_disabled") return "請先勾選「我是Amway會員」。";
+      if (c === "amway_disabled") return "請先取消勾選「非Amway會員」。";
       return res.body.error.message || "儲存失敗";
     }
     return "發生錯誤，請稍後再試";

@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-03.1";
-export const HANDOFF_UPDATED = "2026-12-03 12:00（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-03.2";
+export const HANDOFF_UPDATED = "2026-12-03 18:00（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -109,6 +109,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 名字旁的方框：名字右邊依序顯示「系統」（直銷商培訓系統）、「中心」（地區教育中心）、「獎銜」（只顯示已審核的，「創辦人」三個字改寫成 F）三個小方框（這三個方框的順序不變，仍是系統、中心、獎銜；與資料頁欄位順序無關），只在勾選「我是Amway會員」且有填寫時出現；排版（2026-11-15.3 起）：頭像右邊三個方框盡量排在同一列，字級固定不縮小，方框左右內距 8、方框之間 3、頭像與文字之間 8；一列放不下時，只把「獎銜」整個移到第二行（系統與中心仍在第一行）；GET /v1/me/profile 的 badges 已算好文字與字級（size 0–3，字多自動縮小到固定五個中文字寬）；訪客看到的公開頁，被隱藏的欄位就沒有對應方框。系統方框直接顯示會員填的詞（例如「寰宇」）。頁首名字固定一行顯示，字多時自動縮小字級；「會員編號」文字加國碼的完整編號（例如 TW9475831）也固定在同一行。",
     "   - 學歷：大學、碩士、博士各一列，每列「校名＋系名」放在同一行，只顯示「大學」「碩士」「博士」三個名稱（不要顯示欄位全名）。碩士、博士預設整列隱藏：大學列下方放「新增碩士學歷」按鈕，按了才顯示碩士列；有碩士列才出現「新增博士學歷」。已經有資料的列一律顯示。欄位定義的 row 資訊（key、label、optional_after）就是用來分列的。",
     "   - 會員編號（member_number）與公開網址：公開網址是 ${origin}/<國碼二碼緊接編號>，例如 TW9475831（二碼國碼＋編號，中間沒有空格）；欄位值的 country、number 組成這個代碼（編號本身已含國碼的不重複加）。國家選單照欄位定義 options 的順序（台灣、鄰近國家，其餘依國際電話區碼）。尚未勾選「我是Amway會員」時，欄位旁顯示「隨機產生，不可修改」且不提供編輯；勾選後改顯示「建議修改會員編號」並可編輯（文字取自 GET /v1/me/profile 的 member_number.note；會員自己改過一次編號後，note 就永久消失，不再提醒）。取消勾選「我是Amway會員」時，編號改回「固定的那一組隨機編號」（2026-12-03.1：中央記住第一次隨機產生的那一組〔國碼＋0 開頭的 7 位亂數〕，之後打勾又取消都回到同一組；已自己改過編號、沒有記錄的會員，第一次取消時才產生並記下），PUT /v1/me/amway/enabled 的回應帶 member_number；取消勾選時若已綁定夫妻會先解除綁定。",
+    "   - 【2026-12-03.2 全生態系統標準：改用「非Amway會員」勾勾，取代下面所有「我是Amway會員」勾選列】Amway 相關欄位（會員編號、獎銜、直銷商培訓系統、地區教育中心、上手白金、上手鑽石、推薦人、皇冠大使）預設一律直接顯示；畫面上只放一個「非Amway會員」勾勾（預設不勾；勾選＝enabled:false，取消勾選＝enabled:true，API 不變：PUT /v1/me/amway/enabled，field-definitions 另附 non_amway_label）。勾了「非Amway會員」後，這些 Amway 欄位（含會員編號）全部隱藏、不用填也能儲存，只剩真實姓名等一般欄位；之後隨時可以改。有勾 Amway 時（沒勾「非Amway會員」）才依下面的必填規則，欄位沒填完不能關閉視窗；勾了「非Amway會員」可以直接關閉，也不再自動彈出填寫提醒。基本資料視窗建議版面：第一列「真實姓名｜會員編號」（會員編號只在 Amway 欄位顯示時才出現）、其下「非Amway會員」勾勾、再接 Amway 欄位。新會員在中央一建立就是 enabled:true（2026-12-03.2 起，已有會員在 2026-12-03.1 已一次性全部設為 enabled:true）。中央會員頁面（/my/edit）同步採用。",
     `   - 勾選「我是Amway會員」：PUT ${origin}/v1/me/amway/enabled {"enabled":true|false}，打勾或取消立即生效，不要有二次確認，也沒有同意畫面或隱私說明確認頁；打勾後立刻顯示 Amway 欄位（GET ${origin}/v1/amway/field-definitions 與 GET ${origin}/v1/me/amway），每個 Amway 欄位也有「公開／隱藏」切換。「地區教育中心」（education_center）永遠顯示、是自由輸入的文字；只有 GET /v1/me/amway 的 hglobal 為 true（直銷商培訓系統填了代表 H-Global1985 的詞，例如「寰宇」）時，才依欄位定義的 suggest_when_hglobal 顯示專屬清單：點進欄位不用打字就直接列出整份清單（GET /v1/vocab/suggestions?pool=education_center&q= 空字串回傳全部），打字時自動篩選；這個「點開就顯示全部」的規則只適用地區教育中心，不要套用在其他欄位。不是寰宇的話維持純文字、不要有任何關聯詞。`,
     `   - 其他：座右銘欄位要有「隨機提案」按鈕（GET ${origin}/v1/profile/suggestions/motto，只填入輸入框，由會員自己儲存）；頭像用 POST ${origin}/v1/me/profile/avatar 直接送圖片位元組（先縮成約 256 px 的方形 JPEG，不超過 128 KB），或 POST ${origin}/v1/me/profile/avatar/google 使用 Google 頭像；生日設定後 GET /v1/me/profile 的 life_chart 提供生命靈數九宮格的繪圖資料。每個欄位的編輯按鈕，在編輯狀態要原地變成「磁碟片圖示＋儲存」。`,
     "   - 【畫面控制項規則】整個資料頁不要使用瀏覽器或系統原生的下拉選單（select／Picker）與原生勾選框（checkbox），一律用自訂元件：下拉用自訂的彈出清單（可搜尋），勾選用和文字同樣大小的自訂方框（打勾圖示與文字等高），建議清單與多項輸入也都是自訂元件。不要為了省事改回原生控制項。",
@@ -264,7 +265,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "46. App 之間的內部橋接（2026-11-28.1，三、19）：只有需要跟別的 App 互通的 App 要做；密鑰用中央「平台設定」頁顯示的全體平台共用金鑰，存成 Worker Secret APP_BRIDGE_SECRET；接收端常數時間比對 Bearer、沒設或不對 401、只回該會員自己的資料；呼叫端逾時 5 秒、失敗不影響其他功能；不存副本；金鑰不進程式庫與日誌。",
     "47. 高度危險動作（2026-11-28.2，三、20）：重新產生金鑰、永久刪除、還原資料、刪除帳號等高度危險動作，確認面板要有輸入框、手動輸入 ok 才能按確定；沒有用瀏覽器內建 confirm；一般單筆刪除不用；沒有「重新登入 Google」的二次驗證（2026-11-28.3）。",
     "48. 會員編號固定與預設打勾（2026-12-03.1，三、5）：取消勾選「我是Amway會員」後編號回到固定的那一組（見會員編號段）；中央在 2026-12-03 把所有既有會員一次性設為已勾選（之後可自己取消）。App 的基本資料視窗建議：新會員預設打勾、可手動取消；取消後 Amway 欄位（含會員編號）隱藏、可直接關閉；打勾時全部欄位必填；會員編號欄只顯示編號、不顯示國家，國家由 App 在背景自動判斷後一起送（PUT /v1/me/profile/fields/member_number，value 為 [{country, number}]）。",
-    "49. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "49. 「非Amway會員」勾勾（2026-12-03.2，三、5）：基本資料／會員資料畫面不再有「我是Amway會員」勾選列，改成「非Amway會員」勾勾（預設不勾＝Amway 欄位含會員編號直接顯示；勾了只剩真實姓名等一般欄位）；第一列「真實姓名｜會員編號」；沒填完不能關閉、勾了「非Amway會員」可直接關閉；API 不變（enabled 的意思是「是 Amway 會員」，勾勾是它的相反）。已串接的 App 請照做。",
+    "50. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }

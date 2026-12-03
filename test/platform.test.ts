@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { createApp } from "../src/app";
 import { createTestD1, type TestD1 } from "./helpers/d1.mjs";
-import { createSession, upsertMemberByGoogle } from "../src/db/identity";
+import { createSession } from "../src/db/identity";
+import { upsertMemberByGoogle } from "./helpers/legacy-member";
 import { definitionFromForm, parseApp, APP_SCOPES, AppDefinitionError } from "../src/apps/registry";
 import { deliverDue, enqueueEvent, isWebhookUrl, purgeOldEvents } from "../src/db/webhooks";
 import { deriveBridgeSecret, deriveSecret, signature, nextDelaySeconds, MAX_ATTEMPTS } from "../src/webhooks/events";
