@@ -6,7 +6,7 @@ import { ErrorBodySchema, errorBody } from "../errors";
 import { getMember } from "../db/identity";
 import { isHglobalMember, listOptions, readAmwayFields, setAmwayEnabled, writeAmwayField } from "../db/amway";
 import { canonicalTerms, recordTerms } from "../db/vocab";
-import { resetRandomNumber } from "../db/member-numbers";
+import { rememberRandomNumber, resetRandomNumber } from "../db/member-numbers";
 import { getActiveBinding, unbindSpouse } from "../db/spouse";
 import { amwayDefault, isForcedPublic, visibilityOf } from "../profile/visibility";
 import { readProfile } from "../db/profile";
@@ -65,10 +65,10 @@ const enabledRoute = createRoute({
   method: "put",
   path: "/v1/me/amway/enabled",
   tags: ["amway"],
-  summary: "Turn 「我是Amway會員」 on or off at once, no confirmation step (off keeps the data, pauses eligibility and gives the member a new random member number)",
+  summary: "Turn 「我是Amway會員」 on or off at once, no confirmation step (off keeps the data, pauses eligibility and gives the member back the same fixed random member number (first time: a new one that is then remembered))",
   security,
   request: { body: { required: true, content: json(z.object({ enabled: z.boolean() })) } },
-  responses: { 200: { description: "Saved", content: json(z.object({ enabled: z.boolean(), member_number: z.array(z.object({ country: z.string(), number: z.string() })).optional().openapi({ description: "Present when turned off: the new random member number (only Amway members keep a number of their own choosing; a bound spouse is unbound first)." }) })) }, ...common, 422: err("invalid_field") },
+  responses: { 200: { description: "Saved", content: json(z.object({ enabled: z.boolean(), member_number: z.array(z.object({ country: z.string(), number: z.string() })).optional().openapi({ description: "Present when turned off: the member's fixed random member number (only Amway members keep a number of their own choosing; a bound spouse is unbound first)." }) })) }, ...common, 422: err("invalid_field") },
 });
 const fieldRoute = createRoute({
   method: "put",
@@ -179,6 +179,8 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     const { enabled } = c.req.valid("json");
     const { memberId, clientId } = c.get("auth");
     const now = deps.now();
+    // Turning it on: remember the system's random number (once) so turning it off later brings back the same one.
+    if (enabled) await rememberRandomNumber(c.env.DB, memberId);
     await setAmwayEnabled(c.env.DB, memberId, enabled, { appId: clientId, requestId: c.get("requestId"), now });
     if (enabled) return c.json({ enabled }, 200);
     // Turning it off: the member number becomes a fresh random one (a couple bound by an Amway number is unbound first).

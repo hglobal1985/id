@@ -65,16 +65,39 @@ export async function ensureMemberNumber(db: D1Database, memberId: string, count
 }
 
 /**
- * A new random number for the member (country code + 0 + digits, longer when the space is crowded): used every time
- * 「我是Amway會員」 is turned off, because only Amway members keep a number of their own choosing.
+ * Remembers the member's current system-generated number as their fixed one (once). Called when 「我是Amway會員」 is
+ * turned on, while the number is still the random one the member never changed.
+ */
+export async function rememberRandomNumber(db: D1Database, memberId: string): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE members SET
+         reserved_number_country = (SELECT n.country FROM member_numbers n WHERE n.member_id = members.id ORDER BY n.position LIMIT 1),
+         reserved_number         = (SELECT n.number  FROM member_numbers n WHERE n.member_id = members.id ORDER BY n.position LIMIT 1)
+       WHERE id = ? AND reserved_number IS NULL AND number_customized = 0`,
+    )
+    .bind(memberId)
+    .run();
+}
+
+/**
+ * The member's number after 「我是Amway會員」 is turned off: always the same fixed random number (杜杜龍 2026-12-03).
+ * The first time (nothing remembered, e.g. a member who changed the number before this rule) a fresh random one is
+ * generated (country code + 0 + digits, longer when the space is crowded) and remembered for every later time.
  */
 export async function resetRandomNumber(db: D1Database, memberId: string, now: Date, requestId: string): Promise<MemberNumberEntry[]> {
   const current = await readNumbers(db, memberId);
-  const member = await db.prepare("SELECT registration_country FROM members WHERE id = ?").bind(memberId).first<{ registration_country: string }>();
-  const entry = await newRandomNumber(db, current[0]?.country ?? member?.registration_country ?? "TW");
+  const member = await db
+    .prepare("SELECT registration_country, reserved_number_country, reserved_number FROM members WHERE id = ?")
+    .bind(memberId)
+    .first<{ registration_country: string; reserved_number_country: string | null; reserved_number: string | null }>();
+  const remembered = member?.reserved_number && member.reserved_number_country ? { country: member.reserved_number_country, number: member.reserved_number } : null;
+  const entry = remembered ?? (await newRandomNumber(db, current[0]?.country ?? member?.registration_country ?? "TW"));
   await db.batch([
     ...replaceNumbersStatements(db, memberId, [entry], now),
-    auditStatement(db, { actorType: "member", actorId: memberId, action: "member_number.reset", targetType: "member", targetId: memberId, result: "success", requestId }, now),
+    // The number is remembered (the "recommended to change" reminder stays gone for good once the member changed it).
+    db.prepare("UPDATE members SET reserved_number_country = ?, reserved_number = ? WHERE id = ?").bind(entry.country, entry.number, memberId),
+    auditStatement(db, { actorType: "member", actorId: memberId, action: "member_number.reset", targetType: "member", targetId: memberId, result: "success", requestId, detail: { restored: !!remembered } }, now),
   ]);
   return [entry];
 }
