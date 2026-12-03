@@ -19,13 +19,14 @@ import { isSafeReturnPath } from "../oidc/uris";
 import { resolveIssuer, requireGoogleConfig } from "../oidc/config";
 import { completeGoogleSignIn, googleAuthorizeUrl, GoogleSignInError } from "./google";
 import { FLOW_COOKIE, SESSION_COOKIE, clearCookie, readCookie, writeCookie } from "./cookies";
-import { PAGE_CSP, messagePage } from "../web/pages";
+import { messagePage } from "../web/pages";
+import { SITE_CSP } from "../web/layout";
 import { isRelayState, relayCallback } from "../api/app-auth";
 
 type C = Context<AppBindings>;
 
 export function html(c: C, body: string, status: 200 | 400 | 403 | 500 | 503 = 200) {
-  c.header("content-security-policy", PAGE_CSP);
+  c.header("content-security-policy", SITE_CSP);
   c.header("cache-control", "no-store");
   return c.html(body, status);
 }
