@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createApp } from "../src/app";
 import { createTestD1, type TestD1 } from "./helpers/d1.mjs";
-import { createSession, upsertMemberByGoogle } from "../src/db/identity";
+import { createSession } from "../src/db/identity";
+import { upsertMemberByGoogle } from "./helpers/legacy-member";
 import type { Env } from "../src/env";
 import { runCleanup } from "../src/jobs/cleanup";
 import { isWrite } from "../src/lib/ratelimit";

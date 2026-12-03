@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createApp } from "../src/app";
 import { createTestD1, type TestD1 } from "./helpers/d1.mjs";
-import { createSession, upsertMemberByGoogle } from "../src/db/identity";
+import { createSession } from "../src/db/identity";
+import { upsertMemberByGoogle } from "./helpers/legacy-member";
 import { issueTokens } from "../src/oidc/tokens";
 import { defaultDeps } from "../src/deps";
 import type { Env } from "../src/env";

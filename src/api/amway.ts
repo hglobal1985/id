@@ -130,6 +130,7 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     return c.json(
       {
         enabled_label: "我是Amway會員",
+        non_amway_label: "非Amway會員",
         fields: AMWAY_FIELDS.map((f) => ({
           key: f.key,
           order: layout.get(f.key) ?? f.order,
@@ -199,7 +200,7 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     const { memberId, clientId } = c.get("auth");
     const member = await getMember(c.env.DB, memberId);
     if (member?.amway_enabled !== 1) {
-      return c.json(errorBody("amway_disabled", "請先勾選「我是Amway會員」", c.get("requestId")), 403);
+      return c.json(errorBody("amway_disabled", "請先取消勾選「非Amway會員」", c.get("requestId")), 403);
     }
     const options = (await listOptions(c.env.DB)).get(field_key) ?? [];
     const v = validateAmwayValue(def, c.req.valid("json").value, options);

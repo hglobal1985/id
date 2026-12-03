@@ -776,20 +776,18 @@ export const ME_JS = String.raw`
   function amwayCard() {
     var m = msg();
     AROWS = {}; centerMode = null; customInit = customInitFor(); noteEl = null;
-    // While 我是Amway會員 is on, its tick row is gone and only the fields show; the way back is the small button at the bottom.
-    var kids = isAmway() ? [m] : [HG.checkbox("我是Amway會員", false, setAmway), m];
-    if (isAmway()) { noteEl = el("p", { id: "amway-missing", class: "help warn-note", hidden: true }); kids.push(noteEl); }
-    // The member number and the Amway fields in the order the administrator set; the number is always there.
-    var items = [{ order: S.def.member_number.order, make: numberRow }];
+    // 「非Amway會員」勾勾（杜杜龍 2026-12-03，取代「我是Amway會員」）：預設不勾＝Amway 欄位（含會員編號）直接顯示；勾了＝非會員，這些欄位全部隱藏；隨時可改。
+    var kids = [HG.checkbox("非Amway會員", !isAmway(), function (on) { setAmway(!on); }), m];
+    if (!isAmway()) kids.push(el("p", { class: "help", text: "已勾選：Amway 相關欄位（會員編號、獎銜、系統、中心、上手…）已隱藏；取消勾選就會顯示。" }));
     if (isAmway()) {
+      noteEl = el("p", { id: "amway-missing", class: "help warn-note", hidden: true }); kids.push(noteEl);
+      // The member number and the Amway fields in the order the administrator set.
+      var items = [{ order: S.def.member_number.order, make: numberRow }];
       S.adefs.fields.forEach(function (d) { items.push({ order: d.order, make: function () { return amwayFieldRow(d); } }); });
       var cdef = S.adefs.fields.filter(function (x) { return x.key === "education_center"; })[0];
       if ((S.terms.education_system || []).length) items.push({ order: (cdef ? cdef.order : 30) + 0.5, make: customRow });
-    }
-    items.sort(function (a, b) { return a.order - b.order; }).forEach(function (it) { kids.push(it.make()); });
-    if (isAmway()) {
+      items.sort(function (a, b) { return a.order - b.order; }).forEach(function (it) { kids.push(it.make()); });
       syncCenterMode(); syncSlot(); paintAmwayState();
-      kids.push(el("p", { class: "help" }, [el("button", { type: "button", class: "btn-link", text: "取消 Amway 會員身分", onclick: function () { setAmway(false); } })]));
     }
     return el("section", { class: "card" }, kids);
   }
