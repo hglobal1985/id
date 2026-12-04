@@ -239,10 +239,6 @@ export const ADMIN_JS = String.raw`
             tools.push(el("button", { type: "button", class: "small", text: "▲", "aria-label": "上移 " + x.term, disabled: i === 0, onclick: function () { move(i, -1); } }));
             tools.push(el("button", { type: "button", class: "small", text: "▼", "aria-label": "下移 " + x.term, disabled: i === terms.length - 1, onclick: function () { move(i, 1); } }));
           }
-          // A term a service suggested waits here: 核可 offers it to everyone, 刪除 refuses it.
-          if (x.pending) tools.unshift(el("button", { type: "button", class: "primary small", text: "核可", onclick: function () {
-            api("POST", "/v1/admin/vocab/" + cur + "/approve", { term: x.term }).then(done);
-          } }));
           tools.push(el("button", { class: "btn-edit", text: "編輯", onclick: function () {
             var to = prompt("把「" + x.term + "」改成：", x.term); if (to === null || !to.trim() || to.trim() === x.term) return;
             api("POST", "/v1/admin/vocab/" + cur + "/rename", { from: x.term, to: to.trim() }).then(done);

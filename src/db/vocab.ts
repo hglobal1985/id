@@ -280,7 +280,7 @@ export type SubmitResult = { ok: true; value: string; created: boolean } | { ok:
 
 /**
  * A service suggests a new term. A spelling already in the pool (ignoring case and full/half width) is not added again: the
- * existing term comes back. A new one waits for approval (pending) and is audited with the App and the word.
+ * existing term comes back. A new one is available to everyone at once (no approval step since 2026-12-04) and is audited with the App and the word.
  */
 export async function submitTerm(db: D1Database, pool: PoolKey, raw: string, appId: string, requestId: string, now: Date): Promise<SubmitResult> {
   const value = raw.normalize("NFKC").trim();
@@ -293,7 +293,7 @@ export async function submitTerm(db: D1Database, pool: PoolKey, raw: string, app
   if ((waiting?.n ?? 0) >= PENDING_CAP) return { ok: false, reason: "full" };
   const ts = taipeiIso(now);
   const r = await db
-    .prepare("INSERT OR IGNORE INTO vocab_terms (pool, norm, term, uses, hglobal, pending, suggested_by, created_at, updated_at) VALUES (?, ?, ?, 0, 0, 1, ?, ?, ?)")
+    .prepare("INSERT OR IGNORE INTO vocab_terms (pool, norm, term, uses, hglobal, pending, suggested_by, created_at, updated_at) VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?)")
     .bind(pool, norm, value, appId, ts, ts)
     .run();
   if (!r.meta.changes) {

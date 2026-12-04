@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-03.3";
-export const HANDOFF_UPDATED = "2026-12-03 23:30（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-04.1";
+export const HANDOFF_UPDATED = "2026-12-04 12:00（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -169,8 +169,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "15. 新增職稱詞條（服務對服務；沒有這類功能的 App 可略過）：App 的伺服器若收到中央詞庫沒有的新職稱（例如課程主講人的職稱），可以送給中央，讓職稱詞庫共用。",
     `   - 呼叫：POST ${origin}/v1/vocab/suggestions，標頭 Authorization: Bearer <服務 token>（用 POST ${origin}/v1/service/token 取得，與聯絡查詢相同；不是會員登入），body {"pool":"job_title","value":"區域經理"}。只放在伺服器端。`,
     "   - 規則：只開放 job_title，其他詞庫一律 403；value 去除前後空白、最長 50 字，空白或過長回 400；已經有的詞（不分大小寫與全形半形）不會重複新增，回傳既有的詞且 created 為 false。成功都是 200：{pool, value, created}。",
-    "   - 核可：新增的詞先是「待核可」，杜杜龍在中央後台「關聯詞」核可後才會出現在大家的建議清單；App 不需要處理核可。沒有帶或帶錯服務 token 回 401。不需要在後台另外開權限，有服務金鑰的 App 就能呼叫。",
-    "   - 限制：每個 App 每分鐘最多 30 次，等待核可的詞全站最多 200 個（超過回 429，請稍後再送）；中央每次新增都有稽核（App、時間、字）。這支 API 不讀寫任何會員自己的職稱。",
+    "   - 核可：不需要核可（2026-12-04 起），新增的詞直接通過、立刻出現在大家的建議清單（杜杜龍可在後台「關聯詞」編輯或刪除）；App 不需要處理核可。沒有帶或帶錯服務 token 回 401。不需要在後台另外開權限，有服務金鑰的 App 就能呼叫。",
+    "   - 限制：每個 App 每分鐘最多 30 次；中央每次新增都有稽核（App、時間、字）。這支 API 不讀寫任何會員自己的職稱。",
     "   - 失敗處理：回 404／405／501（中央尚未開放）、401、429、逾時或 5xx，App 先暫存、下次再送；回 400 是內容不合，不要重送。",
     "16. 獎銜與中心的申請審核（平台功能，杜杜龍 2026-11-17；給需要讓審核人員在 App 內看到並處理中央「獎銜、教育中心」新申請的 App，例如在通知頁的「審核」分類顯示）：",
     `   - 列出：GET ${origin}/v1/eligibility/reviews；處理：POST ${origin}/v1/eligibility/reviews/{id}/decision，body {"decision":"approve"|"reject"}。都用呼叫者本人在這款 App 的會員 Access Token（需要 amway.read）；不可用服務 token。`,
