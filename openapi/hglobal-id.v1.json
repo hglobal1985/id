@@ -1546,6 +1546,20 @@
           "members",
           "not_found"
         ]
+      },
+      "ResolveCodeResult": {
+        "type": "object",
+        "properties": {
+          "member_id": {
+            "type": "string"
+          },
+          "member_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       }
     },
     "parameters": {}
@@ -9954,6 +9968,103 @@
           },
           "422": {
             "description": "invalid_field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/apps/{app_id}/members/resolve-code": {
+      "post": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Find the member behind a public address code such as TW9475831 (service token; the App must be allowed the public_code field)",
+        "description": "`code` is the two-letter country code followed by the member number (any letter case), the same code as the public page address. Returns `{member_id}` for one member or `{member_ids: [a, b]}` when a bound couple shares the number; only members who signed in to this App and are active. Not found is `404` (never says why). Nothing is logged or audited (the code is a member number). Needs `public_code` allowed for the App in 平台設定 (403 field_not_allowed). 120 calls a minute per App (429, `retry-after` 60). Use `members/lookup` with `public_code` to turn a member id back into a code.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "example": "learn"
+            },
+            "required": true,
+            "name": "app_id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z]{2}[0-9]{1,30}$"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolveCodeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden or field_not_allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found (also a malformed code)",
             "content": {
               "application/json": {
                 "schema": {

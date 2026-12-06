@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-04.1";
-export const HANDOFF_UPDATED = "2026-12-04 12:00（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-06.1";
+export const HANDOFF_UPDATED = "2026-12-06 12:00（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -102,6 +102,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     `   - 會員資料的使用範圍（杜杜龍 2026-11-13 決定）：會員的「公開／隱藏」開關只管對外的公開頁，**不限制寰宇生態系內的 App**。杜杜龍在後台「平台設定」替這款 App 勾選可使用的欄位（含會員設為隱藏的，所有基本資料與 Amway 欄位都可以勾），不必再問會員。App 用 POST ${origin}/v1/apps/<app_id>/members/lookup 讀取（服務 Token；{"member_ids":[最多 100 個，超過回 422],"fields":["欄位代碼"],"use":"process 或 display"}），只能讀在這款 App 登入過的會員、只能讀被勾選的欄位（沒勾回 403 field_not_allowed）；use=process 是只在你們伺服器內處理，use=display 是顯示給生態系內其他會員看。限制：只取功能需要的欄位；只放記憶體或必要的短暫快取，不長期保存、不寫日誌與分析工具；不可轉給寰宇生態系以外的任何人；需要審核的 Amway 欄位（獎銜、中心）只有已審核的才會回傳；對外公開頁（不屬於生態系的訪客）仍然只顯示會員設為公開的欄位。中央每次讀取都有稽核（App、筆數、欄位名稱、用途；不含內容）。會員本人在 App 內看自己的資料，仍用會員自己的 Token 讀 GET /v1/me/profile、GET /v1/me/amway。`,
     `   - 批次查詢與上手欄位（2026-11-20.2 新增，例如課程報名名單顯示學員的上手白金、上手鑽石）：欄位代碼 upline_platinum（上手白金）、upline_diamond（上手鑽石），型態是文字（會員自己填的名字，不是會員 ID，沒有「待審核」狀態），沒填或會員沒開 Amway 專區就是 null。與其他欄位一樣要杜杜龍在後台「平台設定」替這款 App 勾選，沒勾回 403 field_not_allowed。一次最多 100 個 member_id（超過回 422），回傳的 members 依請求順序排列、同一個 id 只出現一次；查不到的（沒在這款 App 登入過、已停用或已刪除）不會讓整批失敗，只列在 not_found。每個 App 每分鐘最多 120 次呼叫（429，retry-after 60），100 筆的呼叫中央只做固定幾次資料庫查詢（不隨人數增加）。名單頁請只讀「目前這一頁」、匯出時分批，結果只放記憶體或短暫快取，不寫資料庫與日誌。`,
     `   - 獎銜與獎章圖（2026-11-22.1 新增，例如公開清單上的分享者名片）：服務 Token 讀不了 GET /v1/amway/field-definitions（那支要會員的 amway.read），所以 members/lookup 的 fields 含 "rank" 時，每位會員會多回 rank_label（獎銜中文名稱，沒有已審核的獎銜為 null）與 rank_badge（{badge_url, badge:{width,height,art_top,art_bottom}}，該獎銜沒有圖為 null）；fields.rank 仍是選項代碼字串（例如 "r03"、"none"）。要杜杜龍在後台「平台設定」替這款 App 勾選 rank；沒勾回 403 field_not_allowed。獎章圖直接用 badge_url 顯示，不要自己存圖。會員沒開 Amway 專區或獎銜尚未審核通過時 fields.rank、rank_label、rank_badge 都是 null。杜杜龍 2026-11-22 決定：顯示他人名片的獎銜與獎章圖，不需要會員在分享前另外勾選同意，App 不要加這種勾選；是否顯示由 App 自己的畫面決定。`,
+    `   - 用公開網址代碼找會員（2026-12-06.1 新增，例如會員個人頁 <你的網址>/TW9475831）：杜杜龍在「平台設定」替這款 App 勾選 public_code 欄位後，(1) POST ${origin}/v1/apps/<app_id>/members/resolve-code，body {"code":"TW9475831"}（國碼二碼＋編號，大小寫不拘），回 {"member_id":"…"}；同一編號是已綁定的夫妻時回 {"member_ids":["…","…"]}；查不到、格式不對、會員沒登入過這個 App 一律 404（不說原因），沒勾 public_code 回 403 field_not_allowed；(2) members/lookup 的 fields 可含 public_code，回傳公開網址代碼（國碼二碼＋編號，例如 TW9475831），用來把會員轉成網址。每個 App 每分鐘 120 次（429）。公開網址任何人都看得到，所以沿用中央公開頁同一套規則（現役會員的第一組編號）；中央不寫日誌也不稽核編號。App 不要保存編號或代碼對照，只放記憶體、最多 10 分鐘。`,
     "   - 測試環境：正式前一律用 staging（https://hglobal-id-staging.hglobal1985-static.workers.dev，兩個環境的會員、簽章金鑰、App 登記各自獨立）。網頁版來源只能登記 https 網址、回傳網址只能是自訂 scheme，所以 http://localhost 不能登記；手機用 Expo dev build 搭配已登記的深層連結，網頁用 https 預覽網址（請杜杜龍通知中央會員在 staging 補登記）。測試版 App 的共用登入鍵名建議用 hglobal.sso.staging，避免與正式版互相覆蓋。",
     "   - 深色模式：跟隨系統設定自動切換。配色以視覺規範 1.5 的深色色表為準；經杜杜龍明確核准保留自己配色的 App（目前：行動大學）除外，仍須跟隨系統、對比至少 4.5:1。",
     "   - 一律公開的欄位（暱稱、居住國家／地區、生命靈數九宮格，以及會員編號、頭像）：沒有填寫就不顯示；欄位定義的 visibility.configurable 為 false，畫面上仍顯示和其他欄位一樣的圓角方框與眼睛圖案「公開」，但不能按（沒有切換）；PUT /v1/me/profile/visibility 對這些欄位回 422 always_public。所有 Amway 欄位（直銷商培訓系統、地區教育中心、獎銜、推薦人、上手、皇冠大使）都有公開／隱藏切換，預設值看欄位定義的 visibility.default（皇冠大使預設隱藏，其餘預設公開）。暱稱欄位已刪除。",
@@ -268,7 +269,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "48. 會員編號固定與預設打勾（2026-12-03.1，三、5）：取消勾選「我是Amway會員」後編號回到固定的那一組（見會員編號段）；中央在 2026-12-03 把所有既有會員一次性設為已勾選（之後可自己取消）。App 的基本資料視窗建議：新會員預設打勾、可手動取消；取消後 Amway 欄位（含會員編號）隱藏、可直接關閉；打勾時全部欄位必填；會員編號欄只顯示編號、不顯示國家，國家由 App 在背景自動判斷後一起送（PUT /v1/me/profile/fields/member_number，value 為 [{country, number}]）。",
     "49. 「非Amway會員」勾勾（2026-12-03.2，三、5）：基本資料／會員資料畫面不再有「我是Amway會員」勾選列，改成「非Amway會員」勾勾（預設不勾＝Amway 欄位含會員編號直接顯示；勾了只剩真實姓名等一般欄位）；第一列「真實姓名｜會員編號」；沒填完不能關閉、勾了「非Amway會員」可直接關閉；API 不變（enabled 的意思是「是 Amway 會員」，勾勾是它的相反）。已串接的 App 請照做。",
     "50. 會員編號必填、預設空白（2026-12-03.3，三、5）：沒勾「非Amway會員」時，fields.member_number.customized 為 false 的會員編號欄預設空白、必填、沒填不能儲存，也算 Amway 欄位沒填完（觸發自動彈出）；customized 為 true 照常顯示；勾了「非Amway會員」則隱藏、不必填。已串接的 App 請照做。",
-    "51. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "51. 用公開網址代碼找會員（2026-12-06.1，三、11）：只有要做「會員個人頁」這類功能的 App 要做；resolve-code 與 lookup 的 public_code 都要杜杜龍先在平台設定勾選；404 一律當作查不到、不顯示原因；編號與代碼不落地（記憶體 ≤10 分鐘）；一個編號回兩人時兩個都要處理。沒有這類功能的 App 可略過。",
+    "52. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }

@@ -288,6 +288,33 @@ describe("member data for Apps (hidden fields included)", () => {
     expect((await lookup([m.id], ["nope"])).status).toBe(422);
   });
 
+  it("public code: resolve-code finds the member, public_code turns the member back into a code; needs the owner's allowance", async () => {
+    const { sa, m, lookup, allow } = await setup();
+    const stranger = await person("s2", "路人2");
+    await req(m, "PUT", "/v1/me/profile/fields/member_number", { value: [{ country: "TW", number: "9475831" }] });
+    await req(stranger, "PUT", "/v1/me/profile/fields/member_number", { value: [{ country: "TW", number: "1112223" }] });
+    const secret = ((await (await req(sa, "POST", "/v1/admin/apps/learn/service-secret")).json()) as { client_secret: string }).client_secret;
+    const t = ((await (await req(null, "POST", "/v1/service/token", { app_id: "learn", client_secret: secret })).json()) as { access_token: string }).access_token;
+    const resolve = (code: unknown, token: string | null = t) => req(null, "POST", "/v1/apps/learn/members/resolve-code", { code }, token ? { authorization: `Bearer ${token}` } : {});
+    expect((await resolve("TW9475831", null)).status).toBe(401);
+    let r = await resolve("TW9475831");
+    expect(r.status).toBe(403); // not allowed until the owner ticks public_code
+    expect(((await r.json()) as { error: { code: string } }).error.code).toBe("field_not_allowed");
+    await allow(["public_code"]);
+    r = await resolve("tw9475831"); // any letter case
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ member_id: m.id });
+    expect((await resolve("TW1112223")).status).toBe(404); // never signed in to this App
+    expect((await resolve("TW0000000")).status).toBe(404);
+    expect((await resolve("9475831")).status).toBe(404); // no country code
+    expect((await resolve(5)).status).toBe(404);
+    // member id -> code
+    r = await lookup([m.id], ["public_code"], "display");
+    expect(await r.json()).toEqual({ members: [{ member_id: m.id, fields: { public_code: "TW9475831" } }], not_found: [] });
+    // no audit row carries the code
+    expect(JSON.stringify(db.raw.prepare("SELECT detail FROM audit_log").all())).not.toContain("9475831");
+  });
+
   it("only members who signed in to the App; deleted members and strangers are not found; audit has names, not values", async () => {
     const { m, lookup, allow } = await setup();
     await allow(["legal_name"]);
