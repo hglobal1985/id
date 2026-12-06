@@ -7,7 +7,7 @@ import type { Deps } from "../deps";
 import { ErrorBodySchema, errorBody } from "../errors";
 import { APP_SCOPES, CONTACT_PURPOSES, PURPOSE_LABELS, SCOPE_LABELS } from "../apps/registry";
 import { DATA_USES, MEMBER_DATA_FIELDS } from "../apps/data-fields";
-import { MEMBER_LOOKUP_MAX, lookupMemberData } from "../db/member-data";
+import { MEMBER_LOOKUP_MAX, lookupMemberData, resolvePublicCode } from "../db/member-data";
 import { REAUTH_MAX_AGE, can, type Permission } from "../admin/roles";
 import { epochSeconds } from "../lib/time";
 import { resolveIssuer } from "../oidc/config";
@@ -96,6 +96,24 @@ const memberDataRoute = createRoute({
     401: err("unauthenticated"),
     403: err("forbidden or field_not_allowed"),
     422: err("invalid_field"),
+    429: err("rate_limited"),
+  },
+});
+
+const resolveCodeRoute = createRoute({
+  method: "post",
+  path: "/v1/apps/{app_id}/members/resolve-code",
+  tags: ["platform"],
+  summary: "Find the member behind a public address code such as TW9475831 (service token; the App must be allowed the public_code field)",
+  description:
+    "`code` is the two-letter country code followed by the member number (any letter case), the same code as the public page address. Returns `{member_id}` for one member or `{member_ids: [a, b]}` when a bound couple shares the number; only members who signed in to this App and are active. Not found is `404` (never says why). Nothing is logged or audited (the code is a member number). Needs `public_code` allowed for the App in 平台設定 (403 field_not_allowed). 120 calls a minute per App (429, `retry-after` 60). Use `members/lookup` with `public_code` to turn a member id back into a code.",
+  security: [{ bearer: [] }],
+  request: { params: AppIdParam, body: { required: true, content: json(z.object({ code: z.string().regex(/^[A-Za-z]{2}[0-9]{1,30}$/) })) } },
+  responses: {
+    200: { description: "Found", content: json(z.object({ member_id: z.string().optional(), member_ids: z.array(z.string()).optional() }).openapi("ResolveCodeResult")) },
+    401: err("unauthenticated"),
+    403: err("forbidden or field_not_allowed"),
+    404: err("not_found (also a malformed code)"),
     429: err("rate_limited"),
   },
 });
@@ -197,6 +215,34 @@ export function registerPlatformRoutes(app: OpenAPIHono<AppBindings>, deps: Deps
     c.header("cache-control", "no-store");
     return c.json(await lookupMemberData(c.env.DB, appId, use, member_ids, [...new Set(fields)], c.get("requestId"), deps.now(), resolveIssuer(c.env, c.req.url)), 200);
   });
+
+  app.openapi(
+    resolveCodeRoute,
+    async (c) => {
+      const appId = await checkServiceToken(c.env, deps, resolveIssuer(c.env, c.req.url), c.req.header("authorization"));
+      if (!appId) return c.json(errorBody("unauthenticated", "Invalid or expired service token", c.get("requestId")), 401) as never;
+      if (appId !== c.req.valid("param").app_id) return c.json(errorBody("forbidden", "This credential belongs to another App", c.get("requestId")), 403) as never;
+      const a = await getApp(c.env.DB, appId, deps.now());
+      if (!a || !a.member_data_fields.includes("public_code")) return c.json(errorBody("field_not_allowed", "這個欄位沒有獲得杜杜龍授權", c.get("requestId"), { fields: ["public_code"] }), 403) as never;
+      if (!(await allowed(c.env.RL_READ, `svc-resolve:${appId}`))) {
+        c.header("retry-after", "60");
+        return c.json(errorBody("rate_limited", "Too many requests", c.get("requestId"), { retry_after: 60 }), 429) as never;
+      }
+      c.header("cache-control", "no-store");
+      const ids = await resolvePublicCode(c.env.DB, appId, c.req.valid("json").code);
+      if (!ids.length) return c.json(errorBody("not_found", "找不到會員", c.get("requestId")), 404) as never;
+      return c.json(ids.length === 1 ? { member_id: ids[0] as string } : { member_ids: ids }, 200);
+    },
+    (result, c) => {
+      if (result.success) return;
+      return (async () => {
+        const appId = await checkServiceToken(c.env, deps, resolveIssuer(c.env, c.req.url), c.req.header("authorization"));
+        if (!appId) return c.json(errorBody("unauthenticated", "Invalid or expired service token", c.get("requestId")), 401);
+        // A malformed code cannot match anyone.
+        return c.json(errorBody("not_found", "找不到會員", c.get("requestId")), 404);
+      })() as never;
+    },
+  );
 
   app.openapi(platformRoute, async (c) => {
     const d = deny(c, "apps.operate");

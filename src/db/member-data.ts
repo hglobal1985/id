@@ -8,6 +8,7 @@ import { badgeInfo, listBadges } from "./rank-badges";
 import { auditStatement } from "./audit";
 import { MEMBER_DATA_KEYS } from "../apps/data-fields";
 import { publicId } from "../profile/member-number";
+import { getActiveBinding, otherSide } from "./spouse";
 
 export const MEMBER_LOOKUP_MAX = 100;
 
@@ -30,7 +31,7 @@ const parse = (s: string | null): unknown => {
  */
 export async function lookupMemberData(db: D1Database, appId: string, use: string, ids: string[], fields: string[], requestId: string, now: Date, issuer = ""): Promise<{ members: MemberData[]; not_found: string[] }> {
   const unique = [...new Set(ids)];
-  const profileKeys = fields.filter((k) => k !== "avatar" && k !== "member_number" && !getAmwayField(k));
+  const profileKeys = fields.filter((k) => k !== "avatar" && k !== "member_number" && k !== "public_code" && !getAmwayField(k));
   const amwayKeys = fields.filter((k) => getAmwayField(k));
   const part = Math.max(1, 95 - profileKeys.length);
   const byId = new Map<string, MemberData>();
@@ -55,7 +56,7 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
       at.profile = stmts.length;
       stmts.push(db.prepare(`SELECT member_id, field_key, value FROM profile_field_values WHERE field_key IN (${pk}) AND member_id IN (${q})`).bind(...profileKeys, ...chunk));
     }
-    if (fields.includes("member_number")) {
+    if (fields.includes("member_number") || fields.includes("public_code")) {
       at.number = stmts.length;
       stmts.push(db.prepare(`SELECT member_id, country, number FROM member_numbers WHERE member_id IN (${q}) ORDER BY member_id, position`).bind(...chunk));
     }
@@ -88,6 +89,11 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
         const n = firstNumber.get(m.id);
         out.member_number = n ? publicId({ country: n.country, number: n.number }) : null;
       }
+      // The public address code is the same one the public page uses (see the public page route); only active members who signed in to the App get here.
+      if (fields.includes("public_code")) {
+        const n = firstNumber.get(m.id);
+        out.public_code = n ? publicId({ country: n.country, number: n.number }) : null;
+      }
       // Members who are not Amway members get null for Amway fields.
       const a = m.amway === 1 ? (amwayRows.get(m.id) ?? new Map<string, FieldRow>()) : new Map<string, FieldRow>();
       for (const k of amwayKeys) {
@@ -111,3 +117,33 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
 }
 
 export const isDataKey = (k: string): boolean => MEMBER_DATA_KEYS.includes(k);
+
+/**
+ * Public address code (country code + number, e.g. TW9475831) → members who signed in to the App.
+ * Same matching as the public page: the first number of an active member; a bound couple comes back as both people.
+ * Nothing is logged or audited here: the code is a member number.
+ */
+export async function resolvePublicCode(db: D1Database, appId: string, code: string): Promise<string[]> {
+  const r = await db
+    .prepare(
+      `SELECT n.member_id AS id FROM member_numbers n JOIN members m ON m.id = n.member_id
+       WHERE n.position = 0 AND m.status = 'active'
+         AND UPPER(CASE WHEN UPPER(substr(n.number, 1, 2)) = UPPER(n.country) THEN n.number ELSE n.country || n.number END) = ?
+       ORDER BY m.created_at LIMIT 5`,
+    )
+    .bind(code.toUpperCase())
+    .all<{ id: string }>();
+  let ids = (r.results ?? []).map((x) => x.id);
+  if (ids.length === 1) {
+    const b = await getActiveBinding(db, ids[0] as string);
+    if (b) ids = [b.initiator_id, otherSide(b, b.initiator_id)];
+  }
+  if (!ids.length) return [];
+  const q = ids.map(() => "?").join(",");
+  const seen = await db
+    .prepare(`SELECT m.id AS id FROM members m JOIN member_apps ma ON ma.member_id = m.id AND ma.app_id = ? WHERE m.status = 'active' AND m.id IN (${q})`)
+    .bind(appId, ...ids)
+    .all<{ id: string }>();
+  const ok = new Set((seen.results ?? []).map((x) => x.id));
+  return ids.filter((i) => ok.has(i));
+}

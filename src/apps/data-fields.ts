@@ -14,6 +14,7 @@ const GROUP: Record<string, DataFieldOption["group"]> = { basic: "基本資料",
 export const MEMBER_DATA_FIELDS: readonly DataFieldOption[] = [
   { key: "avatar", label: "頭像", group: "其他" },
   { key: "member_number", label: "會員編號（公開網址代碼）", group: "其他" },
+  { key: "public_code", label: "公開網址代碼（國碼二碼＋編號，可用來查會員與組網址）", group: "其他" },
   ...fieldDefinitions().map((f) => ({ key: f.key, label: f.label, group: GROUP[f.group] ?? ("其他" as const) })),
   ...AMWAY_FIELDS.map((f) => ({ key: f.key, label: f.label, group: "Amway 專區" as const })),
 ];
