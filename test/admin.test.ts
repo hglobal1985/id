@@ -245,6 +245,7 @@ describe("reviews", () => {
     const detail = (await (await admin(hq, "GET", `/v1/admin/members/${m.id}`)).json()) as { display_name: string; member_numbers: unknown[]; can_manage: boolean };
     expect(detail.display_name).toBe("王小美");
     expect(detail.member_numbers).toHaveLength(1);
+    expect(detail).toHaveProperty("avatar_url");
     expect(detail.can_manage).toBe(true);
   });
 

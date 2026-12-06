@@ -121,8 +121,11 @@ export const ADMIN_JS = String.raw`
         b.members.forEach(function (x) {
           var num = x.member_number ? (x.member_number.number.indexOf(x.member_number.country) === 0 ? x.member_number.number : x.member_number.country + x.member_number.number) : "";
           out.appendChild(el("div", { class: "row member-row" }, [
-            el("button", { type: "button", class: "linklike", text: (x.display_name || "會員") + (num ? "（" + num + "）" : ""), onclick: function () { pane.textContent = ""; detail(x.member_id); } }),
-            el("div", { class: "help", text: [x.system ? "系統：" + x.system : "", x.center ? "中心：" + x.center : "", x.rank ? "獎銜：" + x.rank : "", x.status === "disabled" ? "已停權" : ""].filter(Boolean).join(" ") || "（尚未填寫系統、中心、獎銜）" })
+            HG.bubble("sm", x.avatar_url, x.display_name || "會員"),
+            el("div", { class: "member-main" }, [
+              el("button", { type: "button", class: "linklike", text: (x.display_name || "會員") + (num ? "（" + num + "）" : ""), onclick: function () { pane.textContent = ""; detail(x.member_id); } }),
+              el("div", { class: "help", text: [x.system ? "系統：" + x.system : "", x.center ? "中心：" + x.center : "", x.rank ? "獎銜：" + x.rank : "", x.status === "disabled" ? "已停權" : ""].filter(Boolean).join(" ") || "（尚未填寫系統、中心、獎銜）" })
+            ])
           ]));
         });
         var from = b.total ? f.offset + 1 : 0, to = f.offset + b.members.length;
@@ -154,9 +157,11 @@ export const ADMIN_JS = String.raw`
       var d = r[0].body, defs = r[1].body ? r[1].body.fields : [];
       var adjustable = ["education_system", "education_center", "rank"];
       function view(f) { var st = d.amway[f.key]; return f.label + "：" + show(st ? st.value : null, f.key) + (st && st.pending_value ? "（待審：" + show(st.pending_value, f.key) + "）" : ""); }
+      // One 儲存 button for every adjustable field: only the fields that changed are sent.
+      var edits = [];
       var rows = defs.filter(function (f) { return adjustable.indexOf(f.key) >= 0; }).map(function (f) {
         if (!d.can_manage) return el("div", { class: "row" }, [el("div", { text: view(f) })]);
-        var st = d.amway[f.key], box = m(), cur = st ? st.value : null, ctl, dd = null;
+        var st = d.amway[f.key], cur = st ? st.value : null, ctl, dd = null;
         if (f.type === "select") {
           dd = HG.dropdown({ options: [{ value: "", label: "（無）" }].concat(f.options || []), value: cur || "" });
           ctl = dd.el;
@@ -166,13 +171,31 @@ export const ADMIN_JS = String.raw`
           if (f.suggest) ctl = HG.suggestBox(inp, function (q) { return api("GET", "/v1/vocab/suggestions?pool=" + encodeURIComponent(f.suggest) + "&q=" + encodeURIComponent(q)).then(function (r) { return (r.body && r.body.suggestions) || []; }); }, undefined, { openOnFocus: true });
           ctl.getValue = function () { return inp.value; };
         }
-        function current() { return String(dd ? dd.get() : ctl.getValue()).trim(); }
-        return el("div", { class: "row" }, [el("label", { text: view(f) }),
-          el("div", { class: "inline" }, [ctl, el("button", { text: "修改", onclick: function () {
-            api("PUT", "/v1/admin/members/" + id + "/amway/" + f.key, { value: current() === "" ? null : current() }).then(function (res) { say(box, res.status === 200, res.status === 200 ? "已修改並通知會員" : errText(res)); });
-          } }), box])]);
+        var label = el("label", { text: view(f) });
+        edits.push({ key: f.key, label: label, text: f.label, cur: String(cur || ""), current: function () { return String(dd ? dd.get() : ctl.getValue()).trim(); } });
+        return el("div", { class: "row" }, [label, el("div", { class: "inline" }, [ctl])]);
       });
+      var saveBox = m();
+      function saveAll() {
+        var todo = edits.filter(function (e) { return e.current() !== e.cur; });
+        if (!todo.length) { say(saveBox, false, "沒有修改任何欄位"); return; }
+        var chain = Promise.resolve(true);
+        todo.forEach(function (e) {
+          chain = chain.then(function (ok) {
+            if (!ok) return false;
+            var v = e.current();
+            return api("PUT", "/v1/admin/members/" + id + "/amway/" + e.key, { value: v === "" ? null : v }).then(function (res) {
+              if (res.status !== 200) { say(saveBox, false, e.text + "：" + errText(res)); return false; }
+              e.cur = v; e.label.textContent = e.text + "：" + show(v === "" ? null : v, e.key);
+              return true;
+            });
+          });
+        });
+        chain.then(function (ok) { if (ok) say(saveBox, true, "已儲存並通知會員"); });
+      }
+      if (d.can_manage && edits.length) rows.push(el("div", { class: "inline" }, [el("button", { type: "button", class: "btn-save", text: "儲存", onclick: saveAll }), saveBox]));
       var box2 = m(), kids = [
+        el("div", { class: "hero" }, [HG.bubble("md", d.avatar_url, d.display_name || "會員")]),
         el("p", { class: "mono", text: d.member_id }),
         el("p", { text: "編號：" + d.member_numbers.map(function (n) { return n.number.indexOf(n.country) === 0 ? n.number : n.country + n.number; }).join("、") + " 狀態：" + (STATUS[d.status] || d.status) }),
         el("p", { text: "Amway：" + (d.amway_enabled ? "已勾選" : "未勾選") + (d.spouse ? "；夫妻：" + (d.spouse.display_name || "會員") : "") })
