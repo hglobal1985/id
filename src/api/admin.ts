@@ -436,6 +436,7 @@ export function registerAdminRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
         member_id: id,
         display_name: b?.display_name ?? null,
         member_number: b?.numbers[0] ?? null,
+        avatar_url: m?.avatar_url ?? null,
         status: m?.status,
         amway_enabled: m?.amway_enabled === 1,
         system: text(b?.amway.get("education_system")?.value ?? null),
@@ -551,6 +552,7 @@ export function registerAdminRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
       {
         member_id: m.id,
         display_name: await displayName(db, id),
+        avatar_url: m.avatar_url,
         status: m.status,
         registration_country: m.registration_country,
         created_at: m.created_at,
