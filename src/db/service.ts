@@ -43,12 +43,24 @@ export async function hasServiceCredential(db: D1Database, appId: string): Promi
 /** Client credentials: a short service token (typ svc+jwt, never accepted as a member access token). Any doubt = null. */
 export async function issueServiceToken(env: Env, deps: Deps, issuer: string, appId: string, secret: string, requestId: string): Promise<{ token: string; expires_in: number } | null> {
   const now = deps.now();
-  const app = await getApp(env.DB, appId, now);
-  const row = await env.DB.prepare("SELECT secret_hash FROM app_service_credentials WHERE app_id = ?").bind(appId).first<{ secret_hash: string }>();
+  const [app, row] = await Promise.all([
+    getApp(env.DB, appId, now),
+    env.DB.prepare("SELECT secret_hash, last_used_at FROM app_service_credentials WHERE app_id = ?").bind(appId).first<{ secret_hash: string; last_used_at: string | null }>(),
+  ]);
   const ok = !!app && app.status === "active" && !!row && timingSafeEqual(row.secret_hash, await hashSecret(secret));
-  await auditStatement(env.DB, { actorType: "app", actorId: appId, action: "service.token", result: ok ? "success" : "denied", appId, requestId }, now).run();
-  if (!ok) return null;
-  await env.DB.prepare("UPDATE app_service_credentials SET last_used_at = ? WHERE app_id = ?").bind(taipeiIso(now), appId).run();
+  if (!ok) {
+    await auditStatement(env.DB, { actorType: "app", actorId: appId, action: "service.token", result: "denied", appId, requestId }, now).run();
+    return null;
+  }
+  // 健康檢查 2026-12-07：App 每幾分鐘就換一次服務 token，以前每次都寫兩筆（稽核＋最後使用時間），佔了稽核量的兩成。
+  // 成功的換發改成每小時記一次（稽核與最後使用時間一起、一次寫入）；被拒絕的仍然每次都記。
+  const ts = taipeiIso(now);
+  if (row.last_used_at?.slice(0, 13) !== ts.slice(0, 13)) {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE app_service_credentials SET last_used_at = ? WHERE app_id = ?").bind(ts, appId),
+      auditStatement(env.DB, { actorType: "app", actorId: appId, action: "service.token", result: "success", appId, requestId }, now),
+    ]);
+  }
   const iat = epochSeconds(now);
   const { current } = await getSigningKeys(env);
   const token = await signJwt({ iss: issuer, sub: `app:${appId}`, aud: issuer, app_id: appId, scope: SERVICE_SCOPE, iat, exp: iat + SERVICE_TOKEN_LIFETIME }, current, "svc+jwt");

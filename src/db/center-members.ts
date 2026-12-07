@@ -1,8 +1,7 @@
 // The members of one regional center, for an App that lets a center's staff pick a person (ADR 0028). Read only; the caller is
 // always a signed-in member (never a service token). Returns the least that picking needs: id, name, picture, and whether the
 // person has used the calling App.
-import { readAmwayFields } from "./amway";
-import { loadMemberEligibility } from "./eligibility";
+import { loadMemberStanding } from "./eligibility";
 import { normTerm } from "../vocab/terms";
 
 export interface CenterMember {
@@ -31,7 +30,7 @@ export function decodeCursor(s: string): Cursor | null {
 
 /** The caller's own approved regional center (same rule as GET /v1/eligibility/context): 寰宇 verified, Amway on, center approved. */
 export async function approvedCenterOf(db: D1Database, memberId: string): Promise<{ active: boolean; center: { key: string; label: string } | null }> {
-  const [m, fields] = await Promise.all([loadMemberEligibility(db, memberId), readAmwayFields(db, memberId)]);
+  const { eligibility: m, rows: fields } = await loadMemberStanding(db, memberId);
   if (!m) return { active: false, center: null };
   const row = fields.get("education_center");
   const label = m.amwayActive && m.hglobalVerified && row && row.value_approved && typeof row.value === "string" ? row.value.trim() : "";

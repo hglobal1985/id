@@ -129,7 +129,7 @@ export async function resolvePublicCode(db: D1Database, appId: string, code: str
       `SELECT n.member_id AS id FROM member_numbers n JOIN members m ON m.id = n.member_id
        WHERE n.position = 0 AND m.status = 'active'
          AND UPPER(CASE WHEN UPPER(substr(n.number, 1, 2)) = UPPER(n.country) THEN n.number ELSE n.country || n.number END) = ?
-       ORDER BY m.created_at LIMIT 5`,
+       ORDER BY m.created_at, m.rowid LIMIT 5`,
     )
     .bind(code.toUpperCase())
     .all<{ id: string }>();

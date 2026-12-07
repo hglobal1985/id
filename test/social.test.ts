@@ -203,7 +203,7 @@ describe("social icons on the public page and in the data export", () => {
     expect(html).toContain("/icons/social/platform/line?v=1");
     expect(html).toContain("&lt;b&gt;x&lt;/b&gt;"); // labels are escaped
     expect(html).not.toContain("<b>x</b>");
-    expect(html).toContain('src="/assets/social.js"');
+    expect(html).toContain('src="/assets/social.js?v=');
     expect(html).not.toMatch(/ style="/);
     for (let i = 0; i < 9; i++) await req(a, "POST", "/v1/me/social-links", { platform_key: "x", url: `https://x.com/u${i}` });
     html = await (await req(null, "GET", `/${id}`)).text();

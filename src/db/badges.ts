@@ -11,17 +11,23 @@ export interface HeroBadge extends RankBadge {
 
 /** `publicOnly`: what a visitor may see (a hidden field has no box); the member themself sees every box. */
 export async function heroBadges(db: D1Database, memberId: string, publicOnly = false): Promise<HeroBadge[]> {
-  const m = await db.prepare("SELECT amway_enabled FROM members WHERE id = ?").bind(memberId).first<{ amway_enabled: number }>();
+  // Everything is asked at once (one trip to the database); a member with the Amway area off simply shows no box.
+  const [m, rows, rank, vis] = await Promise.all([
+    db.prepare("SELECT amway_enabled FROM members WHERE id = ?").bind(memberId).first<{ amway_enabled: number }>(),
+    readAmwayFields(db, memberId),
+    approvedRankLabel(db, memberId),
+    publicOnly
+      ? db.prepare("SELECT field_key, visibility FROM profile_visibility WHERE member_id = ? AND field_key IN ('education_system','education_center','rank')").bind(memberId).all<{ field_key: string; visibility: "public" | "private" }>()
+      : null,
+  ]);
   if (m?.amway_enabled !== 1) return [];
-  const [rows, rank] = await Promise.all([readAmwayFields(db, memberId), approvedRankLabel(db, memberId)]);
   const out: HeroBadge[] = [];
   const text = (k: string) => {
     const v = rows.get(k)?.value;
     return typeof v === "string" && v.trim() && !isNone(v) ? v.trim() : null;
   };
   const hidden = new Set<string>();
-  if (publicOnly) {
-    const vis = await db.prepare("SELECT field_key, visibility FROM profile_visibility WHERE member_id = ? AND field_key IN ('education_system','education_center','rank')").bind(memberId).all<{ field_key: string; visibility: "public" | "private" }>();
+  if (vis) {
     const stored = new Map((vis.results ?? []).map((v) => [v.field_key, v.visibility]));
     for (const k of ["education_system", "education_center", "rank"]) if (visibilityOf(k, stored.get(k), amwayDefault(k)) !== "public") hidden.add(k);
   }

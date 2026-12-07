@@ -14,7 +14,7 @@ import { REVIEWER_ADJUSTABLE, getAmwayField, validateAmwayValue } from "../amway
 import { decideReview, listOptions } from "../db/amway";
 import { normTerm } from "../vocab/terms";
 import { getApp } from "../db/apps";
-import { auditStatement, auditedRecently } from "../db/audit";
+import { auditOnce, auditStatement } from "../db/audit";
 
 const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
 const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
@@ -68,7 +68,9 @@ export function registerAppReviewRoutes(app: OpenAPIHono<AppBindings>, deps: Dep
     const auth = c.get("auth");
     const rid = c.get("requestId");
     const refuse = async (code: string, message: string, status: 403) => {
-      await auditStatement(db, { actorType: "member", actorId: auth.memberId, action, result: "denied", appId: auth.appId ?? null, requestId: rid, detail: { reason: code } }, deps.now()).run();
+      const entry = { actorType: "member" as const, actorId: auth.memberId, action, result: "denied" as const, appId: auth.appId ?? null, requestId: rid, detail: { reason: code } };
+      // A refused look at the list (the App asks on every screen) is recorded once an hour; a refused decision always.
+      await (action === "app_reviews.list" ? auditOnce(db, entry, deps.now()) : auditStatement(db, entry, deps.now()).run());
       return c.json(errorBody("forbidden", message, rid), status);
     };
     if (!auth.appId) return { res: await refuse("not_an_app", "只有 App 內登入的會員可以使用", 403) };
@@ -111,8 +113,7 @@ export function registerAppReviewRoutes(app: OpenAPIHono<AppBindings>, deps: Dep
         created_at: x.created_at,
       };
     });
-    if (!(await auditedRecently(st.db, st.auth.memberId, "app_reviews.list", st.auth.appId ?? null, deps.now())))
-      await auditStatement(st.db, { actorType: "member", actorId: st.auth.memberId, action: "app_reviews.list", result: "success", appId: st.auth.appId, requestId: st.rid, detail: { count: reviews.length, scope: st.all ? "all" : "center" } }, deps.now()).run();
+    await auditOnce(st.db, { actorType: "member", actorId: st.auth.memberId, action: "app_reviews.list", result: "success", appId: st.auth.appId, requestId: st.rid, detail: { count: reviews.length, scope: st.all ? "all" : "center" } }, deps.now());
     return c.json({ scope: st.all ? "all" : "center", reviews }, 200);
   });
 

@@ -89,11 +89,11 @@ describe("pages", () => {
     // The page shrinks avatars and icons in a canvas first, which needs blob: images.
     expect(res.headers.get("content-security-policy")).toContain("img-src 'self' https: data: blob:");
     const editHtml = await res.text();
-    expect(editHtml).toContain('src="/assets/common.js"');
-    expect(editHtml).toContain('src="/assets/me.js"');
+    expect(editHtml).toContain('src="/assets/common.js?v=');
+    expect(editHtml).toContain('src="/assets/me.js?v=');
     expect((await req(a, "GET", "/admin")).status).toBe(403);
     const s = await person("s", "秘書", ["secretary"]);
-    expect(await (await req(s, "GET", "/admin")).text()).toContain('src="/assets/admin.js"');
+    expect(await (await req(s, "GET", "/admin")).text()).toContain('src="/assets/admin.js?v=');
     expect((await req(a, "GET", "/")).headers.get("location")).toBe("/my");
     for (const p of ["/assets/me.js", "/assets/admin.js", "/assets/site.css", "/assets/common.js", "/assets/notifications.js", "/assets/share.js"]) expect((await req(null, "GET", p)).status).toBe(200);
   });
@@ -133,6 +133,31 @@ describe("pages", () => {
     expect(foot).toContain('<a href="/privacy">隱私權政策</a><span class="credit">網站設計 杜杜龍</span>');
     expect(foot).not.toContain("/privacy/amway");
     expect(messagePage("x", "y")).toContain("網站設計 杜杜龍");
+  });
+
+  it("styles and scripts are linked with their content version and kept by the browser for a year", async () => {
+    const a = await person("a", "甲");
+    const html = await (await req(a, "GET", "/my/edit")).text();
+    const links = [...html.matchAll(/(?:src|href)="(\/assets\/[a-z]+\.(?:js|css)\?v=[0-9a-f]{16})"/g)].map((m) => m[1] as string);
+    expect(links.map((l) => l.split("?")[0])).toEqual(["/assets/site.css", "/assets/common.js", "/assets/me.js"]);
+    for (const l of links) {
+      const r = await req(null, "GET", l);
+      expect(r.status).toBe(200);
+      expect(r.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      // The same file without a version, or with another version's hash (a deploy in progress), must be checked again every time.
+      const plain = await req(null, "GET", l.split("?")[0] as string);
+      expect(plain.headers.get("cache-control")).toBe("no-cache");
+      expect((await req(null, "GET", `${l.split("?")[0]}?v=0000000000000000`)).headers.get("cache-control")).toBe("no-cache");
+      expect(await plain.text()).toBe(await r.text());
+      // Revalidation costs no download.
+      const etag = plain.headers.get("etag") as string;
+      expect(etag).toBe(`"${l.split("=")[1]}"`);
+      const again = await app.request(l.split("?")[0] as string, { headers: { "if-none-match": etag } }, env);
+      expect(again.status).toBe(304);
+      expect(await again.text()).toBe("");
+    }
+    expect((await req(null, "GET", "/assets/relay.js")).status).toBe(200);
+    expect((await req(null, "GET", "/assets/nope.js")).status).toBe(404);
   });
 
   it("member-facing site pages never name the other system in Chinese", async () => {

@@ -13,7 +13,7 @@ import { APP_ASSIGNABLE_ROLES, isAppAssignable, planAssignment } from "../admin/
 import { memberBriefs } from "../db/member-bulk";
 import { getMember } from "../db/identity";
 import { getApp } from "../db/apps";
-import { auditStatement, auditedRecently } from "../db/audit";
+import { auditOnce, auditStatement } from "../db/audit";
 import { decodeJoinCursor, encodeJoinCursor, pageActiveMembers } from "../db/staff-directory";
 
 const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
@@ -71,7 +71,9 @@ export function registerAppStaffRoutes(app: OpenAPIHono<AppBindings>, deps: Deps
     const auth = c.get("auth");
     const rid = c.get("requestId");
     const refuse = async (code: string, message: string) => {
-      await auditStatement(db, { actorType: "member", actorId: auth.memberId, action, result: "denied", appId: auth.appId ?? null, requestId: rid, detail: { reason: code } }, deps.now()).run();
+      const entry = { actorType: "member" as const, actorId: auth.memberId, action, result: "denied" as const, appId: auth.appId ?? null, requestId: rid, detail: { reason: code } };
+      // A refused look at the list (the App asks on every screen) is recorded once an hour; a refused change always.
+      await (action === "app_staff.list" ? auditOnce(db, entry, deps.now()) : auditStatement(db, entry, deps.now()).run());
       return c.json(errorBody("forbidden", message, rid), 403);
     };
     if (!auth.appId) return { res: await refuse("not_an_app", "只有 App 內登入的會員可以使用") };
@@ -97,15 +99,15 @@ export function registerAppStaffRoutes(app: OpenAPIHono<AppBindings>, deps: Deps
     const paged = (q !== undefined && q !== "") || query.scope === "all";
     let ids: string[];
     let next: string | null = null;
-    const staff = await listStaff(m.db);
+    if (paged && q !== undefined && q !== "" && ([...q].length < 1 || [...q].length > 30)) return c.json(errorBody("invalid_field", "請輸入 1 到 30 個字搜尋", m.rid, { field_key: "q", reason: "length" }), 422) as never;
+    const cursor = paged && query.cursor ? decodeJoinCursor(query.cursor) : null;
+    if (paged && query.cursor && !cursor) return c.json(errorBody("invalid_field", "cursor 不正確", m.rid, { field_key: "cursor", reason: "format" }), 422) as never;
+    // The positions and the page of members are read at the same time.
+    const [staff, page] = await Promise.all([listStaff(m.db), paged ? pageActiveMembers(m.db, { like: q ? `%${likeEscape(q)}%` : null, order, limit, cursor }) : null]);
     const rolesById = new Map(staff.map((s) => [s.member_id, s.roles]));
-    if (!paged) {
+    if (!page) {
       ids = staff.filter((s) => s.roles.length > 0).map((s) => s.member_id).slice(0, STAFF_LIMIT);
     } else {
-      if (q !== undefined && q !== "" && ([...q].length < 1 || [...q].length > 30)) return c.json(errorBody("invalid_field", "請輸入 1 到 30 個字搜尋", m.rid, { field_key: "q", reason: "length" }), 422) as never;
-      const cursor = query.cursor ? decodeJoinCursor(query.cursor) : null;
-      if (query.cursor && !cursor) return c.json(errorBody("invalid_field", "cursor 不正確", m.rid, { field_key: "cursor", reason: "format" }), 422) as never;
-      const page = await pageActiveMembers(m.db, { like: q ? `%${likeEscape(q)}%` : null, order, limit, cursor });
       ids = page.ids;
       next = page.next ? encodeJoinCursor(page.next) : null;
     }
@@ -126,8 +128,7 @@ export function registerAppStaffRoutes(app: OpenAPIHono<AppBindings>, deps: Deps
     // Paged modes keep the database order (joining time, then id); the positions list is ordered the same way here.
     const sign = order === "newest" ? -1 : 1;
     const members = paged ? rows : rows.sort((a, b) => sign * (((a.joined_at ?? "") < (b.joined_at ?? "") ? -1 : (a.joined_at ?? "") > (b.joined_at ?? "") ? 1 : 0) || (a.member_id < b.member_id ? -1 : 1)));
-    if (!(await auditedRecently(m.db, m.auth.memberId, "app_staff.list", m.auth.appId ?? null, deps.now())))
-      await auditStatement(m.db, { actorType: "member", actorId: m.auth.memberId, action: "app_staff.list", result: "success", appId: m.auth.appId, requestId: m.rid, detail: { count: members.length, mode: q ? "search" : query.scope === "all" ? "all" : "staff" } }, deps.now()).run();
+    await auditOnce(m.db, { actorType: "member", actorId: m.auth.memberId, action: "app_staff.list", result: "success", appId: m.auth.appId, requestId: m.rid, detail: { count: members.length, mode: q ? "search" : query.scope === "all" ? "all" : "staff" } }, deps.now());
     return c.json({ assignable_roles: APP_ASSIGNABLE_ROLES.map((r) => ({ role: r, label: ROLE_LABELS[r] })), members, next_cursor: next }, 200);
   });
 

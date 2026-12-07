@@ -2,6 +2,7 @@
 // All dynamic text is escaped; scripts and styles are same-origin files.
 import { escapeHtml } from "./pages";
 import { clipName, type RankBadge } from "./nav-text";
+import { assetUrl } from "./assets/registry";
 
 export const SITE_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
@@ -88,13 +89,13 @@ export function sitePage(opts: { title: string; body: string; script?: string | 
 <meta name="theme-color" content="#1c2020" media="(prefers-color-scheme: dark)">
 <meta name="robots" content="${opts.index ? "index,follow" : "noindex"}">
 <title>會員中心</title>
-<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="${assetUrl("/assets/site.css")}">
 </head>
 <body${opts.admin ? ' class="admin"' : ""}>
 ${header}
 <main class="wrap">${opts.body}</main>
 ${opts.bare || opts.noFooter ? "" : '<footer class="foot"><a href="/privacy">隱私權政策</a><span class="credit">網站設計 杜杜龍</span></footer>'}
-${[opts.script ?? []].flat().map((src) => `<script src="${escapeHtml(src)}" defer></script>`).join("\n")}
+${[opts.script ?? []].flat().map((src) => `<script src="${escapeHtml(assetUrl(src))}" defer></script>`).join("\n")}
 </body>
 </html>`;
 }

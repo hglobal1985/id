@@ -200,8 +200,6 @@ function relayPage(c: C, title: string, body: string, status: 200 | 400 | 403 | 
 const problem = (c: C, text: string, status: 400 | 403 | 503 = 400) =>
   relayPage(c, "Google 登入", `<section class="card"><h2>登入沒有完成</h2><p>${escapeHtml(text)}</p><p class="help">請回到 App 再試一次。</p></section>`, status);
 
-export const RELAY_JS = 'location.replace(document.getElementById("back").href);\n';
-
 export function registerAppAuthRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
   app.use("/v1/auth/reauth", bearerAuth(deps));
   app.use("/v1/auth/logout", bearerAuth(deps));
@@ -322,12 +320,6 @@ export function registerAppAuthRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
     if (!auth.appId) return fail(c, 403, "forbidden", "Only for App sign-in tokens");
     await revokeEverything(c.env.DB, { memberId: auth.memberId, appId: auth.appId, requestId: c.get("requestId") }, deps.now());
     return c.body(null, 204);
-  });
-
-  app.get("/assets/relay.js", (c) => {
-    c.header("content-type", "text/javascript; charset=utf-8");
-    c.header("cache-control", "no-cache");
-    return c.body(RELAY_JS, 200);
   });
 
   // GET /auth/google/start?app_id&nonce=<sha256 hex>&return=<URL>&state=<optional>&purpose=<optional: delete_account>

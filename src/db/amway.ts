@@ -120,8 +120,13 @@ function supersedePending(db: D1Database, memberId: string, key: string, ts: str
 /** The member's training system (effective or pending) is a term marked as H-Global1985. */
 export async function isHglobalMember(db: D1Database, memberId: string): Promise<boolean> {
   const [rows, hg] = await Promise.all([readAmwayFields(db, memberId), hglobalNorms(db)]);
+  return isHglobalRows(rows, hg);
+}
+
+/** The same rule for a caller that already read the member's rows and the H-Global1985 spellings. */
+export function isHglobalRows(rows: Map<string, FieldRow>, hglobal: Set<string>): boolean {
   const sys = rows.get("education_system");
-  return systemKey(sys?.value ?? null, hg) === HGLOBAL || systemKey(sys?.pending_value ?? null, hg) === HGLOBAL;
+  return systemKey(sys?.value ?? null, hglobal) === HGLOBAL || systemKey(sys?.pending_value ?? null, hglobal) === HGLOBAL;
 }
 
 export function notificationStatement(db: D1Database, memberId: string, kind: string, payload: Record<string, string>, now: Date): D1PreparedStatement {

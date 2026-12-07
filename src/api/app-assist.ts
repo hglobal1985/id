@@ -11,7 +11,7 @@ import { missingScope } from "./auth";
 import { rolesOf } from "../db/staff";
 import { getMember } from "../db/identity";
 import { getApp } from "../db/apps";
-import { auditStatement, auditedRecently } from "../db/audit";
+import { auditOnce, auditStatement } from "../db/audit";
 import { decodeJoinCursor, encodeJoinCursor } from "../db/staff-directory";
 import { GROUP_TYPES, SCOPE_TYPES, type GroupType, type ScopeType } from "../assist/rules";
 import { assistMemberIds, assistProfiles, callerScopes, listGroups, listHelpers, removeAlias, saveAlias, setScopes } from "../db/assist";
@@ -139,12 +139,14 @@ const membersRoute = createRoute({
 type Ctx = Context<AppBindings>;
 
 export function registerAppAssistRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
-  async function who(c: Ctx, action: string, o: { superOnly?: boolean; needName?: boolean }) {
+  async function who(c: Ctx, action: string, o: { superOnly?: boolean; needName?: boolean; write?: boolean }) {
     const db = c.env.DB;
     const auth = c.get("auth");
     const rid = c.get("requestId");
     const refuse = async (reason: string, message: string) => {
-      await auditStatement(db, { actorType: "member", actorId: auth.memberId, action, result: "denied", appId: auth.appId ?? null, requestId: rid, detail: { reason } }, deps.now()).run();
+      const entry = { actorType: "member" as const, actorId: auth.memberId, action, result: "denied" as const, appId: auth.appId ?? null, requestId: rid, detail: { reason } };
+      // Refused changes are always recorded; a refused look (the App asks on every screen) once an hour.
+      await (o.write ? auditStatement(db, entry, deps.now()).run() : auditOnce(db, entry, deps.now()));
       return c.json(errorBody("forbidden", message, rid), 403);
     };
     if (!auth.appId) return { res: await refuse("not_an_app", "只有 App 內登入的會員可以使用") };
@@ -158,10 +160,8 @@ export function registerAppAssistRoutes(app: OpenAPIHono<AppBindings>, deps: Dep
     }
     return { auth, rid, db, roles };
   }
-  const audit = async (w: { auth: { memberId: string; appId?: string | null }; rid: string; db: D1Database }, action: string, detail: Record<string, string | number | boolean>) => {
-    if (await auditedRecently(w.db, w.auth.memberId, action, w.auth.appId ?? null, deps.now())) return;
-    await auditStatement(w.db, { actorType: "member", actorId: w.auth.memberId, action, result: "success", appId: w.auth.appId, requestId: w.rid, detail }, deps.now()).run();
-  };
+  const audit = (w: { auth: { memberId: string; appId?: string | null }; rid: string; db: D1Database }, action: string, detail: Record<string, string | number | boolean>) =>
+    auditOnce(w.db, { actorType: "member", actorId: w.auth.memberId, action, result: "success", appId: w.auth.appId, requestId: w.rid, detail }, deps.now());
 
   app.openapi(groupsRoute, async (c) => {
     const denied = missingScope(c, ["amway.read"]);
@@ -183,7 +183,7 @@ export function registerAppAssistRoutes(app: OpenAPIHono<AppBindings>, deps: Dep
     const denied = missingScope(c, ["amway.read"]);
     if (denied) return denied as never;
     c.header("cache-control", "no-store");
-    const w = await who(c, "assist.alias", { superOnly: true });
+    const w = await who(c, "assist.alias", { superOnly: true, write: true });
     if ("res" in w) return w.res as never;
     const b = c.req.valid("json");
     const bad = (reason: string, message: string) => c.json(errorBody("invalid_field", message, w.rid, { field_key: "to", reason }), 422) as never;
@@ -215,7 +215,7 @@ export function registerAppAssistRoutes(app: OpenAPIHono<AppBindings>, deps: Dep
     const denied = missingScope(c, ["amway.read"]);
     if (denied) return denied as never;
     c.header("cache-control", "no-store");
-    const w = await who(c, "assist.set_helper", { superOnly: true });
+    const w = await who(c, "assist.set_helper", { superOnly: true, write: true });
     if ("res" in w) return w.res as never;
     const { member_id } = c.req.valid("param");
     const { scopes } = c.req.valid("json");
@@ -255,7 +255,7 @@ export function registerAppAssistRoutes(app: OpenAPIHono<AppBindings>, deps: Dep
     const q = c.req.valid("query");
     const caller = await callerScopes(w.db, w.auth.memberId, w.roles);
     if (!caller.all && !caller.scopes.length) {
-      await auditStatement(w.db, { actorType: "member", actorId: w.auth.memberId, action: "assist.members", result: "denied", appId: w.auth.appId, requestId: w.rid, detail: { reason: "not_a_helper" } }, deps.now()).run();
+      await auditOnce(w.db, { actorType: "member", actorId: w.auth.memberId, action: "assist.members", result: "denied", appId: w.auth.appId, requestId: w.rid, detail: { reason: "not_a_helper" } }, deps.now());
       return c.json(errorBody("forbidden", "您不是會員資料協助窗口", w.rid), 403) as never;
     }
     const needle = (q.q ?? "").normalize("NFC").trim();
