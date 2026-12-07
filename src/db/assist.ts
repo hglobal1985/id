@@ -4,7 +4,8 @@
 import { GROUP_FIELD, GROUP_TYPES, groupKey, planAlias, scopeCovers, scopeNorm, type AliasMap, type GroupType, type MemberKeys, type ScopeRef, type ScopeType } from "../assist/rules";
 import { normTerm, matchScore } from "../vocab/terms";
 import { taipeiIso } from "../lib/time";
-import type { Role } from "../admin/roles";
+import { ROLE_LABELS, type Role } from "../admin/roles";
+import { isAppAssignable } from "../admin/assign";
 import { approvedCenterOf } from "./center-members";
 import { memberBriefs } from "./member-bulk";
 import { listOptions } from "./amway";
@@ -257,6 +258,7 @@ export interface MemberProfile {
   after_meeting_group: string | null;
   join_date: string | null;
   job_title: string[] | null;
+  roles: { role: Role; label: string; assignable: boolean }[];
 }
 
 /** 窗口看得到的基本資料（沒有信箱、電話、會員編號）；沒開 Amway 專區的會員，Amway 欄位為 null。 */
@@ -277,6 +279,12 @@ export async function assistProfiles(db: D1Database, ids: string[]): Promise<Map
         /* skip */
       }
     }
+  }
+  const held = new Map<string, Role[]>();
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const part = ids.slice(i, i + CHUNK);
+    const r = await db.prepare(`SELECT member_id, role FROM staff_roles WHERE member_id IN (${part.map(() => "?").join(",")}) ORDER BY member_id, role`).bind(...part).all<{ member_id: string; role: Role }>();
+    for (const x of r.results ?? []) if (x.role in ROLE_LABELS) held.set(x.member_id, [...(held.get(x.member_id) ?? []), x.role]);
   }
   const rankLabels = new Map(((await listOptions(db)).get("rank") ?? []).map((o) => [o.value, o.label]));
   const out = new Map<string, MemberProfile>();
@@ -305,6 +313,7 @@ export async function assistProfiles(db: D1Database, ids: string[]): Promise<Map
       upline_diamond: text("upline_diamond"),
       after_meeting_group: text("after_meeting_group"),
       join_date: text("join_date"),
+      roles: (held.get(id) ?? []).map((r) => ({ role: r, label: ROLE_LABELS[r], assignable: isAppAssignable(r) })),
       job_title: Array.isArray(titles) && titles.every((x) => typeof x === "string") && titles.length ? (titles as string[]) : null,
     });
   }
