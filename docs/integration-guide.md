@@ -169,9 +169,9 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 ## 6.15 App 內直接刪除帳號（2026-11-23.3，ADR 0037，所有 App 一體適用）
 會員在任何串接的 App 內按「刪除帳號」就直接刪除並清空所有資料，不用再被帶去 `/my/edit`。
 1. **二次確認**：寫明「會刪除你在所有寰宇 App 的帳號與資料，無法復原」。
-2. **重新驗證**（10 分鐘內的 Google 登入）：`POST /v1/auth/nonce` → 瀏覽器開 `GET /auth/google/start?app_id=…&nonce=<sha256 hex>&return=…&state=…&purpose=delete_account`（會員再按一次 Google 登入）→ 把回傳的 `id_token` 與原始 `nonce` 送 `POST /v1/auth/reauth`（帶會員自己的 Access Token；必須是登入時同一個 Google 帳號，否則 `403`）→ 得到 `reauth_token`（10 分鐘，只綁這個會員、這個 App 的這次登入，只能用來刪帳號，不能當 Access Token）。
-3. **刪除**：`POST /v1/me/delete-account`，Bearer Access Token，body `{"reauth_token":"…"}`；只能刪 token 本人。成功 `{"deleted":true}`，效果與網站按鈕完全一致（匿名化並關閉、所有裝置登出、Google 帳號釋放、會員資料與 Amway 資料清除）。App 成功後立刻清本機資料與 Token、回登入畫面；其他已串接 App 收到 `member.deleted`。
-4. **錯誤**：`401 reauth_required`（沒帶或過 10 分鐘，重走第 2 步）、`403 forbidden`、`409 last_super_admin`（message 直接顯示給會員）。被暫停（paused／killed）的 App 不能呼叫。每次刪除寫稽核紀錄（不記信箱，記是哪個 App）。
+2. **（已取消）重新驗證**：2026-11-28 起全站取消「重新登入 Google」，改為確認視窗手動輸入 ok（三、20）；`POST /v1/auth/reauth` 已於 2026-12-08 移除（呼叫會得到 404），`/auth/google/start` 的 `purpose` 參數會被忽略。
+3. **刪除**：`POST /v1/me/delete-account`，Bearer Access Token，body `{}`（舊版 App 帶的 `reauth_token` 會被忽略）；只能刪 token 本人。成功 `{"deleted":true}`，效果與網站按鈕完全一致（匿名化並關閉、所有裝置登出、Google 帳號釋放、會員資料與 Amway 資料清除）。App 成功後立刻清本機資料與 Token、回登入畫面；其他已串接 App 收到 `member.deleted`。
+4. **錯誤**：`403 forbidden`、`409 last_super_admin`（message 直接顯示給會員）。被暫停（paused／killed）的 App 不能呼叫。每次刪除寫稽核紀錄（不記信箱，記是哪個 App）。
 5. 標準代碼 `in_app_delete`：做到後在 `GET /v1/apps/{app_id}/handoff?...&standards=` 回報，後台 App 清單會顯示。
 
 ## 6.16 審核通知派送（2026-11-24.1，ADR 0038）

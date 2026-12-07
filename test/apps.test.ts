@@ -304,10 +304,6 @@ describe("app sign-in", () => {
 });
 
 describe("delete the account from inside an App (ADR 0037)", () => {
-  async function reauth(t: Tokens, over: Record<string, unknown> = {}, appId = "learn") {
-    const { nonce } = (await (await post("/v1/auth/nonce", { app_id: appId })).json()) as { nonce: string };
-    return post("/v1/auth/reauth", { id_token: await googleIdToken(sha256Hex(nonce), over), nonce }, bearer(t.access_token));
-  }
   const del = (t: Tokens, reauth_token?: string) => post("/v1/me/delete-account", reauth_token === undefined ? {} : { reauth_token }, bearer(t.access_token));
 
   it("typed-ok confirmation in the App, then delete (no second Google sign-in since 2026-11-28): the account is gone at once and every session ends", async () => {
@@ -328,16 +324,9 @@ describe("delete the account from inside an App (ADR 0037)", () => {
     expect(db.raw.prepare("SELECT status FROM members WHERE id = ?").get(t.user.member_id)?.status).toBe("deleted");
   });
 
-  it("only the same Google account confirms; a wrong or reused nonce is refused", async () => {
+  it("the second sign-in route was removed (2026-12-08): /v1/auth/reauth no longer exists", async () => {
     const t = await signIn();
-    const diff = await reauth(t, { sub: "g-other", email: "x@example.com" });
-    expect(diff.status).toBe(403);
-    const { nonce } = (await (await post("/v1/auth/nonce", { app_id: "learn" })).json()) as { nonce: string };
-    const idt = await googleIdToken(sha256Hex(nonce));
-    expect((await post("/v1/auth/reauth", { id_token: idt, nonce }, bearer(t.access_token))).status).toBe(200);
-    expect((await post("/v1/auth/reauth", { id_token: idt, nonce }, bearer(t.access_token))).status).toBe(401); // single use
-    expect((await post("/v1/auth/reauth", { id_token: idt, nonce })).status).toBe(401); // needs the access token
-    expect(db.raw.prepare("SELECT status FROM members WHERE id = ?").get(t.user.member_id)?.status).toBe("active");
+    expect((await post("/v1/auth/reauth", { id_token: "x", nonce: "y".repeat(16) }, bearer(t.access_token))).status).toBe(404);
   });
 
   it("the last super administrator must hand the role over first (409); a paused App cannot delete", async () => {
@@ -354,10 +343,11 @@ describe("delete the account from inside an App (ADR 0037)", () => {
     expect((await del(t)).status).toBe(401); // the App is paused: its tokens stop working
   });
 
-  it("the sign-in relay takes purpose=delete_account (a confirmation page), nothing else", async () => {
+  it("the sign-in relay ignores a purpose left over from old App builds (the second sign-in is gone)", async () => {
     const q = { app_id: "learn", nonce: "a".repeat(64), return: "learn://auth/google" };
     expect((await get("/auth/google/start?" + new URLSearchParams({ ...q, purpose: "delete_account" }))).status).toBe(302);
-    expect((await get("/auth/google/start?" + new URLSearchParams({ ...q, purpose: "other" }))).status).toBe(400);
+    expect((await get("/auth/google/start?" + new URLSearchParams({ ...q, purpose: "other" }))).status).toBe(302);
+    expect((await get("/auth/google/start?" + new URLSearchParams({ ...q, nonce: "short" }))).status).toBe(400);
   });
 });
 
