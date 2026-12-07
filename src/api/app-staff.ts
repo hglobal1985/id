@@ -14,6 +14,7 @@ import { memberBriefs } from "../db/member-bulk";
 import { getMember } from "../db/identity";
 import { getApp } from "../db/apps";
 import { auditStatement, auditedRecently } from "../db/audit";
+import { decodeJoinCursor, encodeJoinCursor, pageActiveMembers } from "../db/staff-directory";
 
 const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
 const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
@@ -28,11 +29,20 @@ const listRoute = createRoute({
   summary: "Members with positions, or (with q) a name search among active members, for the person who may manage positions. The caller's own member token; never a service token.",
   description:
     "Who may call: a member signed in to an App who holds the permission `staff.manage` (today the 超級管理員; the same rule as the back office). Anyone else gets 403. " +
-    "Without `q`: every member who has a position (at most 200). With `q` (1–30 characters): active members whose display name contains it (at most 20), whether or not they have a position. " +
-    "Returns the member_id, the display name and the positions; no email, phone, member number or Amway field. The calling App must have `display_name` ticked for it in the back office (ADR 0022). Every call is audited (caller, App, count; never the search text or names).",
+    "Modes: (1) no `q`, no `scope`: every member who has a position (at most 200, not paged). (2) `scope=all` without `q`: every active member. (3) `q` (1–30 characters): active members whose display name contains it, whether or not they have a position. " +
+    "Modes 2 and 3 are paged: `limit` (default 20, at most 50) and `cursor` (the `next_cursor` of the previous page; null = last page). All modes are ordered by when the member joined the central system: `order=newest` (default) or `oldest`. " +
+    "Returns the member_id, the display name, `joined_at` (ISO 8601 +08:00), the `education_center` (text, or null when empty or Amway is off) and the positions; no email, phone, member number or other Amway field. The calling App must have `display_name` ticked for it in the back office (ADR 0022). Every call is audited (caller, App, count; never the search text or names).",
   security: [{ bearer: [] }],
-  request: { query: z.object({ q: z.string().max(60).optional() }) },
-  responses: { 200: { description: "Members", content: json(Any) }, 401: err("unauthenticated"), 403: err("forbidden / field_not_allowed"), 422: err("invalid_field") },
+  request: {
+    query: z.object({
+      q: z.string().max(60).optional(),
+      scope: z.enum(["positions", "all"]).optional().openapi({ description: "Without q: `positions` (default) = members with a position; `all` = every active member (paged)." }),
+      order: z.enum(["newest", "oldest"]).optional().openapi({ description: "By joining time; default newest." }),
+      limit: z.coerce.number().int().min(1).max(50).optional().openapi({ description: "Page size for `scope=all` and for `q` (default 20, at most 50)." }),
+      cursor: z.string().max(300).optional().openapi({ description: "`next_cursor` of the previous page." }),
+    }),
+  },
+  responses: { 200: { description: "Members and next_cursor", content: json(Any) }, 401: err("unauthenticated"), 403: err("forbidden / field_not_allowed"), 422: err("invalid_field (q length, or a bad cursor)") },
 });
 
 const putRoute = createRoute({
@@ -80,33 +90,45 @@ export function registerAppStaffRoutes(app: OpenAPIHono<AppBindings>, deps: Deps
     c.header("cache-control", "no-store");
     const m = await managerOf(c, "app_staff.list");
     if ("res" in m) return m.res as never;
-    const q = c.req.valid("query").q?.normalize("NFC").trim();
+    const query = c.req.valid("query");
+    const q = query.q?.normalize("NFC").trim();
+    const order = query.order ?? "newest";
+    const limit = query.limit ?? SEARCH_LIMIT;
+    const paged = (q !== undefined && q !== "") || query.scope === "all";
     let ids: string[];
+    let next: string | null = null;
     const staff = await listStaff(m.db);
     const rolesById = new Map(staff.map((s) => [s.member_id, s.roles]));
-    if (q === undefined || q === "") {
+    if (!paged) {
       ids = staff.filter((s) => s.roles.length > 0).map((s) => s.member_id).slice(0, STAFF_LIMIT);
     } else {
-      if ([...q].length < 1 || [...q].length > 30) return c.json(errorBody("invalid_field", "請輸入 1 到 30 個字搜尋", m.rid, { field_key: "q", reason: "length" }), 422) as never;
-      const like = `%${likeEscape(q)}%`;
-      const r = await m.db
-        .prepare(
-          `SELECT m.id AS id FROM members m WHERE m.status = 'active' AND (m.display_name LIKE ? ESCAPE '\\'
-             OR EXISTS (SELECT 1 FROM profile_field_values p WHERE p.member_id = m.id AND p.field_key = 'display_name' AND p.value LIKE ? ESCAPE '\\'))
-           ORDER BY m.id LIMIT ${SEARCH_LIMIT}`,
-        )
-        .bind(like, like)
-        .all<{ id: string }>();
-      ids = (r.results ?? []).map((x) => x.id);
+      if (q !== undefined && q !== "" && ([...q].length < 1 || [...q].length > 30)) return c.json(errorBody("invalid_field", "請輸入 1 到 30 個字搜尋", m.rid, { field_key: "q", reason: "length" }), 422) as never;
+      const cursor = query.cursor ? decodeJoinCursor(query.cursor) : null;
+      if (query.cursor && !cursor) return c.json(errorBody("invalid_field", "cursor 不正確", m.rid, { field_key: "cursor", reason: "format" }), 422) as never;
+      const page = await pageActiveMembers(m.db, { like: q ? `%${likeEscape(q)}%` : null, order, limit, cursor });
+      ids = page.ids;
+      next = page.next ? encodeJoinCursor(page.next) : null;
     }
     const briefs = await memberBriefs(m.db, ids);
-    const members = ids
+    const rows = ids
       .filter((id) => briefs.get(id)?.member?.status === "active")
-      .map((id) => ({ member_id: id, display_name: briefs.get(id)?.display_name ?? null, roles: labelled(rolesById.get(id) ?? []) }))
-      .sort((a, b) => ((a.display_name ?? "") < (b.display_name ?? "") ? -1 : (a.display_name ?? "") > (b.display_name ?? "") ? 1 : a.member_id < b.member_id ? -1 : 1));
+      .map((id) => {
+        const b = briefs.get(id);
+        const center = b?.member?.amway_enabled === 1 ? b.amway.get("education_center")?.value : null;
+        return {
+          member_id: id,
+          display_name: b?.display_name ?? null,
+          joined_at: b?.member?.created_at ?? null,
+          education_center: typeof center === "string" && center.trim() ? center.trim() : null,
+          roles: labelled(rolesById.get(id) ?? []),
+        };
+      });
+    // Paged modes keep the database order (joining time, then id); the positions list is ordered the same way here.
+    const sign = order === "newest" ? -1 : 1;
+    const members = paged ? rows : rows.sort((a, b) => sign * (((a.joined_at ?? "") < (b.joined_at ?? "") ? -1 : (a.joined_at ?? "") > (b.joined_at ?? "") ? 1 : 0) || (a.member_id < b.member_id ? -1 : 1)));
     if (!(await auditedRecently(m.db, m.auth.memberId, "app_staff.list", m.auth.appId ?? null, deps.now())))
-      await auditStatement(m.db, { actorType: "member", actorId: m.auth.memberId, action: "app_staff.list", result: "success", appId: m.auth.appId, requestId: m.rid, detail: { count: members.length, mode: q ? "search" : "staff" } }, deps.now()).run();
-    return c.json({ assignable_roles: APP_ASSIGNABLE_ROLES.map((r) => ({ role: r, label: ROLE_LABELS[r] })), members }, 200);
+      await auditStatement(m.db, { actorType: "member", actorId: m.auth.memberId, action: "app_staff.list", result: "success", appId: m.auth.appId, requestId: m.rid, detail: { count: members.length, mode: q ? "search" : query.scope === "all" ? "all" : "staff" } }, deps.now()).run();
+    return c.json({ assignable_roles: APP_ASSIGNABLE_ROLES.map((r) => ({ role: r, label: ROLE_LABELS[r] })), members, next_cursor: next }, 200);
   });
 
   app.openapi(putRoute, async (c) => {
