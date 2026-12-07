@@ -55,8 +55,9 @@ export const AMWAY_FIELDS: AmwayFieldDef[] = [
   { key: "upline_crown_ambassador", order: 50, label: "皇冠大使", type: "text", max_length: 50, visible_when: null, review: "never", suggest: "upline_crown_ambassador" },
   { key: "upline_diamond", order: 60, label: "上手鑽石", type: "text", max_length: 50, visible_when: null, review: "never", suggest: "upline_diamond" },
   { key: "upline_platinum", order: 70, label: "上手白金", type: "text", max_length: 50, visible_when: null, review: "never", suggest: "upline_platinum" },
-  // 會後會小組 (杜杜龍 2026-12-08): the same rules as 上手白金 (free text, related words, no review, starts public).
-  { key: "after_meeting_group", order: 75, label: "會後會小組", type: "text", max_length: 50, visible_when: null, review: "never", suggest: "after_meeting_group" },
+  // 會後會小組白金領導人 (杜杜龍 2026-12-08, renamed 2026-12-09; the key stays after_meeting_group): free text with related words like 上手白金, no review,
+  // starts public, required (no value = "missing"); 無 and 不固定 are the two special values; the screen starts it from the 上手白金 value.
+  { key: "after_meeting_group", order: 75, label: "會後會小組白金領導人", help: "預設同上手白金；沒有請勾「無」，不固定請勾「不固定」。", type: "text", max_length: 50, visible_when: null, review: "never", suggest: "after_meeting_group" },
   // 加入日期 (杜杜龍 2026-12-07): a full date as "YYYY-MM-DD"; the screen picks year, month and day in three separate drop-downs. Not reviewed; starts hidden.
   { key: "join_date", order: 80, label: "加入日期", help: "年、月、日要一起選齊才能儲存。", type: "date", visible_when: null, review: "never" },
 ];
@@ -149,6 +150,10 @@ export function systemKey(v: AmwayValue, hglobalNorms: ReadonlySet<string>): str
 /** What the review rule needs to know about the member: the training system (effective / pending) and whether a regional center is filled in. */
 /** "無": the member has no training system / regional center. Counts as filled in, but is not a real center (never reviewed, no badge). */
 export const NONE_TERM = "無";
+/** The two special values of 會後會小組白金領導人 (besides 無): they are choices, not related words. */
+export const NOT_FIXED_TERM = "不固定";
+export const isNotFixed = (v: unknown): boolean => typeof v === "string" && v.trim() === NOT_FIXED_TERM;
+
 export function isNone(v: unknown): boolean {
   return typeof v === "string" && v.trim() === NONE_TERM;
 }
@@ -185,11 +190,12 @@ export function sameValue(a: AmwayValue, b: AmwayValue): boolean {
  * system are required once it is on (無 counts as filled in); the regional center is required only while the system is 寰宇 and no
  * center (or 無) is chosen yet. With any other system, or none yet, the center is 無 automatically and is never asked for.
  */
-export function amwayMissing(s: { enabled: boolean; rank: boolean; system: boolean; hglobal: boolean; center: boolean }): string[] {
+export function amwayMissing(s: { enabled: boolean; rank: boolean; system: boolean; hglobal: boolean; center: boolean; meetingGroup: boolean }): string[] {
   if (!s.enabled) return [];
   const out: string[] = [];
   if (!s.rank) out.push("rank");
   if (!s.system) out.push("education_system");
   if (s.system && s.hglobal && !s.center) out.push("education_center");
+  if (!s.meetingGroup) out.push("after_meeting_group");
   return out;
 }
