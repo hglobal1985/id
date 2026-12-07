@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-09.3";
-export const HANDOFF_UPDATED = "2026-12-09 12:00（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-09.4";
+export const HANDOFF_UPDATED = "2026-12-09 13:00（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -196,7 +196,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     `   - 會員職務指派（2026-12-07.1 新增，例如「會員職務指派」頁）：PUT ${origin}/v1/eligibility/members/{member_id}/profile，用呼叫者本人在這款 App 的 Token（amway.read；不用服務 Token），body 只送要改的欄位：rank（獎銜代碼，來自 GET /v1/amway/field-definitions 的 rank.options）、job_title（職稱，字串陣列或單一字串，限制同會員自己的頭銜欄）、education_system（教育系統，文字）、education_center（中心，必須是中央「地區教育中心」詞庫內的名稱）；null 或空值＝清空。權限全由中央判斷、App 只顯示：超級管理員與總部秘書可改全部四個欄位；中心已審核的審核員只能改自己中心會員的 rank、job_title，不能改自己，送了 education_system 或 education_center 一律 403；其他人 403；沒有 Token 401。中心不在詞庫回 422 not_in_vocabulary、獎銜不在階梯回 422 not_an_option、沒送任何欄位或多送不認得的欄位也是 422、找不到或已停用的會員 404；有任何一個欄位不合格就整筆都不存。回傳 {member_id, fields（送出的欄位修改後的值）, changed（真的有變動的欄位名）}。獎銜、系統、中心修改後視為已審核並通知會員，會員其他 App 收到 member.profile_changed；每次呼叫都有稽核（誰、哪個 App、哪位會員、欄位名稱，不存姓名、信箱與欄位值）。App 不要在畫面上自己判斷誰能改（隱藏按鈕不算權限），只依回應的 403 顯示「沒有權限」。`,
     `   - 會員資料協助窗口（2026-12-09.1 新增，所有 App 一體適用）：窗口＝可以查看並代為修改負責範圍內會員基本資料的人。來源：(1) 中心已審核的審核員，自動成為自己中心的窗口；(2) 超級管理員指定的範圍：中心、上手鑽石、上手白金、會後會小組白金領導人（四種群組，值是群組名稱），或個別會員（member，值是 member_id）。超級管理員與總部秘書可處理全部會員。只有超級管理員能指定與移除窗口。全部用呼叫者本人的 Token（amway.read；不用服務 Token），權限由中央判斷，任何非 200 一律當作沒有權限。`,
     `   - 窗口 API（${origin}/v1/eligibility/…）：GET assist/me（自己是不是窗口：is_helper、all、scopes[{type,value,source}]，一般會員回 is_helper:false）；GET assist/members（自己負責的會員，依加入中央時間 order=newest|oldest、limit≤50、cursor、q 搜尋名稱 1～30 字、scope_type+scope_value 只看其中一個範圍；本人不會出現在名單；需要 App 已被勾選 display_name）；GET members/{member_id}/profile（看一位）。每位會員回 member_id、display_name、legal_name、avatar_url、joined_at、education_center、rank、rank_label、education_system、upline_platinum、upline_diamond、after_meeting_group、join_date、job_title、roles（職務清單 [{role,label,assignable}]，內容與 GET staff 的 roles 相同，含超級管理員、總部秘書等所有職務，沒有職務為空陣列；2026-12-09.3 起）；沒有信箱、電話、會員編號；沒開 Amway 專區的會員，Amway 欄位為 null。`,
-    `   - 代改：PUT members/{member_id}/profile（同 2026-12-07.1，欄位擴充為八個）：rank、job_title、education_system、education_center、upline_platinum、upline_diamond、after_meeting_group、join_date；窗口只能改範圍內的會員、不能改自己；超級管理員與總部秘書可改全部（含自己）。中心必須在中央詞庫（422 not_in_vocabulary）、獎銜必須在階梯、加入日期為 YYYY-MM-DD 且不能是未來；直接視為已審核並通知會員，其他 App 收到 member.profile_changed；稽核只記呼叫者、App、會員與欄位名稱，不記值、姓名、信箱。`,
+    `   - 代改：PUT members/{member_id}/profile（同 2026-12-07.1，欄位擴充為九個）：rank、job_title、education_system、education_center、upline_platinum、upline_diamond、after_meeting_group、join_date、legal_name（本名，2026-12-09.4 起；文字最長 50 字，null 或空白＝清空）；窗口只能改範圍內的會員、不能改自己；超級管理員與總部秘書可改全部（含自己）。中心必須在中央詞庫（422 not_in_vocabulary）、獎銜必須在階梯、加入日期為 YYYY-MM-DD 且不能是未來；直接視為已審核並通知會員，其他 App 收到 member.profile_changed（fields 含改了的欄位，例如 legal_name）；稽核只記呼叫者、App、會員與欄位名稱，不記值、姓名、信箱。`,
     `   - 超級管理員專用（assist/…）：GET assist/groups?type=center|upline_diamond|upline_platinum|after_meeting_group（q、limit≤100、cursor；依人數排序，回 name、aliases、member_count，不含姓名；空白、無、不固定不算群組）；PUT assist/groups/alias（body {type, action:"merge"|"split", from:[寫法…], to:"群組名"}；merge 把多種寫法併成一組，split 拆開；不會改動會員自己填的內容）；GET assist/helpers（所有窗口與範圍）；PUT assist/helpers/{member_id}（body {scopes:[{type,value}]}，整份取代，空陣列＝移除指定；審核員自動帶的自己中心不受影響）。文字比對不分前後空白、大小寫、全形半形。`,
     `   - 隱私：窗口看到的資料不含信箱、電話、會員編號；App 端只在窗口本人開啟時即時讀取，不保存名單、搜尋字與窗口範圍，不寫進日誌；顯示前不要自行判斷權限。隱私同意文字不另加說明（杜杜龍 2026-12-08 決定）。`,
     "18. 生態系統功能（平台功能，杜杜龍 2026-11-27；對所有現在與未來的 App 一體適用，中央後台「系統功能」頁可看到每個 App 有沒有參與每一項，並可自訂開關、頻率、通知對象）：",

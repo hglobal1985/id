@@ -162,6 +162,17 @@ describe("editing as a helper", () => {
     db.raw.prepare("INSERT INTO staff_roles (member_id, role, granted_at) VALUES (?, 'reviewer', 'x')").run(m);
     expect((await J(await call("GET", th, `/v1/eligibility/members/${m}/profile`))).roles).toEqual([{ role: "reviewer", label: "審核員", assignable: true }]);
     expect((await J(await call("GET", th, "/v1/eligibility/assist/members"))).members.find((x: Row) => x.member_id === m)?.roles).toHaveLength(1);
+    const ln = await call("PUT", th, `/v1/eligibility/members/${m}/profile`, { legal_name: "王大明" });
+    expect((await J(ln)).changed).toEqual(["legal_name"]);
+    expect((await J(await call("GET", th, `/v1/eligibility/members/${m}/profile`))).legal_name).toBe("王大明");
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM notifications WHERE member_id = ? AND payload LIKE '%legal_name%'").get(m)).toEqual({ n: 1 });
+    expect(JSON.stringify(db.raw.prepare("SELECT detail FROM audit_log").all())).not.toContain("王大明");
+    expect((await call("PUT", th, `/v1/eligibility/members/${m}/profile`, { legal_name: "王大明" })).status).toBe(200);
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM notifications WHERE member_id = ? AND payload LIKE '%legal_name%'").get(m)).toEqual({ n: 1 });
+    expect((await call("PUT", th, `/v1/eligibility/members/${m}/profile`, { legal_name: "長".repeat(51) })).status).toBe(422);
+    expect((await J(await call("PUT", th, `/v1/eligibility/members/${m}/profile`, { legal_name: "   " }))).fields.legal_name).toBeNull();
+    expect((await J(await call("GET", th, `/v1/eligibility/members/${m}/profile`))).legal_name).toBeNull();
+    expect((await call("PUT", th, `/v1/eligibility/members/${out}/profile`, { legal_name: "x" })).status).toBe(403);
     expect((await call("PUT", th, `/v1/eligibility/members/${out}/profile`, { rank: "diamond" })).status).toBe(403);
     expect((await call("GET", th, `/v1/eligibility/members/${out}/profile`)).status).toBe(403);
     expect((await call("PUT", th, `/v1/eligibility/members/${h}/profile`, { rank: "diamond" })).status).toBe(403); // never themselves

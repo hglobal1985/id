@@ -18,7 +18,7 @@ export const GROUP_FIELD: Readonly<Record<GroupType, string>> = {
 };
 
 /** 窗口可以代改的欄位（其餘如本名、會員編號、聯絡資料、Amway 開關、刪除帳號一律不行）。 */
-export const ASSIST_FIELDS = ["rank", "job_title", "education_system", "education_center", "upline_platinum", "upline_diamond", "after_meeting_group", "join_date"] as const;
+export const ASSIST_FIELDS = ["rank", "job_title", "education_system", "education_center", "upline_platinum", "upline_diamond", "after_meeting_group", "join_date", "legal_name"] as const;
 export type AssistField = (typeof ASSIST_FIELDS)[number];
 
 export const isGroupType = (v: unknown): v is GroupType => typeof v === "string" && (GROUP_TYPES as readonly string[]).includes(v);
