@@ -227,3 +227,9 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - `POST /v1/apps/<app_id>/members/resolve-code`（服務 token），body `{"code":"TW9475831"}`：國碼二碼＋編號，大小寫不拘。回 `{"member_id":"…"}`；已綁定的夫妻共用同一編號時回 `{"member_ids":["…","…"]}`。查不到、格式不對、會員沒登入過這個 App 一律 `404`（不說原因）。每個 App 每分鐘 120 次（`429`）。
 - `members/lookup` 的 `fields` 可含 `public_code`（例如 `TW9475831`），用來把會員轉成網址。
 - 規則與中央公開頁相同（現役會員的第一組編號；公開網址任何人都能看到，沒有另外的同意開關）。中央不寫日誌也不稽核編號；App 不保存編號與代碼對照（只放記憶體、最多 10 分鐘）。檢查清單第 51 項。
+
+## 6.27 會員職務指派（2026-12-07.1，所有 App 一體適用）
+- `PUT /v1/eligibility/members/{member_id}/profile`，**呼叫者本人的 Token**（`amway.read`，不用服務 token）。body 只送要改的欄位：`rank`（獎銜代碼，見 `GET /v1/amway/field-definitions` 的 `rank.options`）、`job_title`（字串陣列或單一字串）、`education_system`（文字）、`education_center`（必須是中央「地區教育中心」詞庫內的名稱）。`null` 或空值＝清空。
+- 權限全由中央判斷：超級管理員、總部秘書可改四個欄位；**中心已審核的審核員**只能改自己中心會員的 `rank`、`job_title`，不能改自己，送 `education_system`／`education_center` 一律 `403`；其他人 `403`；沒有 Token `401`。
+- `422`：`not_in_vocabulary`（中心不在詞庫）、`not_an_option`（獎銜不在階梯）、沒送欄位或多送不認得的欄位；`404`：找不到或已停用的會員。任何欄位不合格就整筆不存。
+- 回 `{member_id, fields, changed}`；獎銜、系統、中心視為已審核並通知會員；會員的其他 App 收到 `member.profile_changed`；每次呼叫都稽核（誰、App、會員、欄位名，不存姓名、信箱、值）。檢查清單第 52 項。

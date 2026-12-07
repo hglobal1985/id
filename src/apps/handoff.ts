@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-06.1";
-export const HANDOFF_UPDATED = "2026-12-06 12:00（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-07.1";
+export const HANDOFF_UPDATED = "2026-12-07 12:00（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -190,6 +190,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 都用呼叫者本人在這款 App 的會員 Access Token（需要 amway.read）；不可用服務 token。誰可以用由中央判斷（與中央後台「指派職務與權限」相同的權限 staff.manage，目前只有超級管理員），沒有權限回 403；杜杜龍要在後台「平台設定」替這款 App 勾選 display_name，否則回 403 field_not_allowed。",
     "   - 可指派的職務只有：reviewer（審核員）、president（會長）、course（課務）、sound（音控）、ticket（票務）、activity（活動）。super_admin（超級管理員）與 secretary（總部秘書）只能在中央後台設定：帶了回 422，被指派者原本的這兩種職務不會被動到；額外權限也不會被動到。呼叫者只能給出自己權限涵蓋的職務（否則 403）；對象不存在或已停用回 404。",
     "   - 每次查詢與指派中央都有稽核（呼叫者、App、對象、職務變化；不記搜尋字與姓名）。App 端規則：只在管理者本人開啟時即時讀取、不保存名單與搜尋字、不寫日誌；顯示前不要自行判斷權限，任何非 200 一律當作沒有權限；指派與移除前要有確認步驟；成功後以回應的 roles 更新畫面。",
+    `   - 會員職務指派（2026-12-07.1 新增，例如「會員職務指派」頁）：PUT ${origin}/v1/eligibility/members/{member_id}/profile，用呼叫者本人在這款 App 的 Token（amway.read；不用服務 Token），body 只送要改的欄位：rank（獎銜代碼，來自 GET /v1/amway/field-definitions 的 rank.options）、job_title（職稱，字串陣列或單一字串，限制同會員自己的頭銜欄）、education_system（教育系統，文字）、education_center（中心，必須是中央「地區教育中心」詞庫內的名稱）；null 或空值＝清空。權限全由中央判斷、App 只顯示：超級管理員與總部秘書可改全部四個欄位；中心已審核的審核員只能改自己中心會員的 rank、job_title，不能改自己，送了 education_system 或 education_center 一律 403；其他人 403；沒有 Token 401。中心不在詞庫回 422 not_in_vocabulary、獎銜不在階梯回 422 not_an_option、沒送任何欄位或多送不認得的欄位也是 422、找不到或已停用的會員 404；有任何一個欄位不合格就整筆都不存。回傳 {member_id, fields（送出的欄位修改後的值）, changed（真的有變動的欄位名）}。獎銜、系統、中心修改後視為已審核並通知會員，會員其他 App 收到 member.profile_changed；每次呼叫都有稽核（誰、哪個 App、哪位會員、欄位名稱，不存姓名、信箱與欄位值）。App 不要在畫面上自己判斷誰能改（隱藏按鈕不算權限），只依回應的 403 顯示「沒有權限」。`,
     "18. 生態系統功能（平台功能，杜杜龍 2026-11-27；對所有現在與未來的 App 一體適用，中央後台「系統功能」頁可看到每個 App 有沒有參與每一項，並可自訂開關、頻率、通知對象）：",
     `   - 讀設定：GET ${origin}/v1/apps/${id}/config 的 config.eco_features（啟動與回到前景時本來就會讀，不用另外呼叫）。格式：{ dependency_alerts:{enabled}, uptime_watch:{enabled}, error_digest:{enabled}, weekly_backup:{enabled, weekday, keep} }。enabled 為 false（杜杜龍整體關閉，或對這款 App 選了不參與）就不要做那一項；沒有這個欄位（中央舊版）一律視為 false。通知對象、網址清單等只存在中央，App 看不到也不需要。`,
     `   - 四項功能與 App 要做的事：(1) dependency_alerts 套件安全漏洞提醒：程式庫要有 .github/dependabot.yml（每週檢查所有套件目錄與 GitHub Actions，自動開修正 PR）；修正 PR 通過檢查才合併，不可關掉檢查。(2) uptime_watch 網站自動巡檢：網站要有公開、不含機密的健康網址，回 200 與版本資訊（例如 /version 或 /api/v2/version 回報 sha），並把網址告訴杜杜龍登記到後台；中央依設定的頻率巡檢，掛了推播與 Email 通知杜杜龍。手機推播（2026-11-27.8 起）：巡檢掛了或恢復時，中央對有設定 webhook 的 App 送事件 eco.alert（見三、11 的 webhook），每位超級管理員一則：{"type":"eco.alert","member_id":<超級管理員>,"detail":{"name":網站名稱,"alert":"down"|"recovered","note":簡短備註}}（沒有個資）。App 收到後（照 webhook 一般規則驗簽、去重）替 member_id 這位會員發一則站內通知，並推到他在這款 App 已開啟推播的裝置；標題寫「網站打不開」或「網站已恢復」加網站名稱，點開導到通知頁；不要自己轉寄、不要把事件內容寫進日誌以外的地方。不需要推播的 App 照舊回 2xx 忽略即可。(3) error_digest 錯誤回報週報（2026-11-27.4 起已啟用）：前台錯誤除了寫日誌，還要送統計到中央：POST ${origin}/v1/apps/${id}/error-reports（不用登入、不帶 Token），body {"reports":[{"kind","page","app_version","count"}]}，一次最多 20 筆、count 1～1000（可省略＝1）。kind 只能是 crash（程式當機）、render（畫面顯示錯誤）、network（網路連線錯誤）、api（伺服器回應錯誤）、auth（登入錯誤）、other；page 只送路徑（例如 /courses/123，查詢字串與像識別碼的片段中央會自動去掉）；app_version 像 1.4.0。**絕對不要送**錯誤訊息、堆疊、網址參數、Token、姓名、信箱、Amway 欄位。App 端先在本機累加（同種類＋頁面＋版本合併成一筆），啟動、回到前景或累積到一定數量時批次送，不要每次錯誤都立刻送；回 200 {accepted} 即可清掉已送的；config.eco_features.error_digest.enabled 為 false 時不必送（送了中央也不收，accepted 為 0）；回 429 依 Retry-After 稍後重送，回 422 是內容不合不要重送，404／網路失敗就丟掉這批（統計不是重要資料）。中央每週（預設星期一台北 09:00，杜杜龍可在後台改星期或關閉）彙整最近 7 天，用站內通知＋Email 通知杜杜龍；App 不需要自己做週報。(4) weekly_backup 重要資料每週備份（2026-11-27.5 起，中央自己的資料已由中央備份，App 備份自己的）：App 在 config.eco_features.weekly_backup.weekday（0＝星期日…6＝星期六，台北時間）的凌晨 3 點由排程匯出自己的永久資料，同一天只做一次；內容只限依法或業務必須永久保存的資料，明確列出資料表與欄位（新資料表預設不備份），不含 Amway 資料、Token 與密碼雜湊、登入與暫存資料、圖檔本體。存進自己的 R2（不放進公開程式庫、不貼進對話或 Issue），路徑 backups/<台北日期>/：每張表 <表名>.<序號>.ndjson（每行一列 JSON，每檔最多 5000 列）、README.txt（還原說明：先在測試環境還原驗證，正式資料的還原須杜杜龍核准）、manifest.json（列出所有檔案與列數，最後才寫入；沒有它代表不完整）。寫完只留最近 weekly_backup.keep 份（依日期），其餘刪除；失敗要寫入日誌並讓杜杜龍知道（站內通知給超級管理員），config 沒有 weekly_backup 或 enabled 為 false 就不備份。`,
@@ -270,7 +271,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "49. 「非Amway會員」勾勾（2026-12-03.2，三、5）：基本資料／會員資料畫面不再有「我是Amway會員」勾選列，改成「非Amway會員」勾勾（預設不勾＝Amway 欄位含會員編號直接顯示；勾了只剩真實姓名等一般欄位）；第一列「真實姓名｜會員編號」；沒填完不能關閉、勾了「非Amway會員」可直接關閉；API 不變（enabled 的意思是「是 Amway 會員」，勾勾是它的相反）。已串接的 App 請照做。",
     "50. 會員編號必填、預設空白（2026-12-03.3，三、5）：沒勾「非Amway會員」時，fields.member_number.customized 為 false 的會員編號欄預設空白、必填、沒填不能儲存，也算 Amway 欄位沒填完（觸發自動彈出）；customized 為 true 照常顯示；勾了「非Amway會員」則隱藏、不必填。已串接的 App 請照做。",
     "51. 用公開網址代碼找會員（2026-12-06.1，三、11）：只有要做「會員個人頁」這類功能的 App 要做；resolve-code 與 lookup 的 public_code 都要杜杜龍先在平台設定勾選；404 一律當作查不到、不顯示原因；編號與代碼不落地（記憶體 ≤10 分鐘）；一個編號回兩人時兩個都要處理。沒有這類功能的 App 可略過。",
-    "52. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "52. 會員職務指派（2026-12-07.1，三、17）：只有要做這類頁面的 App 要做；用呼叫者本人的 Token、不用服務 Token；只送要改的欄位；權限一律以中央回應為準（403 顯示沒有權限，不在前端自己猜）；422 顯示 details.reason 對應的提示；不長期保存會員資料。沒有這類頁面的 App 可略過。",
+    "53. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }
