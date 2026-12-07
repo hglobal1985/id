@@ -4016,7 +4016,7 @@
           "eligibility"
         ],
         "summary": "Members with positions, or (with q) a name search among active members, for the person who may manage positions. The caller's own member token; never a service token.",
-        "description": "Who may call: a member signed in to an App who holds the permission `staff.manage` (today the 超級管理員; the same rule as the back office). Anyone else gets 403. Without `q`: every member who has a position (at most 200). With `q` (1–30 characters): active members whose display name contains it (at most 20), whether or not they have a position. Returns the member_id, the display name and the positions; no email, phone, member number or Amway field. The calling App must have `display_name` ticked for it in the back office (ADR 0022). Every call is audited (caller, App, count; never the search text or names).",
+        "description": "Who may call: a member signed in to an App who holds the permission `staff.manage` (today the 超級管理員; the same rule as the back office). Anyone else gets 403. Modes: (1) no `q`, no `scope`: every member who has a position (at most 200, not paged). (2) `scope=all` without `q`: every active member. (3) `q` (1–30 characters): active members whose display name contains it, whether or not they have a position. Modes 2 and 3 are paged: `limit` (default 20, at most 50) and `cursor` (the `next_cursor` of the previous page; null = last page). All modes are ordered by when the member joined the central system: `order=newest` (default) or `oldest`. Returns the member_id, the display name, `joined_at` (ISO 8601 +08:00), the `education_center` (text, or null when empty or Amway is off) and the positions; no email, phone, member number or other Amway field. The calling App must have `display_name` ticked for it in the back office (ADR 0022). Every call is audited (caller, App, count; never the search text or names).",
         "security": [
           {
             "bearer": []
@@ -4031,11 +4031,62 @@
             "required": false,
             "name": "q",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "positions",
+                "all"
+              ],
+              "description": "Without q: `positions` (default) = members with a position; `all` = every active member (paged)."
+            },
+            "required": false,
+            "description": "Without q: `positions` (default) = members with a position; `all` = every active member (paged).",
+            "name": "scope",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "newest",
+                "oldest"
+              ],
+              "description": "By joining time; default newest."
+            },
+            "required": false,
+            "description": "By joining time; default newest.",
+            "name": "order",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "description": "Page size for `scope=all` and for `q` (default 20, at most 50)."
+            },
+            "required": false,
+            "description": "Page size for `scope=all` and for `q` (default 20, at most 50).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 300,
+              "description": "`next_cursor` of the previous page."
+            },
+            "required": false,
+            "description": "`next_cursor` of the previous page.",
+            "name": "cursor",
+            "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "Members",
+            "description": "Members and next_cursor",
             "content": {
               "application/json": {
                 "schema": {
@@ -4066,7 +4117,7 @@
             }
           },
           "422": {
-            "description": "invalid_field",
+            "description": "invalid_field (q length, or a bad cursor)",
             "content": {
               "application/json": {
                 "schema": {

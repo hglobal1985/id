@@ -51,6 +51,71 @@ beforeEach(() => {
   allow(["display_name"]);
 });
 
+describe("scope=all, order and paging (2026-12-08.3)", () => {
+  const list = async (t: string, qs: string) => {
+    const r = await app.request(`/v1/eligibility/staff?${qs}`, { headers: { authorization: `Bearer ${t}` } }, env);
+    return { status: r.status, body: (await r.json()) as { members: (Row & { joined_at: string | null; education_center: string | null })[]; next_cursor: string | null } };
+  };
+  const joined = (id: string, at: string) => db.raw.prepare("UPDATE members SET created_at = ? WHERE id = ?").run(at, id);
+
+  it("scope=all lists every active member by joining time with joined_at and education_center; order, limit and cursor page through", async () => {
+    const boss = await person("boss", "超管", ["super_admin"]);
+    const ids: string[] = [];
+    for (let i = 1; i <= 5; i++) { const id = await person("m" + i, "會員" + i); joined(id, `2026-0${i}-01T10:00:00.000+08:00`); ids.push(id); }
+    joined(boss, "2025-12-31T09:00:00.000+08:00");
+    const gone = await person("gone", "已停用"); db.raw.prepare("UPDATE members SET status = 'disabled' WHERE id = ?").run(gone);
+    // m2 has Amway on with a center; m3 has a center but Amway off (not shown)
+    db.raw.prepare("UPDATE members SET amway_enabled = 1 WHERE id = ?").run(ids[1]);
+    db.raw.prepare("UPDATE members SET amway_enabled = 0 WHERE id = ?").run(ids[2]);
+    const ins = db.raw.prepare("INSERT INTO amway_field_values (member_id, field_key, value, pending_value, status, value_approved, updated_at) VALUES (?, 'education_center', ?, NULL, 'approved', 1, 'x')");
+    ins.run(ids[1], JSON.stringify("新竹 122")); ins.run(ids[2], JSON.stringify("南京"));
+    const t = await appToken(boss);
+    const first = await list(t, "scope=all");
+    expect(first.status).toBe(200);
+    expect(first.body.members.map((x) => x.member_id)).toEqual([ids[4], ids[3], ids[2], ids[1], ids[0], boss]); // newest first, no disabled member
+    expect(first.body.next_cursor).toBeNull();
+    expect(first.body.members[0]).toMatchObject({ joined_at: "2026-05-01T10:00:00.000+08:00", education_center: null });
+    expect(first.body.members.find((x) => x.member_id === ids[1])?.education_center).toBe("新竹 122");
+    expect(first.body.members.find((x) => x.member_id === ids[2])?.education_center).toBeNull(); // Amway off
+    expect(JSON.stringify(first.body)).not.toMatch(/example\.com|phone/);
+    // oldest first, two per page
+    const seen: string[] = []; let cursor: string | null = null; let pages = 0;
+    do {
+      const r = await list(t, `scope=all&order=oldest&limit=2${cursor ? `&cursor=${cursor}` : ""}`);
+      expect(r.body.members.length).toBeLessThanOrEqual(2);
+      seen.push(...r.body.members.map((x) => x.member_id)); cursor = r.body.next_cursor; pages++;
+    } while (cursor);
+    expect(pages).toBe(3);
+    expect(seen).toEqual([boss, ids[0], ids[1], ids[2], ids[3], ids[4]]);
+    // bad cursor / limit
+    expect((await list(t, "scope=all&cursor=not-a-cursor")).status).toBe(422);
+    expect((await list(t, "scope=all&limit=51")).status).not.toBe(200);
+    expect((await list(t, "scope=all&limit=0")).status).not.toBe(200);
+    expect((await list(t, "scope=all&order=sideways")).status).not.toBe(200);
+  });
+
+  it("a name search is ordered by joining time too and pages; without scope the position list is unchanged", async () => {
+    const boss = await person("boss", "超管", ["super_admin"]);
+    const snd = await person("snd", "音控王", ["sound"]);
+    const a = await person("a", "王小一"); const b = await person("b", "王小二"); const c = await person("c", "王小三");
+    joined(a, "2026-01-01T00:00:00.000+08:00"); joined(b, "2026-02-01T00:00:00.000+08:00"); joined(c, "2026-03-01T00:00:00.000+08:00");
+    const t = await appToken(boss);
+    const p1 = await list(t, "q=王小&limit=2");
+    expect(p1.body.members.map((x) => x.member_id)).toEqual([c, b]);
+    expect(p1.body.next_cursor).not.toBeNull();
+    const p2 = await list(t, `q=王小&limit=2&cursor=${p1.body.next_cursor}`);
+    expect(p2.body.members.map((x) => x.member_id)).toEqual([a]);
+    expect(p2.body.next_cursor).toBeNull();
+    expect((await list(t, "q=王小&order=oldest")).body.members.map((x) => x.member_id)).toEqual([a, b, c]);
+    const pos = await list(t, "");
+    expect(pos.body.members.map((x) => x.member_id).sort()).toEqual([boss, snd].sort());
+    expect(pos.body.next_cursor).toBeNull();
+    // still only the permission holder
+    expect((await list(await appToken(snd), "scope=all")).status).toBe(403);
+    expect((await list(await appToken(a), "scope=all")).status).toBe(403);
+  });
+});
+
 describe("positions from an App", () => {
   it("lists the staff, or searches by name; only the permission holder; the App needs display_name", async () => {
     const boss = await person("boss", "超管", ["super_admin"]);
