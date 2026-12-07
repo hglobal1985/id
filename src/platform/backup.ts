@@ -21,7 +21,7 @@ export const BACKUP_TABLES: Readonly<Record<string, readonly string[]>> = {
   staff_roles: ["member_id", "role", "granted_at", "granted_by"],
   staff_grants: ["member_id", "permission", "scope", "granted_at", "granted_by"],
   vocab_terms: ["pool", "norm", "term", "uses", "hglobal", "created_at", "updated_at"],
-  rank_badges: ["value", "version", "width", "height", "art_top", "art_bottom", "updated_at"],
+  rank_badges: ["value", "version", "width", "height", "art_top", "art_bottom", "updated_at", "image_of"],
   registered_apps: ["app_id", "definition", "created_at", "created_by", "updated_at", "updated_by"],
   app_status_overrides: ["app_id", "status", "reason", "updated_at", "updated_by"],
   eco_features: ["feature_key", "settings", "updated_at", "updated_by"],

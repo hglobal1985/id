@@ -68,6 +68,15 @@ export interface Actor {
 const audit = (db: D1Database, a: Actor, action: string, rank: string) =>
   auditStatement(db, { actorType: "staff", actorId: a.memberId, action, targetType: "rank_badge", targetId: rank, result: "success", requestId: a.requestId, detail: { rank } }, a.now);
 
+/** The R2 picture a rank shows: its own, or (for a rank that shares another rank's picture, ADR 0044) that rank's. */
+export async function badgeObject(db: D1Database, bucket: R2Bucket | undefined, rank: string): Promise<R2ObjectBody | null> {
+  if (!bucket) return null;
+  const own = await bucket.get(badgeKey(rank));
+  if (own) return own;
+  const row = await db.prepare("SELECT image_of FROM rank_badges WHERE value = ? AND image_of IS NOT NULL").bind(rank).first<{ image_of: string }>();
+  return row && isRankCode(row.image_of) ? bucket.get(badgeKey(row.image_of)) : null;
+}
+
 /** The rank must be an existing 獎銜 option. */
 export async function rankExists(db: D1Database, value: string): Promise<boolean> {
   const r = await db.prepare("SELECT 1 AS x FROM amway_options WHERE field_key = 'rank' AND value = ?").bind(value).first<{ x: number }>();
@@ -86,9 +95,11 @@ export async function saveBadge(db: D1Database, bucket: R2Bucket, rank: string, 
     db
       .prepare(
         `INSERT INTO rank_badges (value, version, width, height, art_top, art_bottom, updated_at) VALUES (?, 1, ?, ?, ?, ?, ?)
-         ON CONFLICT (value) DO UPDATE SET version = rank_badges.version + 1, art_top = excluded.art_top, art_bottom = excluded.art_bottom, updated_at = excluded.updated_at`,
+         ON CONFLICT (value) DO UPDATE SET version = rank_badges.version + 1, art_top = excluded.art_top, art_bottom = excluded.art_bottom, updated_at = excluded.updated_at, image_of = NULL`,
       )
       .bind(rank, BADGE_WIDTH, BADGE_HEIGHT, artTop, artBottom, ts),
+    // Ranks that show this rank's picture follow it: a new version (new address) and the new artwork range.
+    db.prepare("UPDATE rank_badges SET version = version + 1, art_top = ?, art_bottom = ?, updated_at = ? WHERE image_of = ?").bind(artTop, artBottom, ts, rank),
     audit(db, a, "rank_badge.save", rank),
   ]);
   return true;
@@ -98,7 +109,8 @@ export async function saveBadge(db: D1Database, bucket: R2Bucket, rank: string, 
 export async function removeBadge(db: D1Database, bucket: R2Bucket | undefined, rank: string, a: Actor): Promise<boolean> {
   const r = await db.prepare("DELETE FROM rank_badges WHERE value = ?").bind(rank).run();
   if (!r.meta.changes) return false;
-  await audit(db, a, "rank_badge.remove", rank).run();
+  // Ranks that showed this rank's picture have nothing left to show.
+  await db.batch([db.prepare("DELETE FROM rank_badges WHERE image_of = ?").bind(rank), audit(db, a, "rank_badge.remove", rank)]);
   await dropFiles(bucket, [badgeKey(rank)]);
   return true;
 }

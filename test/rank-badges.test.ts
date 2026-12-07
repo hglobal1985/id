@@ -54,18 +54,24 @@ const rankOptions = async (p: { token: string }) => {
 };
 
 describe("badge_url in the rank options", () => {
-  it("24 of the 33 rank options have a badge, the other 9 are null; other option lists are untouched", async () => {
+  it("34 of the 43 rank options have a badge, the other 9 are null; other option lists are untouched", async () => {
     const m = await person("m");
     const fields = await rankOptions(m);
     const rank = fields.find((f) => f.key === "rank")!.options!;
-    expect(rank).toHaveLength(33);
+    expect(rank).toHaveLength(43);
     const nulls = rank.filter((o) => o.badge_url === null).map((o) => o.value).sort();
     expect(nulls).toEqual(["none", "r03", "r06", "r09", "r12", "r12a", "r15", "r18", "r21"].sort());
-    expect(rank.filter((o) => o.badge_url).length).toBe(24);
+    expect(rank.filter((o) => o.badge_url).length).toBe(34);
     for (const o of rank.filter((x) => x.badge_url === null)) expect(o.badge).toBeNull();
     const dd = rank.find((o) => o.value === "f_double_diamond")!;
     expect(dd).toMatchObject({ label: "創辦人雙鑽石", badge_url: `${ISSUER}/badges/f_double_diamond.png?v=1`, badge: { width: 380, height: 720, art_top: 138, art_bottom: 594 } });
     expect(rank.find((o) => o.value === "crown_ambassador")?.badge).toEqual({ width: 380, height: 720, art_top: 32, art_bottom: 694 });
+    // 全球獎銜 (ADR 0044): one step above the original, the same picture and artwork range.
+    const at = (v: string) => rank.findIndex((o) => o.value === v);
+    expect(at("g_exec_diamond")).toBe(at("exec_diamond") + 1);
+    expect(at("f_exec_diamond")).toBe(at("g_exec_diamond") + 1);
+    expect(at("g_f_crown_ambassador")).toBe(rank.length - 1);
+    expect(rank.find((o) => o.value === "g_crown_ambassador")).toMatchObject({ label: "全球獎銜皇冠大使", badge_url: `${ISSUER}/badges/g_crown_ambassador.png?v=1`, badge: { art_top: 32, art_bottom: 694 } });
     expect(rank.find((o) => o.value === "r15b")?.badge).toEqual({ width: 380, height: 720, art_top: 257, art_bottom: 463 });
     // Existing fields stay as they were: still value + label, in the same order.
     expect(rank.slice(0, 2).map((o) => o.value)).toEqual(["none", "r03"]);
@@ -84,6 +90,11 @@ describe("the public picture", () => {
     expect(res.headers.get("access-control-allow-origin")).toBe("*");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(new Uint8Array(await res.arrayBuffer()).length).toBe(33);
+    // A 全球獎銜 rank without its own picture shows its original's.
+    const g = await app.request("/badges/g_f_double_diamond.png?v=1", {}, env);
+    expect(g.status).toBe(200);
+    expect(new Uint8Array(await g.arrayBuffer()).length).toBe(33);
+    expect((await app.request("/badges/g_crown.png?v=1", {}, env)).status).toBe(404); // the original has no picture in R2 here
     expect((await app.request("/badges/nope.png", {}, env)).status).toBe(404);
     expect((await app.request("/badges/..%2Favatars%2Fx.png", {}, env)).status).toBe(404);
     expect((await app.request("/badges/f_double_diamond.png", {}, { ...env, FILES: undefined } as Env)).status).toBe(404);
@@ -98,7 +109,7 @@ describe("back office: upload, replace, remove", () => {
     expect((await admin(sec, "PUT", "/v1/admin/rank-badges/r15?art_top=100&art_bottom=500", png(380, 720))).status).toBe(403);
     const list = (await (await admin(sa, "GET", "/v1/admin/rank-badges")).json()) as { ranks: Opt[]; storage: boolean };
     expect(list.storage).toBe(true);
-    expect(list.ranks.filter((r) => r.badge_url).length).toBe(24);
+    expect(list.ranks.filter((r) => r.badge_url).length).toBe(34);
 
     // The bad ones.
     expect((await admin(sa, "PUT", "/v1/admin/rank-badges/r15?art_top=100&art_bottom=500", png(380, 700))).status).toBe(422);
@@ -131,6 +142,25 @@ describe("back office: upload, replace, remove", () => {
     expect(r2.store.has("badges/r15.png")).toBe(false);
     expect((await rankOptions(m)).find((f) => f.key === "rank")!.options!.find((o) => o.value === "r15")?.badge_url).toBeNull();
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action IN ('rank_badge.save','rank_badge.remove')").get()?.n).toBe(4); // three saves and one removal
+  });
+
+  it("a 全球獎銜 rank follows its original's picture until it gets its own", async () => {
+    const sa = await person("sa", ["super_admin"]);
+    const m = await person("m");
+    const opt = async (v: string) => (await rankOptions(m)).find((f) => f.key === "rank")!.options!.find((o) => o.value === v);
+    // Replacing the original gives the shared rank a new address too, with the new artwork range.
+    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/crown?art_top=60&art_bottom=660", png(380, 720))).status).toBe(200);
+    expect(await opt("g_crown")).toMatchObject({ badge_url: `${ISSUER}/badges/g_crown.png?v=2`, badge: { art_top: 60, art_bottom: 660 } });
+    expect((await app.request("/badges/g_crown.png?v=2", {}, env)).status).toBe(200);
+    // Its own picture: from then on it no longer follows.
+    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/g_crown?art_top=50&art_bottom=670", png(380, 720, 5))).status).toBe(200);
+    expect(r2.store.has("badges/g_crown.png")).toBe(true);
+    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/crown?art_top=61&art_bottom=661", png(380, 720))).status).toBe(200);
+    expect(await opt("g_crown")).toMatchObject({ badge_url: `${ISSUER}/badges/g_crown.png?v=3`, badge: { art_top: 50, art_bottom: 670 } });
+    // Removing an original removes the badge of the rank that still shared it.
+    expect((await admin(sa, "DELETE", "/v1/admin/rank-badges/f_crown")).status).toBe(200);
+    expect((await opt("g_f_crown"))?.badge_url).toBeNull();
+    expect((await opt("g_crown"))?.badge_url).toBe(`${ISSUER}/badges/g_crown.png?v=3`);
   });
 
   it("without the R2 gallery (local) an upload says so instead of pointing at a missing picture", async () => {

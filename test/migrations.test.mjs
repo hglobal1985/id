@@ -37,9 +37,24 @@ describe("D1 migrations", () => {
     const ranks = db.prepare("SELECT label FROM amway_options WHERE field_key = 'rank' AND active = 1 ORDER BY sort_order").all();
     expect(ranks.map((r) => r.label)).toEqual([
       "無", "3%", "6%", "9%", "12%", "12%初階", "15%", "15%銅章", "18%", "21%", "銀章", "金章", "白金", "紅寶石",
-      "創辦人白金", "創辦人紅寶石", "藍寶石", "創辦人藍寶石", "明珠", "翡翠", "創辦人翡翠", "鑽石", "創辦人鑽石", "執行專才鑽石", "創辦人執行專才鑽石",
-      "雙鑽石", "創辦人雙鑽石", "參鑽石", "創辦人參鑽石", "皇冠", "創辦人皇冠", "皇冠大使", "創辦人皇冠大使",
+      "創辦人白金", "創辦人紅寶石", "藍寶石", "創辦人藍寶石", "明珠", "翡翠", "創辦人翡翠", "鑽石", "創辦人鑽石",
+      "執行專才鑽石", "全球獎銜執行專才鑽石", "創辦人執行專才鑽石", "全球獎銜創辦人執行專才鑽石",
+      "雙鑽石", "全球獎銜雙鑽石", "創辦人雙鑽石", "全球獎銜創辦人雙鑽石",
+      "參鑽石", "全球獎銜參鑽石", "創辦人參鑽石", "全球獎銜創辦人參鑽石",
+      "皇冠", "全球獎銜皇冠", "創辦人皇冠", "全球獎銜創辦人皇冠",
+      "皇冠大使", "全球獎銜皇冠大使", "創辦人皇冠大使", "全球獎銜創辦人皇冠大使",
     ]);
+    // 0043: the 43-step ladder is numbered position x 10, strictly increasing, with no two ranks on the same step.
+    const orders = db.prepare("SELECT sort_order FROM amway_options WHERE field_key = 'rank' ORDER BY sort_order").all().map((r) => r.sort_order);
+    expect(orders).toEqual(Array.from({ length: 43 }, (_, i) => (i + 1) * 10));
+    // Each 全球獎銜 rank shows its original's badge picture.
+    const shared = db.prepare("SELECT value, image_of, art_top, art_bottom FROM rank_badges WHERE image_of IS NOT NULL ORDER BY value").all();
+    expect(shared).toHaveLength(10);
+    for (const b of shared) {
+      expect(b.value).toBe(`g_${b.image_of}`);
+      const o = db.prepare("SELECT art_top, art_bottom FROM rank_badges WHERE value = ?").get(b.image_of);
+      expect([b.art_top, b.art_bottom]).toEqual([o.art_top, o.art_bottom]);
+    }
     // 「鑽石級以上」 was withdrawn in 0010.
     expect(db.prepare("SELECT COUNT(*) AS n FROM amway_options WHERE field_key = 'rank' AND value = 'diamond_plus'").get().n).toBe(0);
     expect(db.prepare("SELECT COUNT(*) AS n FROM members").get().n).toBe(0);

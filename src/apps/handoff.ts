@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-09.5";
-export const HANDOFF_UPDATED = "2026-12-09 15:00（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-09.6";
+export const HANDOFF_UPDATED = "2026-12-09 18:00（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -127,6 +127,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "6. 資格查詢（哪些內容只給符合資格的會員看）：",
     `   - POST ${origin}/v1/eligibility/check，body {"rule":{"audience":"hglobal_verified"|"everyone","min_rank":"<獎銜代碼，選填，只能搭配 hglobal_verified>"}} → {"allowed":true|false,"reason":"…"}。列表頁一次查多筆用 POST ${origin}/v1/eligibility/check-batch，body {"rules":[…最多 50 筆]}，回傳 results 與 rules 順序相同。兩支都需要 amway.read。`,
     `   - 獎銜代碼不要寫死：一律從 GET ${origin}/v1/amway/field-definitions 取得（rank 欄位的選項，由低到高）。`,
+    "   - 獎銜高低只看選項順序（2026-12-09.6 起共 43 階）：「執行專才鑽石」以上每個獎銜都有一個「全球獎銜」版本，排在原獎銜的上一階（例如 執行專才鑽石 < 全球獎銜執行專才鑽石 < 創辦人執行專才鑽石 < 全球獎銜創辦人執行專才鑽石 < 雙鑽石…，最高是全球獎銜創辦人皇冠大使），代碼是原代碼前加 g_（例如 g_exec_diamond）。「某獎銜以上」一律交給 min_rank 由中央判斷（自動包含全球獎銜）；App 自己比較時用 field-definitions 回的選項順序，不可用代碼名稱、選項數量或寫死的清單判斷。",
     "   - Fail closed：查不到、逾時、非 200、連不上，一律當作「不符合資格」並拒絕，不可以放行，也不可以沿用過期的結果。",
     "   - 快取：查詢結果最多快取 1 日，只能放記憶體或短時效快取服務，不可以寫進 App 的資料庫或檔案；會員登出時清除。",
     "   - reason 只給 App 內部記錄用，絕對不要顯示給會員。不符合資格時只顯示一般的說明（例如「此內容需要符合資格才能觀看」）。",
@@ -153,7 +154,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 原生 App（Expo／React Native）做法：用 ScrollView／FlatList 的 RefreshControl（onRefresh、refreshing），tintColor 用主色；內容不夠長的畫面也要放在可捲動的容器裡，才能下拉。",
     "   - 驗收：每個畫面都在手機上實際拉一次，確認資料真的重新讀取了（例如在中央會員網站改了暱稱，下拉後 App 顯示新暱稱）。",
     "13. 獎銜徽章顯示標準（平台標準，杜杜龍 2026-11-15；所有 App 一體適用，先從寰宇行動大學驗收）：每個獎銜可以有一張徽章圖，圖庫放在中央，所有 App 讀同一套。",
-    `   - 資料來源：GET ${origin}/v1/amway/field-definitions 裡 rank 欄位的每個選項都有 badge_url（徽章圖的公開絕對網址，沒有徽章的獎銜是 null）與 badge（{width, height, art_top, art_bottom}：畫布 380×720，以及圖案在畫布裡的上緣與下緣像素，沒有徽章是 null）。目前 33 個獎銜選項中 24 個有徽章；none、r03、r06、r09、r12、r12a、r15、r18、r21 是 null。會員目前的獎銜代碼用 GET ${origin}/v1/me/amway 的 fields.rank（已審核的值），拿代碼去對照選項就得到 badge_url。`,
+    `   - 資料來源：GET ${origin}/v1/amway/field-definitions 裡 rank 欄位的每個選項都有 badge_url（徽章圖的公開絕對網址，沒有徽章的獎銜是 null）與 badge（{width, height, art_top, art_bottom}：畫布 380×720，以及圖案在畫布裡的上緣與下緣像素，沒有徽章是 null）。目前 43 個獎銜選項中 34 個有徽章；none、r03、r06、r09、r12、r12a、r15、r18、r21 是 null。會員目前的獎銜代碼用 GET ${origin}/v1/me/amway 的 fields.rank（已審核的值），拿代碼去對照選項就得到 badge_url。`,
     "   - 圖片網址格式：https://<中央網址>/badges/<獎銜代碼>.png?v=<版本>（例如 /badges/f_double_diamond.png?v=1）。公開、image/png、長期快取（一年、immutable）；圖片更新時版本號會變、網址跟著換，所以一律直接用 API 給的完整網址，不要自己拼網址、不要寫死、不要保存圖片副本。img 載入不需要 CORS（用 canvas 才需要，中央已允許所有來源讀取）。選項清單可快取最長 5 分鐘。",
     "   - App 只讀 badge_url：不自己存圖庫、不自己新增或修改徽章（新增獎銜時由杜杜龍在中央後台「獎銜徽章」上傳）。徽章網址只是「獎銜 → 圖」的對照，不含任何會員資料。",
     "   - 位置：顯示在「會員抬頭」（首頁與設定頁最上方：大頭照＋姓名＋獎銜標籤那一列），徽章緊貼在獎銜標籤的右邊（與標籤之間只留很小的間距，約 -4～0 像素），不要放到最右邊。",
@@ -286,7 +287,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "55. 會後會小組白金領導人（2026-12-08.2，三、5）：label 用欄位定義回的文字；必填（missing 含 after_meeting_group）；「無」「不固定」兩個互斥勾選（值為文字 無／不固定）；從沒存過時自動填入上手白金的內容，並在上手白金輸入時即時同步，會員手動改過就不再同步；可自由刪除修改。",
     "56. 會員資料協助窗口（2026-12-09.1，三、17）：只有要做「協助窗口」頁面的 App 要做；用呼叫者本人的 Token；先讀 GET assist/me 決定要不要顯示入口（2026-12-09.3 起每位會員多帶 roles 職務清單），名單與編輯走 assist/members、members/{member_id}/profile（GET、PUT 八個欄位）；超級管理員頁才用 assist/groups、assist/groups/alias、assist/helpers；需被勾選 display_name；不保存名單與搜尋字；任何非 200 當作沒有權限；改自己的資料一律不行。",
     "57. 舊公開網址代碼轉址（2026-12-09.5，三、11）：只有用 resolve-code 做「會員個人頁」這類功能的 App 要做；resolve-code 回應有 moved:true 時，用 members/lookup 的 public_code 取得目前代碼並永久轉址（301／308）到新代碼網址，沒有 moved 就照原樣顯示；不保存新舊代碼對照；404 的處理不變。沒有這類功能的 App 可略過。",
-    "58. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "58. 全球獎銜（2026-12-09.6，三、6 與三、13）：獎銜變成 43 階，新增 10 個 g_ 開頭的「全球獎銜」，各排在原獎銜上一階、徽章與原獎銜相同（badge_url 照常讀）。檢查：App 沒有寫死獎銜清單、數量或代碼；獎銜下拉、排序、「某獎銜以上」都照 field-definitions 的順序或交給 min_rank；顯示名稱用 label。",
+    "59. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }
