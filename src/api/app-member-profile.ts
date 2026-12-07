@@ -1,7 +1,7 @@
 // PUT /v1/eligibility/members/{member_id}/profile — an App's 「會員職務指派」 page changes a member's 獎銜、職稱、系統、中心.
 // The caller's own member token; every permission is decided here, never by the App:
-//   · 超級管理員、總部秘書: all four fields of any active member.
-//   · 審核員 whose own regional center is approved: 獎銜 and 職稱 of the members of that center only (not themselves).
+//   · 超級管理員、總部秘書: all eight fields of any active member.
+//   · 協助窗口 (a 審核員 with an approved center, or a member the super admin assigned scopes to): the same eight fields of the members inside their scopes, never themselves.
 //   · anyone else: 403 (fail closed).
 // Values are validated like the back office: 獎銜 must be on the ladder, 中心 must be a term of the central vocabulary.
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
@@ -11,8 +11,9 @@ import { ErrorBodySchema, errorBody } from "../errors";
 import { missingScope } from "./auth";
 import { rolesOf } from "../db/staff";
 import { getMember } from "../db/identity";
-import { approvedCenterOf } from "../db/center-members";
-import { memberInScope } from "../db/member-scope";
+import { getApp } from "../db/apps";
+import { ASSIST_FIELDS, type AssistField } from "../assist/rules";
+import { assistProfiles, callerScopes, covers } from "../db/assist";
 import { readAmwayFields, listOptions, staffAdjust } from "../db/amway";
 import { canonicalTerms, listTerms, recordTerms } from "../db/vocab";
 import { writeField } from "../db/profile";
@@ -25,19 +26,18 @@ import { notifyProfileChanged } from "../webhooks/notify";
 const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
 const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 
-const FIELDS = ["rank", "job_title", "education_system", "education_center"] as const;
-type Key = (typeof FIELDS)[number];
-const REVIEWER_FIELDS: readonly Key[] = ["rank", "job_title"];
+const FIELDS = ASSIST_FIELDS;
+type Key = AssistField;
 
 const putRoute = createRoute({
   method: "put",
   path: "/v1/eligibility/members/{member_id}/profile",
   tags: ["eligibility"],
-  summary: "Change a member's 獎銜、職稱、教育系統、中心 (only the fields sent). The caller's own member token; never a service token.",
+  summary: "Change a member's 獎銜、職稱、教育系統、中心、上手白金、上手鑽石、會後會小組白金領導人、加入日期 (only the fields sent). The caller's own member token; never a service token.",
   description:
-    "Who may call (a member signed in to an App; decided on the server): 超級管理員 and 總部秘書 may change all four fields of any active member; a 審核員 whose own regional center is approved may change only `rank` and `job_title`, only of members of that same center, never their own; everyone else gets 403 (so does a 審核員 who sends `education_system` or `education_center`). " +
-    "Values: `rank` is a rank code of the central ladder (GET /v1/amway/field-definitions rank.options; unknown → 422 not_an_option); `job_title` is a list of titles (or one string), same limits as the member's own 頭銜 field; `education_system` is free text (≤50); `education_center` must be a term of the central 地區教育中心 vocabulary (otherwise 422 not_in_vocabulary). `null` or an empty value clears a field. Nothing is saved unless every sent field is valid. " +
-    "Changed 獎銜、系統、中心 count as approved (like the back office) and the member is notified; the member's Apps get `member.profile_changed`. Each call is audited (caller, App, member, field names; never values, names or emails). Returns the fields as they are now.",
+    "Who may call (a member signed in to an App; decided on the server): 超級管理員 and 總部秘書 may change all eight fields of any active member; a 協助窗口 (a 審核員 whose own regional center is approved — automatically for that center — or a member the super admin gave scopes, see GET /v1/eligibility/assist/me) may change the same eight fields of the members inside their scopes, never their own; everyone else gets 403. " +
+    "Values: `rank` is a rank code of the central ladder (GET /v1/amway/field-definitions rank.options; unknown → 422 not_an_option); `job_title` is a list of titles (or one string), same limits as the member's own 頭銜 field; `education_system`, `upline_platinum`, `upline_diamond`, `after_meeting_group` are free text (≤50; 無 / 不固定 are allowed for after_meeting_group); `join_date` is YYYY-MM-DD, not in the future; `education_center` must be a term of the central 地區教育中心 vocabulary (otherwise 422 not_in_vocabulary). `null` or an empty value clears a field. Nothing is saved unless every sent field is valid. " +
+    "Changes count as approved (like the back office) and the member is notified; the member's Apps get `member.profile_changed`. Each call is audited (caller, App, member, field names; never values, names or emails). Returns the fields as they are now.",
   security: [{ bearer: [] }],
   request: {
     params: z.object({ member_id: z.string().max(64) }),
@@ -50,6 +50,10 @@ const putRoute = createRoute({
             job_title: z.union([z.array(z.string().max(100)).max(20), z.string().max(100)]).nullable().optional(),
             education_system: z.string().max(100).nullable().optional(),
             education_center: z.string().max(100).nullable().optional(),
+            upline_platinum: z.string().max(100).nullable().optional(),
+            upline_diamond: z.string().max(100).nullable().optional(),
+            after_meeting_group: z.string().max(100).nullable().optional(),
+            join_date: z.string().max(20).nullable().optional(),
           })
           .strict(),
       ),
@@ -64,7 +68,47 @@ const putRoute = createRoute({
   },
 });
 
+const getRoute = createRoute({
+  method: "get",
+  path: "/v1/eligibility/members/{member_id}/profile",
+  tags: ["eligibility"],
+  summary: "Read one member's basic data as a 協助窗口 (same access rule as the PUT). The caller's own member token.",
+  description:
+    "Same callers as the PUT: 超級管理員 and 總部秘書 (any active member), or a 協助窗口 for a member inside their scopes (never their own record). Returns member_id, display_name, legal_name, avatar_url, joined_at, education_center, rank, rank_label, education_system, upline_platinum, upline_diamond, after_meeting_group, join_date, job_title. No email, phone or member number. Amway fields are null when the member has the Amway area off. The calling App must have `display_name` ticked in the back office. Audited (caller, App, member).",
+  security: [{ bearer: [] }],
+  request: { params: z.object({ member_id: z.string().max(64) }) },
+  responses: { 200: { description: "Member", content: json(z.record(z.string(), z.unknown())) }, 401: err("unauthenticated"), 403: err("forbidden / field_not_allowed"), 404: err("not_found") },
+});
+
 export function registerAppMemberProfileRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
+  app.openapi(getRoute, async (c) => {
+    const denied = missingScope(c, ["amway.read"]);
+    if (denied) return denied as never;
+    c.header("cache-control", "no-store");
+    const db = c.env.DB;
+    const auth = c.get("auth");
+    const rid = c.get("requestId");
+    const now = deps.now();
+    const { member_id } = c.req.valid("param");
+    const refuse = async (reason: string) => {
+      await auditStatement(db, { actorType: "member", actorId: auth.memberId, action: "member_profile.get", targetType: "member", targetId: member_id, result: "denied", appId: auth.appId ?? null, requestId: rid, detail: { reason } }, now).run();
+      return c.json(errorBody("forbidden", "沒有權限查看這位會員", rid), 403) as never;
+    };
+    if (!auth.appId) return refuse("not_an_app");
+    const [roles, me, entry] = await Promise.all([rolesOf(db, auth.memberId), getMember(db, auth.memberId), getApp(db, auth.appId, now)]);
+    if (!me || me.status !== "active") return refuse("inactive");
+    if (!entry || !entry.member_data_fields.includes("display_name")) return c.json(errorBody("field_not_allowed", "這款 App 沒有獲得使用會員顯示名稱的授權", rid, { fields: ["display_name"] }), 403) as never;
+    const caller = await callerScopes(db, auth.memberId, roles);
+    if (!caller.all && !caller.scopes.length) return refuse("no_role");
+    const target = await getMember(db, member_id);
+    if (!target || target.status !== "active") return c.json(errorBody("not_found", "找不到這位會員", rid), 404) as never;
+    if (!caller.all && (member_id === auth.memberId || !(await covers(db, caller, member_id)))) return refuse("out_of_scope");
+    const p = (await assistProfiles(db, [member_id])).get(member_id);
+    if (!p) return c.json(errorBody("not_found", "找不到這位會員", rid), 404) as never;
+    await auditStatement(db, { actorType: "member", actorId: auth.memberId, action: "member_profile.get", targetType: "member", targetId: member_id, result: "success", appId: auth.appId, requestId: rid }, now).run();
+    return c.json(p as unknown as Record<string, unknown>, 200);
+  });
+
   app.openapi(
     putRoute,
     async (c) => {
@@ -83,20 +127,16 @@ export function registerAppMemberProfileRoutes(app: OpenAPIHono<AppBindings>, de
         return c.json(errorBody("forbidden", message, rid), 403) as never;
       };
       if (!auth.appId) return refuse("not_an_app", "只有 App 內登入的會員可以使用");
-      const [roles, own] = await Promise.all([rolesOf(db, auth.memberId), approvedCenterOf(db, auth.memberId)]);
-      if (!own.active) return refuse("inactive", "帳號不可用");
-      const isAdmin = roles.includes("super_admin") || roles.includes("secretary");
-      const isReviewer = roles.includes("reviewer");
-      if (!isAdmin && !isReviewer) return refuse("no_role", "需要超級管理員、總部秘書或審核員職務");
+      const [roles, me] = await Promise.all([rolesOf(db, auth.memberId), getMember(db, auth.memberId)]);
+      if (!me || me.status !== "active") return refuse("inactive", "帳號不可用");
+      const caller = await callerScopes(db, auth.memberId, roles);
+      if (!caller.all && !caller.scopes.length) return refuse("no_role", "需要超級管理員、總部秘書或協助窗口的身分");
       if (!sent.length) return c.json(errorBody("invalid_field", "請至少送一個要修改的欄位", rid, { reason: "empty" }), 422) as never;
       const target = await getMember(db, member_id);
       if (!target || target.status !== "active") return c.json(errorBody("not_found", "找不到這位會員", rid), 404) as never;
-      if (!isAdmin) {
-        // A reviewer: own approved center, that center's members, never themselves, and only 獎銜 and 職稱.
-        if (!own.center) return refuse("no_center", "需要已審核的教育中心");
+      if (!caller.all) {
         if (member_id === auth.memberId) return refuse("self", "不能修改自己的資料");
-        if (sent.some((k) => !REVIEWER_FIELDS.includes(k))) return refuse("field_not_allowed", "審核員只能修改獎銜與職稱");
-        if (!(await memberInScope(db, { all: false, hglobal: false, center: own.center.key, labels: [] }, member_id))) return refuse("other_center", "這位會員不屬於您的中心");
+        if (!(await covers(db, caller, member_id))) return refuse("out_of_scope", "這位會員不在您負責的範圍");
       }
 
       // Validate everything first; nothing is saved unless every sent field is valid.
