@@ -56,8 +56,9 @@ export const AMWAY_FIELDS: AmwayFieldDef[] = [
   { key: "upline_diamond", order: 60, label: "上手鑽石", type: "text", max_length: 50, visible_when: null, review: "never", suggest: "upline_diamond" },
   { key: "upline_platinum", order: 70, label: "上手白金", type: "text", max_length: 50, visible_when: null, review: "never", suggest: "upline_platinum" },
   // 會後會小組白金領導人 (杜杜龍 2026-12-08, renamed 2026-12-09; the key stays after_meeting_group): free text with related words like 上手白金, no review,
+  // Its related words are the 上手白金 pool (杜杜龍 2026-12-07: no pool of its own; what is typed here joins 上手白金).
   // starts public, required (no value = "missing"); 無 and 不固定 are the two special values; the screen starts it from the 上手白金 value.
-  { key: "after_meeting_group", order: 75, label: "會後會小組白金領導人", help: "預設同上手白金；沒有請勾「無」，不固定請勾「不固定」。", type: "text", max_length: 50, visible_when: null, review: "never", suggest: "after_meeting_group" },
+  { key: "after_meeting_group", order: 75, label: "會後會小組白金領導人", help: "預設同上手白金；沒有請勾「無」，不固定請勾「不固定」。", type: "text", max_length: 50, visible_when: null, review: "never", suggest: "upline_platinum" },
   // 加入日期 (杜杜龍 2026-12-07): a full date as "YYYY-MM-DD"; the screen picks year, month and day in three separate drop-downs. Not reviewed; starts hidden.
   { key: "join_date", order: 80, label: "加入日期", help: "年、月、日要一起選齊才能儲存。", type: "date", visible_when: null, review: "never" },
 ];

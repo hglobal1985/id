@@ -141,3 +141,30 @@ describe("main menu text", () => {
     }
   });
 });
+
+describe("upline name ladder (杜杜龍 2026-12-07)", () => {
+  it("keeps a name only in the highest pool and moves the uses there", async () => {
+    const { ladderMoves, suggestionPools, followingPools, resolvePool } = await import("../src/vocab/terms");
+    expect(
+      ladderMoves([
+        { pool: "upline_platinum", norm: "a", uses: 2 },
+        { pool: "upline_diamond", norm: "a", uses: 1 },
+        { pool: "upline_crown_ambassador", norm: "a", uses: 1 },
+        { pool: "upline_platinum", norm: "b", uses: 3 },
+        { pool: "upline_platinum", norm: "c", uses: 1 },
+        { pool: "upline_diamond", norm: "c", uses: 1 },
+        { pool: "occupation", norm: "c", uses: 9 },
+      ]),
+    ).toEqual([
+      { norm: "a", from: "upline_platinum", to: "upline_crown_ambassador", uses: 2 },
+      { norm: "a", from: "upline_diamond", to: "upline_crown_ambassador", uses: 1 },
+      { norm: "c", from: "upline_platinum", to: "upline_diamond", uses: 1 },
+    ]);
+    expect(suggestionPools("upline_platinum")).toEqual(["upline_platinum", "upline_diamond", "upline_crown_ambassador"]);
+    expect(suggestionPools("upline_crown_ambassador")).toEqual(["upline_crown_ambassador"]);
+    expect(suggestionPools("school")).toEqual(["school"]);
+    expect(followingPools("upline_diamond")).toEqual(["upline_platinum", "upline_diamond"]);
+    expect(resolvePool("after_meeting_group")).toBe("upline_platinum");
+    expect(resolvePool("nope")).toBeNull();
+  });
+});

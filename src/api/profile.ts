@@ -10,7 +10,7 @@ import { getMember } from "../db/identity";
 import { AVATAR_MAX_BYTES, readProfile, removeAvatar, saveAvatarUpload, sniffImage, useGoogleAvatar, writeField, writeVisibility } from "../db/profile";
 import { allTerms, canonicalTerms, recordTerms, suggestTerms } from "../db/vocab";
 import { hasMemberSuggestions, uplineMemberNames } from "../db/upline-members";
-import { POOLS, isPool, normTerm, poolOfField } from "../vocab/terms";
+import { POOLS, isPool, normTerm, poolOfField, resolvePool } from "../vocab/terms";
 import { randomMotto } from "../profile/mottos";
 import { AMWAY_KEYS } from "../amway/fields";
 import { loadLayout } from "../db/layout";
@@ -414,8 +414,10 @@ export function registerProfileRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
   app.openapi(vocabRoute, async (c) => {
     const denied = missingScope(c, ["profile.read"]);
     if (denied) return denied as never;
-    const { pool, q } = c.req.valid("query");
-    if (!isPool(pool)) return invalid(c, "pool", "unknown_pool", `沒有這個詞庫（可用：${Object.keys(POOLS).join("、")}）`) as never;
+    const { pool: asked, q } = c.req.valid("query");
+    // after_meeting_group (a former pool) still answers, with the 上手白金 words it now shares.
+    const pool = resolvePool(asked);
+    if (!pool) return invalid(c, "pool", "unknown_pool", `沒有這個詞庫（可用：${Object.keys(POOLS).join("、")}）`) as never;
     // The training system and regional center lists show in full when the query is empty (they feed the drop-downs); other vocabularies need a typed character.
     // 上手白金、上手鑽石、會後會小組 also list the names of qualifying registered members (see db/upline-members.ts), also for an empty query.
     const names = hasMemberSuggestions(pool) ? await uplineMemberNames(c.env.DB, pool, q, c.get("auth").memberId) : [];
