@@ -68,16 +68,18 @@ export async function centerNormOfMember(db: D1Database, memberId: string): Prom
 }
 
 /**
- * Who is told about a review request: every reviewer (審核員) of the SAME center, however many there are. When no reviewer
+ * Who is told about a review request: every reviewer (審核員) and president (會長) of the SAME center, however many there are. When no reviewer
  * works for that center the request goes to the head-office secretaries and super admins instead, so it never waits unseen.
  */
 export async function reviewRecipients(db: D1Database, centerNorm: string | null): Promise<string[]> {
-  const rows = await db.prepare("SELECT member_id, role FROM staff_roles WHERE role IN ('reviewer', 'secretary', 'super_admin')").all<{ member_id: string; role: string }>();
-  const reviewers = [...new Set((rows.results ?? []).filter((r) => r.role === "reviewer").map((r) => r.member_id))];
+  // 會長 reviews the own center too (杜杜龍 2026-12-07), so is told like a reviewer.
+  const rows = await db.prepare("SELECT member_id, role FROM staff_roles WHERE role IN ('reviewer', 'president', 'secretary', 'super_admin')").all<{ member_id: string; role: string }>();
+  const centerRole = (role: string) => role === "reviewer" || role === "president";
+  const reviewers = [...new Set((rows.results ?? []).filter((r) => centerRole(r.role)).map((r) => r.member_id))];
   const same: string[] = [];
   if (centerNorm) for (const id of reviewers) if ((await centerNormOfMember(db, id)) === centerNorm) same.push(id);
   if (same.length) return same;
-  return [...new Set((rows.results ?? []).filter((r) => r.role !== "reviewer").map((r) => r.member_id))];
+  return [...new Set((rows.results ?? []).filter((r) => !centerRole(r.role)).map((r) => r.member_id))];
 }
 
 /** One "waiting for review" notice per recipient (see reviewRecipients). */

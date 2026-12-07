@@ -61,8 +61,9 @@ export const ROLE_GRANTS: Record<Role, Grant[]> = {
   super_admin: PERMISSIONS.map((p) => g(p)),
   secretary: [g("review"), g("adjust"), g("members.manage"), g("members.read"), g("audit.read"), g("apps.operate")],
   reviewer: [g("review", "center"), g("members.read", "center")],
-  // 會長 also reads the 寰宇 member list; 課務、音控、票務、活動 only have the basic lookup of their own center for now.
-  president: [g("members.read", "hglobal"), g("members.read", "center")],
+  // 會長 also reads the 寰宇 member list and, like a reviewer, reviews the requests of the own center (杜杜龍 2026-12-07);
+  // 課務、音控、票務、活動 only have the basic lookup of their own center for now.
+  president: [g("members.read", "hglobal"), g("members.read", "center"), g("review", "center")],
   course: [g("members.read", "center")],
   sound: [g("members.read", "center")],
   ticket: [g("members.read", "center")],

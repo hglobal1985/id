@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-09.6";
-export const HANDOFF_UPDATED = "2026-12-09 18:00（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-09.7";
+export const HANDOFF_UPDATED = "2026-12-09 20:00（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -180,7 +180,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 失敗處理：回 404／405／501（中央尚未開放）、401、429、逾時或 5xx，App 先暫存、下次再送；回 400 是內容不合，不要重送。",
     "16. 獎銜與中心的申請審核（平台功能，杜杜龍 2026-11-17；給需要讓審核人員在 App 內看到並處理中央「獎銜、教育中心」新申請的 App，例如在通知頁的「審核」分類顯示）：",
     `   - 列出：GET ${origin}/v1/eligibility/reviews；處理：POST ${origin}/v1/eligibility/reviews/{id}/decision，body {"decision":"approve"|"reject"}。都用呼叫者本人在這款 App 的會員 Access Token（需要 amway.read）；不可用服務 token。`,
-    "   - 誰能看、誰能處理（與中央後台完全一致，由中央伺服器判斷，App 只負責顯示）：super_admin 與 secretary 看得到並可處理全部申請；reviewer（審核員）只看得到、只能處理自己「已審核教育中心」的申請；其他人（含沒有已審核中心的審核員的別中心申請）一律看不到，沒有審核職務回 403。申請不屬於自己中心時處理回 403，已被處理過回 404。",
+    "   - 誰能看、誰能處理（與中央後台完全一致，由中央伺服器判斷，App 只負責顯示）：super_admin 與 secretary 看得到並可處理全部申請；reviewer（審核員）與 president（會長，2026-12-09.7 起不必另外指派審核員就自動有此權限）只看得到、只能處理自己「已審核教育中心」的申請，申請通知也會送給同中心的會長；其他人（含沒有已審核中心的審核員的別中心申請）一律看不到，沒有審核職務回 403。申請不屬於自己中心時處理回 403，已被處理過回 404。",
     "   - 回傳：{ scope:\"all\"|\"center\", reviews:[{id, member_id, display_name, field_key（rank 或 education_center 等）, field_label, center（申請所屬中心名稱或 null）, current_value, requested_value, created_at}] }（最舊的在前、最多 200 筆）；沒有信箱、電話、會員編號。處理後中央會自動通知申請人，並把審核員的「等待審核」通知標成已完成。",
     "   - 授權：杜杜龍要在後台「平台設定」替這款 App 勾選會員資料的 display_name，否則回 403 field_not_allowed。每次列出與處理都有稽核（App、人、結果）。",
     "   - 列表每一筆另外有 member_id（申請人的中央會員識別碼，App 可用來通知申請人）；field_key 本來就有。處理的回應是 { id, member_id, field_key, decided, modified }。",
@@ -288,7 +288,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "56. 會員資料協助窗口（2026-12-09.1，三、17）：只有要做「協助窗口」頁面的 App 要做；用呼叫者本人的 Token；先讀 GET assist/me 決定要不要顯示入口（2026-12-09.3 起每位會員多帶 roles 職務清單），名單與編輯走 assist/members、members/{member_id}/profile（GET、PUT 八個欄位）；超級管理員頁才用 assist/groups、assist/groups/alias、assist/helpers；需被勾選 display_name；不保存名單與搜尋字；任何非 200 當作沒有權限；改自己的資料一律不行。",
     "57. 舊公開網址代碼轉址（2026-12-09.5，三、11）：只有用 resolve-code 做「會員個人頁」這類功能的 App 要做；resolve-code 回應有 moved:true 時，用 members/lookup 的 public_code 取得目前代碼並永久轉址（301／308）到新代碼網址，沒有 moved 就照原樣顯示；不保存新舊代碼對照；404 的處理不變。沒有這類功能的 App 可略過。",
     "58. 全球獎銜（2026-12-09.6，三、6 與三、13）：獎銜變成 43 階，新增 10 個 g_ 開頭的「全球獎銜」，各排在原獎銜上一階、徽章與原獎銜相同（badge_url 照常讀）。檢查：App 沒有寫死獎銜清單、數量或代碼；獎銜下拉、排序、「某獎銜以上」都照 field-definitions 的順序或交給 min_rank；顯示名稱用 label。",
-    "59. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "59. 會長自動可審核自己中心（2026-12-09.7，三、16）：會長不必另外指派審核員，就能看到並處理自己已審核中心的獎銜、中心申請（範圍與審核員相同，別中心回 403）。檢查：App 顯示「審核」入口的條件不要只看 reviewer，應改成「GET reviews 回 200」或職務含 reviewer／president／secretary／super_admin；403 的提示文字不要寫成「需要審核員」。",
+    "60. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }

@@ -3,7 +3,9 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createApp } from "../src/app";
 import { createTestD1, type TestD1 } from "./helpers/d1.mjs";
-import { upsertMemberByGoogle } from "../src/db/identity";
+import { createSession, upsertMemberByGoogle } from "../src/db/identity";
+import { reviewRecipients } from "../src/db/staff";
+import { normTerm } from "../src/vocab/terms";
 import { clearAppCache } from "../src/db/apps";
 import { importSigningKey, signJwt } from "../src/lib/jwt";
 import type { Env } from "../src/env";
@@ -84,6 +86,30 @@ describe("review queue for an App", () => {
     }
     expect((await get(await appToken(plain))).status).toBe(403);
     expect((await app.request("/v1/eligibility/reviews", {}, env)).status).toBe(401);
+  });
+
+  it("a president (會長) reviews the own center like a reviewer, without being made a reviewer (杜杜龍 2026-12-07)", async () => {
+    const pres = await person("pr", "會長", { roles: ["president"], center: "新竹 122" });
+    const a = await person("a", "阿甲", { center: "新竹 122" });
+    const b = await person("b", "阿乙", { center: "南京" });
+    request("r1", a, "rank", "gold", "新竹 122");
+    request("r2", b, "rank", "silver", "南京");
+    request("r3", a, "education_center", "新竹 122", "新竹 122");
+    const t = await appToken(pres);
+    const r = (await (await get(t)).json()) as Res;
+    expect(r.scope).toBe("center");
+    expect(r.reviews.map((x) => x.id).sort()).toEqual(["r1", "r3"]);
+    expect((await decide(t, "r2", "approve")).status).toBe(403); // another center
+    expect((await decide(t, "r3", "approve", "南京")).status).toBe(403); // cannot move a member to another center
+    expect((await decide(t, "r1", "approve")).status).toBe(200);
+    // The back office follows the same rule.
+    const { token: cookie } = await createSession(db, pres, now);
+    const list = await app.request("/v1/admin/reviews", { headers: { cookie: `__Host-hgid_session=${cookie}` } }, env);
+    expect(list.status).toBe(200);
+    expect(JSON.stringify(await list.json())).not.toContain("r2");
+    // A new request of that center is announced to the president too.
+    expect(await reviewRecipients(db, normTerm("新竹 122"))).toEqual([pres]);
+    expect(await reviewRecipients(db, normTerm("南京"))).toEqual([]);
   });
 
   it("a reviewer without an approved center sees nothing; the App needs display_name", async () => {
