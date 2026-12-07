@@ -20,6 +20,9 @@ export const BACKUP_TABLES: Readonly<Record<string, readonly string[]>> = {
   consent_records: ["id", "member_id", "document", "version", "action", "occurred_at", "app_id"],
   staff_roles: ["member_id", "role", "granted_at", "granted_by"],
   staff_grants: ["member_id", "permission", "scope", "granted_at", "granted_by"],
+  // 協助窗口的指定範圍與群組合併寫法（杜杜龍 2026-12-07 決定備份）：還原後不必重新指定。
+  assist_scopes: ["member_id", "scope_type", "value_norm", "value_label", "granted_by", "granted_at"],
+  assist_aliases: ["type", "from_norm", "to_norm", "to_label", "created_by", "created_at"],
   vocab_terms: ["pool", "norm", "term", "uses", "hglobal", "created_at", "updated_at"],
   rank_badges: ["value", "version", "width", "height", "art_top", "art_bottom", "updated_at", "image_of"],
   registered_apps: ["app_id", "definition", "created_at", "created_by", "updated_at", "updated_by"],
@@ -69,7 +72,7 @@ export function restoreReadme(date: string): string {
     "還原步驟（需杜杜龍核准；正式資料的還原不可自行動手）：",
     "1. 先在測試環境（staging）還原並驗證，確認會員數、管理員、App 登記都對。",
     "2. 依 manifest.json 的順序讀入各檔；每一列用 INSERT OR REPLACE 寫回同名資料表與同名欄位。",
-    "3. 順序：members → member_numbers、member_apps、profile_*、social_*、spouse_*、consent_records、staff_* → vocab_terms、rank_badges → registered_apps、app_status_overrides、eco_* → audit_log。",
+    "3. 順序：members → member_numbers、member_apps、profile_*、social_*、spouse_*、consent_records、staff_*、assist_* → vocab_terms、rank_badges → registered_apps、app_status_overrides、eco_* → audit_log。",
     "4. 還原後請所有會員重新登入（登入資料本來就不在備份裡）。",
     "5. Amway 專區資料不在備份內，需會員重新勾選與填寫。",
     "",

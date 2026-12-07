@@ -144,11 +144,14 @@ describe("會後會小組 and name suggestions for the upline fields", () => {
     const defs = (await (await call(m, "GET", "/v1/amway/field-definitions")).json()) as { fields: { key: string; label: string; type: string; suggest?: string; max_length?: number; scope: string; visibility: unknown }[] };
     const a = defs.fields.find((f) => f.key === "after_meeting_group");
     const p = defs.fields.find((f) => f.key === "upline_platinum");
-    expect(a).toMatchObject({ label: "會後會小組白金領導人", type: "text", suggest: "after_meeting_group", max_length: p?.max_length, scope: "amway.write", visibility: p?.visibility });
+    expect(a).toMatchObject({ label: "會後會小組白金領導人", type: "text", suggest: "upline_platinum", max_length: p?.max_length, scope: "amway.write", visibility: p?.visibility });
     expect((await put(m, "after_meeting_group", "星光小組")).status).toBe(200);
     const s = (await me(m)) as unknown as { fields: { after_meeting_group: { value: unknown; status: string; visibility: string } } };
     expect(s.fields.after_meeting_group).toMatchObject({ value: "星光小組", status: "not_required", visibility: "public" });
-    expect((await suggest(m, "after_meeting_group", "星")).suggestions).toContain("星光小組"); // remembered as a related word
+    expect((await suggest(m, "after_meeting_group", "星")).suggestions).toContain("星光小組"); // the former pool name still answers
+    // 杜杜龍 2026-12-07: no pool of its own; the word joins 上手白金.
+    expect((await suggest(m, "upline_platinum", "星")).suggestions).toContain("星光小組");
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM vocab_terms WHERE pool = 'after_meeting_group'").get()?.n).toBe(0);
     // 無 and 不固定 are choices: saved as they are, never remembered as related words
     expect((await put(m, "after_meeting_group", "不固定")).status).toBe(200);
     expect((await put(m, "after_meeting_group", "無")).status).toBe(200);
@@ -157,6 +160,31 @@ describe("會後會小組 and name suggestions for the upline fields", () => {
     const sa = await member("g-sa", "管理");
     db.raw.prepare("INSERT INTO staff_roles (member_id, role, granted_at) VALUES (?, 'super_admin', 'x')").run(sa.id);
     expect((await call(sa, "GET", "/v1/vocab/suggestions?pool=upline_diamond&q=a")).status).toBe(200);
+  });
+
+  it("one upline name lives only in the highest pool (皇冠大使 > 上手鑽石 > 上手白金); lower fields still offer it", async () => {
+    const m = await member("g-l", "乙");
+    await enable(m);
+    const pool = (p: string) => (db.raw.prepare("SELECT norm, uses FROM vocab_terms WHERE pool = ? ORDER BY norm").all(p) as { norm: string; uses: number }[]);
+    expect((await put(m, "upline_platinum", "王大明")).status).toBe(200);
+    expect(pool("upline_platinum").map((x) => x.norm)).toEqual(["王大明"]);
+    // The same name typed as 上手鑽石 moves up, with its uses.
+    expect((await put(m, "upline_diamond", "王大明")).status).toBe(200);
+    expect(pool("upline_platinum")).toEqual([]);
+    expect(pool("upline_diamond")).toEqual([{ norm: "王大明", uses: 2 }]);
+    // Typed again as 上手白金 (or 會後會小組), it is counted in 上手鑽石 and does not come back to 上手白金.
+    expect((await put(m, "upline_platinum", "王大明")).status).toBe(200);
+    expect((await put(m, "after_meeting_group", "王大明")).status).toBe(200);
+    expect(pool("upline_platinum")).toEqual([]);
+    expect(pool("upline_diamond")).toEqual([{ norm: "王大明", uses: 4 }]);
+    // The 上手白金 field still offers it (a diamond can be someone's 上手白金); the 上手鑽石 field does not offer plain 上手白金 names.
+    expect((await put(m, "upline_platinum", "李小華")).status).toBe(200);
+    expect((await suggest(m, "upline_platinum", "王")).suggestions).toContain("王大明");
+    expect((await suggest(m, "upline_diamond", "李")).suggestions).not.toContain("李小華");
+    // 皇冠大使 is the highest.
+    expect((await put(m, "upline_crown_ambassador", "王大明")).status).toBe(200);
+    expect(pool("upline_diamond")).toEqual([]);
+    expect(pool("upline_crown_ambassador")).toEqual([{ norm: "王大明", uses: 5 }]);
   });
 
   it("上手白金 and 會後會小組 list members with an approved rank of 白金 or above; 上手鑽石 only 鑽石 or above", async () => {

@@ -7,8 +7,7 @@ import { matchScore, normTerm, type PoolKey } from "../vocab/terms";
 
 /** The lowest rank label (central ladder) that may be suggested as a name, per pool. */
 export const UPLINE_MIN_RANK: Partial<Record<PoolKey, string>> = {
-  upline_platinum: "白金",
-  after_meeting_group: "白金",
+  upline_platinum: "白金", // also 會後會小組白金領導人, which uses the 上手白金 words
   upline_diamond: "鑽石",
 };
 

@@ -61,6 +61,24 @@ describe("D1 migrations", () => {
     db.close();
   });
 
+  it("0044 folds the 會後會小組 words into 上手白金 and keeps each upline name in the highest pool only", () => {
+    const db = new DatabaseSync(":memory:");
+    for (const f of files.filter((x) => Number(x.slice(0, 4)) < 44)) db.exec(readFileSync(join(dir, f), "utf8"));
+    const ts = "2026-12-07T10:00:00+08:00";
+    const ins = db.prepare("INSERT INTO vocab_terms (pool, norm, term, uses, hglobal, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)");
+    for (const [pool, n, u] of [["after_meeting_group", "不固定", 2], ["after_meeting_group", "星光", 3], ["after_meeting_group", "王", 1], ["upline_platinum", "王", 4], ["upline_platinum", "李", 1], ["upline_diamond", "李", 2], ["upline_diamond", "陳", 1], ["upline_crown_ambassador", "陳", 1], ["school", "李", 7]]) ins.run(pool, n, n, u, ts, ts);
+    db.exec(readFileSync(join(dir, files.find((x) => x.startsWith("0044"))), "utf8"));
+    const rows = db.prepare("SELECT pool, norm, uses FROM vocab_terms WHERE pool IN ('school', 'after_meeting_group', 'upline_platinum', 'upline_diamond', 'upline_crown_ambassador') ORDER BY pool, norm").all().map((r) => ({ ...r }));
+    expect(rows).toEqual([
+      { pool: "school", norm: "李", uses: 7 },
+      { pool: "upline_crown_ambassador", norm: "陳", uses: 2 },
+      { pool: "upline_diamond", norm: "李", uses: 3 },
+      { pool: "upline_platinum", norm: "星光", uses: 3 },
+      { pool: "upline_platinum", norm: "王", uses: 5 },
+    ]);
+    db.close();
+  });
+
   it("0013 converts existing data: legal name deleted, interests+skills merged, text lists, free-text Amway fields", () => {
     const db = new DatabaseSync(":memory:");
     for (const f of files.filter((x) => Number(x.slice(0, 4)) < 13)) db.exec(readFileSync(join(dir, f), "utf8"));

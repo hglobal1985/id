@@ -2,7 +2,7 @@
 // (edit, merge, delete). Values members already saved are rewritten when a term is edited or merged.
 import { taipeiIso } from "../lib/time";
 import { auditStatement } from "./audit";
-import { ORDERED_POOLS, POOLS, TERM_MAX_LENGTH, normTerm, rankTerms, type PoolKey } from "../vocab/terms";
+import { ORDERED_POOLS, POOLS, TERM_MAX_LENGTH, UPLINE_LADDER, followingPools, ladderMoves, normTerm, rankTerms, suggestionPools, type PoolKey } from "../vocab/terms";
 
 export interface TermRow {
   term: string;
@@ -40,8 +40,34 @@ export async function listTerms(db: D1Database, pool: PoolKey, includePending = 
 
 /** Terms matching what was typed (any typed character, any order), best first. */
 export async function suggestTerms(db: D1Database, pool: PoolKey, query: string, limit = 8): Promise<string[]> {
-  const r = await db.prepare("SELECT term, norm, uses, hglobal, sort_order FROM vocab_terms WHERE pool = ? AND pending = 0 ORDER BY uses DESC LIMIT 1000").bind(pool).all<Row>();
+  // An upline field also offers the names of the higher upline pools (each name lives in one pool only).
+  const pools = suggestionPools(pool);
+  const r = await db
+    .prepare(`SELECT term, norm, uses, hglobal, sort_order FROM vocab_terms WHERE pool IN (${pools.map(() => "?").join(",")}) AND pending = 0 ORDER BY uses DESC LIMIT 1000`)
+    .bind(...pools)
+    .all<Row>();
   return rankTerms(r.results ?? [], query, limit, ORDERED_POOLS.includes(pool)).map((t) => t.term);
+}
+
+const isUpline = (pool: PoolKey) => UPLINE_LADDER.includes(pool);
+
+/**
+ * Keeps each upline name in the highest pool only (杜杜龍 2026-12-07): a name typed as 上手白金 that is already a 上手鑽石 (or
+ * 皇冠大使) moves up with its uses. Runs after every change of an upline pool, so the rule holds whatever members type later.
+ */
+export async function settleUplineLadder(db: D1Database, ts: string): Promise<void> {
+  const r = await db
+    .prepare(`SELECT pool, norm, uses FROM vocab_terms WHERE pool IN (${UPLINE_LADDER.map(() => "?").join(",")})`)
+    .bind(...UPLINE_LADDER)
+    .all<{ pool: string; norm: string; uses: number }>();
+  const moves = ladderMoves(r.results ?? []);
+  if (!moves.length) return;
+  await db.batch(
+    moves.flatMap((m) => [
+      db.prepare("UPDATE vocab_terms SET uses = uses + ?, updated_at = ? WHERE pool = ? AND norm = ?").bind(m.uses, ts, m.to, m.norm),
+      db.prepare("DELETE FROM vocab_terms WHERE pool = ? AND norm = ?").bind(m.from, m.norm),
+    ]),
+  );
 }
 
 /** The whole list of an ordered pool, in the administrator's order. */
@@ -52,9 +78,10 @@ export async function allTerms(db: D1Database, pool: PoolKey, limit: number): Pr
 /** Spellings already in the pool win: "TAIPEI university" is saved as the existing "Taipei University". */
 export async function canonicalTerms(db: D1Database, pool: PoolKey, terms: string[]): Promise<string[]> {
   if (!terms.length) return terms;
+  const pools = suggestionPools(pool);
   const r = await db
-    .prepare(`SELECT term, norm FROM vocab_terms WHERE pool = ? AND norm IN (${terms.map(() => "?").join(",")})`)
-    .bind(pool, ...terms.map(normTerm))
+    .prepare(`SELECT term, norm FROM vocab_terms WHERE pool IN (${pools.map(() => "?").join(",")}) AND norm IN (${terms.map(() => "?").join(",")})`)
+    .bind(...pools, ...terms.map(normTerm))
     .all<{ term: string; norm: string }>();
   const known = new Map((r.results ?? []).map((x) => [x.norm, x.term]));
   return terms.map((t) => known.get(normTerm(t)) ?? t);
@@ -75,6 +102,7 @@ export async function recordTerms(db: D1Database, pool: PoolKey, terms: string[]
         .bind(pool, norm, term, ts, ts),
     ),
   );
+  if (isUpline(pool)) await settleUplineLadder(db, ts);
 }
 
 /** Normalized spellings of the education-system terms that mean H-Global1985. */
@@ -96,7 +124,9 @@ const audit = (db: D1Database, a: Actor, action: string, pool: string) =>
 
 /** Rewrites every saved value that used one of `fromNorms` so it uses `to` (profile tags and text, Amway text). */
 async function rewriteValues(db: D1Database, pool: PoolKey, fromNorms: Set<string>, to: string | null, ts: string): Promise<number> {
-  const info = POOLS[pool];
+  // An upline word stands for one person in every lower upline field too (a diamond typed as 上手白金).
+  const pools = followingPools(pool);
+  const info = { profileFields: pools.flatMap((p) => [...POOLS[p].profileFields]), amwayFields: pools.flatMap((p) => [...POOLS[p].amwayFields]) };
   let changed = 0;
   const map = (v: unknown): { next: unknown; hit: boolean } => {
     if (typeof v === "string") {
@@ -180,6 +210,7 @@ export async function renameTerm(db: D1Database, pool: PoolKey, from: string, to
   }
   stmts.push(audit(db, a, dest && dest.norm !== src.norm ? "vocab.merge" : "vocab.rename", pool));
   await db.batch(stmts);
+  if (isUpline(pool)) await settleUplineLadder(db, ts);
   const members = await rewriteValues(db, pool, new Set([src.norm]), dest && dest.norm !== src.norm ? dest.term : target, ts);
   return { ok: true, members };
 }
@@ -211,6 +242,7 @@ export async function mergeTerms(db: D1Database, pool: PoolKey, froms: string[],
     ...found.map((n) => db.prepare("DELETE FROM vocab_terms WHERE pool = ? AND norm = ?").bind(pool, n)),
     audit(db, a, "vocab.merge", pool),
   ]);
+  if (isUpline(pool)) await settleUplineLadder(db, ts);
   const members = await rewriteValues(db, pool, new Set(found), (await db.prepare("SELECT term FROM vocab_terms WHERE pool = ? AND norm = ?").bind(pool, normTerm(target)).first<{ term: string }>())?.term ?? target, ts);
   return { ok: true, members };
 }
@@ -238,6 +270,7 @@ export async function addTerm(db: D1Database, pool: PoolKey, term: string, a: Ac
       .bind(pool, normTerm(t), t, pool, ts, ts),
     audit(db, a, "vocab.add", pool),
   ]);
+  if (isUpline(pool)) await settleUplineLadder(db, ts);
   return true;
 }
 
@@ -287,7 +320,11 @@ export async function submitTerm(db: D1Database, pool: PoolKey, raw: string, app
   // eslint-disable-next-line no-control-regex
   if (!value || [...value].length > SUGGEST_MAX_LENGTH || /[\u0000-\u001f\u007f-\u009f]/.test(value)) return { ok: false, reason: "invalid" };
   const norm = normTerm(value);
-  const existing = await db.prepare("SELECT term FROM vocab_terms WHERE pool = ? AND norm = ?").bind(pool, norm).first<{ term: string }>();
+  const pools = suggestionPools(pool);
+  const existing = await db
+    .prepare(`SELECT term FROM vocab_terms WHERE pool IN (${pools.map(() => "?").join(",")}) AND norm = ?`)
+    .bind(...pools, norm)
+    .first<{ term: string }>();
   if (existing) return { ok: true, value: existing.term, created: false };
   const waiting = await db.prepare("SELECT COUNT(*) AS n FROM vocab_terms WHERE pool = ? AND pending = 1").bind(pool).first<{ n: number }>();
   if ((waiting?.n ?? 0) >= PENDING_CAP) return { ok: false, reason: "full" };
@@ -301,6 +338,7 @@ export async function submitTerm(db: D1Database, pool: PoolKey, raw: string, app
     const again = await db.prepare("SELECT term FROM vocab_terms WHERE pool = ? AND norm = ?").bind(pool, norm).first<{ term: string }>();
     return { ok: true, value: again?.term ?? value, created: false };
   }
+  if (isUpline(pool)) await settleUplineLadder(db, ts);
   await auditStatement(db, { actorType: "app", actorId: appId, action: "vocab.suggest", targetType: "vocab", targetId: pool, result: "success", appId, requestId, detail: { pool, term: value } }, now).run();
   return { ok: true, value, created: true };
 }
