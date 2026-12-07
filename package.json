@@ -19,7 +19,7 @@
     "dev": "wrangler dev --env staging"
   },
   "dependencies": {
-    "@hono/zod-openapi": "^1.6.3",
+    "@hono/zod-openapi": "^1.6.4",
     "hono": "^4.13.23",
     "zod": "^4.6.7"
   },
