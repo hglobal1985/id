@@ -25,8 +25,6 @@ const FILES: Readonly<Record<string, readonly [body: string, type: string]>> = {
   "/assets/relay.js": [RELAY_JS, JS],
 };
 
-export const ASSET_PATHS = Object.keys(FILES);
-
 /** Two FNV-1a passes (64 bits, hex): a content fingerprint, not a security feature. */
 function fingerprint(s: string): string {
   let a = 0x811c9dc5;

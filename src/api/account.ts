@@ -3,7 +3,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { errorBody, json, err } from "../errors";
 import { SESSION_COOKIE, clearCookie } from "../auth/cookies";
 import { centralOnly } from "./auth";
 import { exportMemberData, listDevices } from "../db/account";
@@ -12,8 +12,6 @@ import { revokeSession } from "../db/identity";
 import { auditStatement } from "../db/audit";
 import { taipeiIso } from "../lib/time";
 
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 const security = [{ session: [] }];
 const common = { 401: err("unauthenticated"), 403: err("forbidden") };
 

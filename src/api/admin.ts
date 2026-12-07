@@ -6,7 +6,7 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context, MiddlewareHandler } from "hono";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { errorBody, json, err } from "../errors";
 import { SESSION_COOKIE, readCookie } from "../auth/cookies";
 import { getMember } from "../db/identity";
 import { centerNormOfMember, grantsOfMember, listStaff, rolesOf, setRoles, staffContextByToken } from "../db/staff";
@@ -31,8 +31,6 @@ import { loadLayout, saveLayout } from "../db/layout";
 import { BLOCK_PREFIX, LAYOUT_GROUPS, LAYOUT_GROUP_LABELS, defaultLayout, validateLayout } from "../profile/layout";
 
 type C = Context<AppBindings>;
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 const common = { 401: err("unauthenticated or reauth_required"), 403: err("forbidden") };
 const security = [{ session: [] }];
 const Any = z.record(z.string(), z.unknown());

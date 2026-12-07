@@ -5,7 +5,7 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { errorBody, json, err } from "../errors";
 import { REAUTH_MAX_AGE } from "../admin/roles";
 import { epochSeconds } from "../lib/time";
 import { resolveIssuer } from "../oidc/config";
@@ -15,8 +15,6 @@ import { MAX_PASSKEYS, addPasskey, consumeChallenge, deletePasskey, findPasskey,
 import { auditStatement } from "../db/audit";
 
 type C = Context<AppBindings>;
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 const Any = z.record(z.string(), z.unknown());
 const security = [{ session: [] }];
 const common = { 401: err("unauthenticated or reauth_required"), 403: err("forbidden") };

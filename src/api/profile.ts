@@ -5,7 +5,7 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { ErrorBodySchema, errorBody, json } from "../errors";
 import { getMember } from "../db/identity";
 import { AVATAR_MAX_BYTES, readProfile, removeAvatar, saveAvatarUpload, sniffImage, useGoogleAvatar, writeField, writeVisibility } from "../db/profile";
 import { allTerms, canonicalTerms, recordTerms, suggestTerms } from "../db/vocab";
@@ -43,7 +43,6 @@ const errors = {
   401: { description: "unauthenticated", content: { "application/json": { schema: ErrorBodySchema } } },
   403: { description: "forbidden (scope)", content: { "application/json": { schema: ErrorBodySchema } } },
 };
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
 const security = [{ bearer: [] }];
 
 const MemberNumberEntrySchema = z.object({ country: z.string(), number: z.string() }).openapi("MemberNumberEntry");

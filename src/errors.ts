@@ -25,3 +25,7 @@ export function errorBody(
 ): ErrorBody {
   return { error: { code, message, request_id: requestId, ...(details ? { details } : {}) } };
 }
+
+/** OpenAPI shorthands shared by every route file: a JSON body, and an error response in the shared format. */
+export const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
+export const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });

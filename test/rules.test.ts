@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { checkRequestedScope, formatScope, hasScopes } from "../src/oidc/scopes";
-import { isRegistrableRedirectUri, isSafeReturnPath, matchRegisteredUri } from "../src/oidc/uris";
+import { isSafeReturnPath, matchRegisteredUri } from "../src/oidc/uris";
 import { base64url, isValidCodeVerifier, s256Challenge, timingSafeEqual, utf8, uuidv7, verifyPkceS256 } from "../src/lib/crypto";
 import { importSigningKey, signJwt, verifyJwt } from "../src/lib/jwt";
 import { escapeHtml } from "../src/web/pages";
@@ -22,10 +22,6 @@ describe("scopes", () => {
 
 describe("redirect URIs", () => {
   it("allows only exact https URLs", () => {
-    expect(isRegistrableRedirectUri("https://elearning.hglobal1985.com/auth/callback")).toBe(true);
-    expect(isRegistrableRedirectUri("http://elearning.hglobal1985.com/cb")).toBe(false);
-    expect(isRegistrableRedirectUri("https://*.hglobal1985.com/cb")).toBe(false);
-    expect(isRegistrableRedirectUri("https://a.example/cb#x")).toBe(false);
     expect(matchRegisteredUri("https://a.example/cb", ["https://a.example/cb"])).toBe(true);
     expect(matchRegisteredUri("https://a.example/cb/", ["https://a.example/cb"])).toBe(false);
     expect(matchRegisteredUri("https://a.example/cb?x=1", ["https://a.example/cb"])).toBe(false);

@@ -1,21 +1,18 @@
 // Page through active members by the time they joined the central system (GET /v1/eligibility/staff, ADR 0033).
 // Keyset paging on (created_at, id): stable while members join, no offsets. Timestamps are ISO 8601 with +08:00, so they sort as text.
+import { packCursor, unpackCursor } from "../lib/paging";
+
 export type MemberOrder = "newest" | "oldest";
 export interface JoinCursor {
   at: string;
   id: string;
 }
 
-export const encodeJoinCursor = (c: JoinCursor): string => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify([c.at, c.id])))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+export const encodeJoinCursor = (c: JoinCursor): string => packCursor([c.at, c.id]);
 
 export function decodeJoinCursor(s: string): JoinCursor | null {
-  try {
-    const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
-    const [at, id] = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (ch) => ch.charCodeAt(0)))) as unknown[];
-    return typeof at === "string" && typeof id === "string" ? { at, id } : null;
-  } catch {
-    return null;
-  }
+  const [at, id] = unpackCursor(s) ?? [];
+  return typeof at === "string" && typeof id === "string" ? { at, id } : null;
 }
 
 /** One page of active members (optionally only those whose display name contains `like`, already LIKE-escaped with %…%). */

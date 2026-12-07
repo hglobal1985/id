@@ -1,6 +1,7 @@
 // Documents the /oauth/* and discovery endpoints in the generated OpenAPI file.
 // They are plain Hono handlers (form-encoded bodies and RFC 6749 errors), so they are registered here.
 import { z } from "@hono/zod-openapi";
+import { json } from "../errors";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import type { AppBindings } from "../env";
 import { SUPPORTED_SCOPES } from "./scopes";
@@ -29,7 +30,6 @@ const UserInfo = z
   })
   .openapi("UserInfo");
 
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
 const redirect = { description: "Redirect (302)" };
 
 export function registerOidcDocs(app: OpenAPIHono<AppBindings>) {

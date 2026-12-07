@@ -12,8 +12,6 @@ export const MAX_ATTEMPTS = RETRY_DELAYS.length + 1;
 export const EVENT_RETENTION_SECONDS = 30 * 24 * 3600;
 /** A receiver must answer 2xx within this time. */
 export const DELIVERY_TIMEOUT_MS = 5000;
-/** Receivers reject a timestamp older (or newer) than this many seconds. */
-export const SIGNATURE_TOLERANCE_SECONDS = 300;
 
 export function nextDelaySeconds(attemptsMade: number): number | null {
   return attemptsMade >= MAX_ATTEMPTS ? null : (RETRY_DELAYS[attemptsMade - 1] ?? null);

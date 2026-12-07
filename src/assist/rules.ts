@@ -21,8 +21,6 @@ export const GROUP_FIELD: Readonly<Record<GroupType, string>> = {
 export const ASSIST_FIELDS = ["rank", "job_title", "education_system", "education_center", "upline_platinum", "upline_diamond", "after_meeting_group", "join_date", "legal_name"] as const;
 export type AssistField = (typeof ASSIST_FIELDS)[number];
 
-export const isGroupType = (v: unknown): v is GroupType => typeof v === "string" && (GROUP_TYPES as readonly string[]).includes(v);
-export const isScopeType = (v: unknown): v is ScopeType => typeof v === "string" && (SCOPE_TYPES as readonly string[]).includes(v);
 
 /** 不算群組的特殊值（會員選了「無」或「不固定」）。 */
 const NOT_GROUPS = new Set(["無", "不固定"]);

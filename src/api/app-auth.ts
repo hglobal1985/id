@@ -14,7 +14,7 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { AppBindings, Env } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { errorBody, json, err } from "../errors";
 import { allowedReturn, type AppEntry } from "../apps/registry";
 import { APP_REFRESH_TTL, NONCE_TTL, consumeNonce, createAppSession, getApp, issueNonce, revokeAppSession, revokeEverything, rotateAppRefresh, type AppSessionRow } from "../db/apps";
 import { LIFETIME, upsertMemberByGoogle } from "../db/identity";
@@ -31,8 +31,6 @@ import { escapeHtml } from "../web/pages";
 import { SITE_CSP, sitePage } from "../web/layout";
 
 type C = Context<AppBindings>;
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 export const fail = <S extends 400 | 401 | 403 | 404 | 429 | 503>(c: C, status: S, code: string, message: string) => c.json(errorBody(code, message, c.get("requestId")), status);
 
 export const TokenPairSchema = z
@@ -153,7 +151,8 @@ const reauthRoute = createRoute({
   method: "post",
   path: "/v1/auth/reauth",
   tags: ["app sign-in"],
-  summary: "Prove a fresh Google sign-in before deleting the account from inside an App (ADR 0037)",
+  summary: "Deprecated since 2026-11-28 (deleting an account no longer needs a second sign-in; the App asks the member to type ok). Kept so App versions released earlier keep working (ADR 0037).",
+  deprecated: true,
   description: "Get a nonce (POST /v1/auth/nonce), send the member through the sign-in relay again (GET /auth/google/start with purpose=delete_account), then send the ID token here with the member's own access token. The Google account must be the one the member signed in with. The `reauth_token` is valid 10 minutes and works only for POST /v1/me/delete-account, for this member, App and App session.",
   security,
   request: { body: { required: true, content: json(z.object({ id_token: z.string().min(1).max(8192), nonce: z.string().min(16).max(128).openapi({ description: "The raw nonce from POST /v1/auth/nonce" }) })) } },

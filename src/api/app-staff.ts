@@ -5,7 +5,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { errorBody, json, err } from "../errors";
 import { missingScope } from "./auth";
 import { grantsOfMember, listStaff, rolesOf, setRoles } from "../db/staff";
 import { ROLE_LABELS, can, grantsOf, type Role } from "../admin/roles";
@@ -15,9 +15,8 @@ import { getMember } from "../db/identity";
 import { getApp } from "../db/apps";
 import { auditOnce, auditStatement } from "../db/audit";
 import { decodeJoinCursor, encodeJoinCursor, pageActiveMembers } from "../db/staff-directory";
+import { likeEscape } from "../lib/paging";
 
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 const Any = z.record(z.string(), z.unknown());
 const SEARCH_LIMIT = 20;
 const STAFF_LIMIT = 200;
@@ -62,7 +61,6 @@ const putRoute = createRoute({
 });
 
 const labelled = (roles: readonly Role[]) => roles.map((r) => ({ role: r, label: ROLE_LABELS[r], assignable: isAppAssignable(r) }));
-const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => "\\" + m);
 
 export function registerAppStaffRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
   /** Who is calling; null + a response when refused. */

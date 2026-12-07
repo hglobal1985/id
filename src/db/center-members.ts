@@ -3,6 +3,7 @@
 // person has used the calling App.
 import { loadMemberStanding } from "./eligibility";
 import { normTerm } from "../vocab/terms";
+import { chunks, packCursor, unpackCursor } from "../lib/paging";
 
 export interface CenterMember {
   member_id: string;
@@ -16,16 +17,11 @@ export interface Cursor {
   id: string;
 }
 
-export const encodeCursor = (c: Cursor): string => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify([c.name, c.id])))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+export const encodeCursor = (c: Cursor): string => packCursor([c.name, c.id]);
 
 export function decodeCursor(s: string): Cursor | null {
-  try {
-    const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
-    const [name, id] = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (ch) => ch.charCodeAt(0)))) as unknown[];
-    return typeof name === "string" && typeof id === "string" ? { name, id } : null;
-  } catch {
-    return null;
-  }
+  const [name, id] = unpackCursor(s) ?? [];
+  return typeof name === "string" && typeof id === "string" ? { name, id } : null;
 }
 
 /** The caller's own approved regional center (same rule as GET /v1/eligibility/context): 寰宇 verified, Amway on, center approved. */
@@ -36,9 +32,6 @@ export async function approvedCenterOf(db: D1Database, memberId: string): Promis
   const label = m.amwayActive && m.hglobalVerified && row && row.value_approved && typeof row.value === "string" ? row.value.trim() : "";
   return { active: true, center: label ? { key: normTerm(label), label } : null };
 }
-
-// D1 allows at most 100 bound parameters per statement.
-const CHUNK = 90;
 
 export async function listCenterMembers(
   db: D1Database,
@@ -62,8 +55,7 @@ export async function listCenterMembers(
     }
   }
   const all: CenterMember[] = [];
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const part = ids.slice(i, i + CHUNK);
+  for (const part of chunks(ids)) {
     const q = part.map(() => "?").join(",");
     const [members, names, used] = await db.batch([
       db.prepare(`SELECT id, display_name, avatar_url FROM members WHERE id IN (${q})`).bind(...part),

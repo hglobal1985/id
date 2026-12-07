@@ -1,17 +1,5 @@
 // Redirect URI and return-path rules (framework-free).
 
-/** Registered redirect URIs must be absolute https URLs without fragments or wildcards. */
-export function isRegistrableRedirectUri(uri: string): boolean {
-  if (uri.includes("*")) return false;
-  let u: URL;
-  try {
-    u = new URL(uri);
-  } catch {
-    return false;
-  }
-  return u.protocol === "https:" && !u.hash && !u.username && !u.password && u.href === uri;
-}
-
 /** Exact string match against the registered list (no prefix or wildcard matching). */
 export function matchRegisteredUri(uri: string | undefined, registered: string[]): boolean {
   return typeof uri === "string" && registered.includes(uri);

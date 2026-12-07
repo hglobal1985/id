@@ -1,23 +1,21 @@
-// Delete my account, at once, after a fresh sign-in: on the member site (session cookie, sign-in within 10 minutes) or from inside a
-// registered App (the member's own App access token plus a reauth token from POST /v1/auth/reauth, ADR 0037).
+// Delete my account, at once: on the member site (session cookie) or from inside a registered App (the member's own App access token).
+// No second sign-in since 2026-11-28; the page or App asks the member to type ok first.
 import { kickDelivery } from "../webhooks/notify";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { errorBody, json, err } from "../errors";
 import { CENTRAL_CLIENT } from "./auth";
 import { deleteAccount } from "../db/deletion";
 import { avatarKey, dropFiles } from "../lib/files";
 import { SESSION_COOKIE, clearCookie } from "../auth/cookies";
 
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 
 const deleteRoute = createRoute({
   method: "post",
   path: "/v1/me/delete-account",
   tags: ["deletion"],
-  summary: "Delete my account at once. The member site needs a sign-in within 10 minutes; an App sends the member's own access token plus `reauth_token` (from POST /v1/auth/reauth, valid 10 minutes). The account is anonymized, every device is signed out, the Google account is released, and every connected App gets member.deleted.",
+  summary: "Delete my account at once (the page or App asks the member to type ok first; no second sign-in since 2026-11-28). The member site uses its own session, an App the member's own access token. The account is anonymized, every device is signed out, the Google account is released, and every connected App gets member.deleted.",
   security: [{ session: [] }, { bearer: [] }],
   request: { body: { required: false, content: json(z.object({ reauth_token: z.string().max(4096).optional().openapi({ description: "Deprecated and ignored since 2026-11-28 (no second sign-in any more; the App asks the member to type ok instead)." }) })) } },
   responses: {

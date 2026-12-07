@@ -6,6 +6,7 @@
 import { AMWAY_ROW_COLUMNS, toFieldRow, type FieldRow, type FieldRowRaw } from "./amway";
 import type { MemberRow } from "./identity";
 import type { MemberNumberEntry } from "../profile/member-number";
+import { chunks } from "../lib/paging";
 
 export interface MemberBrief {
   member: MemberRow | null;
@@ -15,15 +16,11 @@ export interface MemberBrief {
   amway: Map<string, FieldRow>;
 }
 
-// D1 allows at most 100 bound parameters per statement.
-const CHUNK = 90;
-
 export async function memberBriefs(db: D1Database, ids: string[]): Promise<Map<string, MemberBrief>> {
   const unique = [...new Set(ids)];
   const out = new Map<string, MemberBrief>();
   for (const id of unique) out.set(id, { member: null, display_name: null, numbers: [], amway: new Map() });
-  for (let i = 0; i < unique.length; i += CHUNK) {
-    const part = unique.slice(i, i + CHUNK);
+  for (const part of chunks(unique)) {
     const q = part.map(() => "?").join(",");
     const [members, names, numbers, amway] = await db.batch([
       db.prepare(`SELECT * FROM members WHERE id IN (${q})`).bind(...part),
