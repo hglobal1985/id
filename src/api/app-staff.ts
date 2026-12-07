@@ -28,7 +28,7 @@ const listRoute = createRoute({
   summary: "Members with positions, or (with q) a name search among active members, for the person who may manage positions. The caller's own member token; never a service token.",
   description:
     "Who may call: a member signed in to an App who holds the permission `staff.manage` (today the 超級管理員; the same rule as the back office). Anyone else gets 403. " +
-    "Without `q`: every member who has a position (at most 200). With `q` (2–30 characters): active members whose display name contains it (at most 20), whether or not they have a position. " +
+    "Without `q`: every member who has a position (at most 200). With `q` (1–30 characters): active members whose display name contains it (at most 20), whether or not they have a position. " +
     "Returns the member_id, the display name and the positions; no email, phone, member number or Amway field. The calling App must have `display_name` ticked for it in the back office (ADR 0022). Every call is audited (caller, App, count; never the search text or names).",
   security: [{ bearer: [] }],
   request: { query: z.object({ q: z.string().max(60).optional() }) },
@@ -87,7 +87,7 @@ export function registerAppStaffRoutes(app: OpenAPIHono<AppBindings>, deps: Deps
     if (q === undefined || q === "") {
       ids = staff.filter((s) => s.roles.length > 0).map((s) => s.member_id).slice(0, STAFF_LIMIT);
     } else {
-      if ([...q].length < 2 || [...q].length > 30) return c.json(errorBody("invalid_field", "請輸入 2 到 30 個字搜尋", m.rid, { field_key: "q", reason: "length" }), 422) as never;
+      if ([...q].length < 1 || [...q].length > 30) return c.json(errorBody("invalid_field", "請輸入 1 到 30 個字搜尋", m.rid, { field_key: "q", reason: "length" }), 422) as never;
       const like = `%${likeEscape(q)}%`;
       const r = await m.db
         .prepare(
