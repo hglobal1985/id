@@ -138,7 +138,7 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
           ...(f.help ? { help: f.help } : {}),
           type: f.type,
           ...(f.max_length ? { max_length: f.max_length } : {}),
-          ...(f.type !== "text" ? { options: optionsOf(f.key) } : {}),
+          ...(f.type === "select" || f.type === "select_or_custom" ? { options: optionsOf(f.key) } : {}),
           ...(f.suggest ? { suggest: f.suggest } : {}),
           ...(f.suggest_when_hglobal ? { suggest_when_hglobal: true } : {}),
           ...(f.key === "education_system" ? { hglobal_center_words: HGLOBAL_CENTER_WORDS, hglobal_center_message: HGLOBAL_CENTER_MESSAGE } : {}),
@@ -203,7 +203,7 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
       return c.json(errorBody("amway_disabled", "請先取消勾選「非Amway會員」", c.get("requestId")), 403);
     }
     const options = (await listOptions(c.env.DB)).get(field_key) ?? [];
-    const v = validateAmwayValue(def, c.req.valid("json").value, options);
+    const v = validateAmwayValue(def, c.req.valid("json").value, options, deps.now());
     if (!v.ok) return c.json(errorBody("invalid_field", v.message, c.get("requestId"), { field_key, reason: v.reason }), 422);
     // Free-text fields: an existing spelling in the vocabulary wins, and the typed word is remembered.
     const pool = def.suggest && isPool(def.suggest) ? def.suggest : null;

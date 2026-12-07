@@ -7,6 +7,7 @@
 // its own vocabulary.
 
 import { normTerm } from "../vocab/terms";
+import { isValidIsoDate } from "../profile/definitions";
 
 export const HGLOBAL = "hglobal";
 
@@ -26,7 +27,7 @@ export const HGLOBAL_CENTER_MESSAGE = "「{word}」屬於寰宇系統：請把�
 export const hglobalCenterMessage = (word: string) => HGLOBAL_CENTER_MESSAGE.replace("{word}", word);
 export const OTHER = "other";
 
-export type AmwayFieldType = "select" | "select_or_custom" | "text";
+export type AmwayFieldType = "select" | "select_or_custom" | "text" | "date";
 export type ReviewStatus = "pending" | "approved" | "rejected" | "not_required";
 
 export interface AmwayFieldDef {
@@ -54,6 +55,8 @@ export const AMWAY_FIELDS: AmwayFieldDef[] = [
   { key: "upline_crown_ambassador", order: 50, label: "皇冠大使", type: "text", max_length: 50, visible_when: null, review: "never", suggest: "upline_crown_ambassador" },
   { key: "upline_diamond", order: 60, label: "上手鑽石", type: "text", max_length: 50, visible_when: null, review: "never", suggest: "upline_diamond" },
   { key: "upline_platinum", order: 70, label: "上手白金", type: "text", max_length: 50, visible_when: null, review: "never", suggest: "upline_platinum" },
+  // 加入日期 (杜杜龍 2026-12-07): a full date as "YYYY-MM-DD"; the screen picks year, month and day in three separate drop-downs. Not reviewed; starts hidden.
+  { key: "join_date", order: 80, label: "加入日期", help: "年、月、日要一起選齊才能儲存。", type: "date", visible_when: null, review: "never" },
 ];
 
 /** The fields the head office may change for a member directly (treated as approved): 獎銜, 系統, 中心. */
@@ -84,7 +87,7 @@ function cleanText(raw: string, max: number): { ok: true; text: string } | { ok:
 }
 
 /** Validates a value against the field type and its current option list. `null` clears the field. */
-export function validateAmwayValue(def: AmwayFieldDef, raw: unknown, options: Option[]): Check {
+export function validateAmwayValue(def: AmwayFieldDef, raw: unknown, options: Option[], today: Date = new Date()): Check {
   if (raw === null || raw === "") return { ok: true, value: null };
   const has = (v: string) => options.some((o) => o.value === v);
   switch (def.type) {
@@ -97,6 +100,12 @@ export function validateAmwayValue(def: AmwayFieldDef, raw: unknown, options: Op
         if (w) return { ok: false, reason: "use_hglobal_center", message: hglobalCenterMessage(w) };
       }
       return { ok: true, value: t.text || null };
+    }
+    case "date": {
+      if (typeof raw !== "string") return { ok: false, reason: "type", message: "格式不正確" };
+      const t = raw.trim();
+      if (!isValidIsoDate(t, today)) return { ok: false, reason: "format", message: "日期不正確：年、月、日要選齊，而且不能是未來的日期" };
+      return { ok: true, value: t };
     }
     case "select": {
       if (typeof raw !== "string") return { ok: false, reason: "type", message: "格式不正確" };

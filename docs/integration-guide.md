@@ -233,3 +233,9 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 權限全由中央判斷：超級管理員、總部秘書可改四個欄位；**中心已審核的審核員**只能改自己中心會員的 `rank`、`job_title`，不能改自己，送 `education_system`／`education_center` 一律 `403`；其他人 `403`；沒有 Token `401`。
 - `422`：`not_in_vocabulary`（中心不在詞庫）、`not_an_option`（獎銜不在階梯）、沒送欄位或多送不認得的欄位；`404`：找不到或已停用的會員。任何欄位不合格就整筆不存。
 - 回 `{member_id, fields, changed}`；獎銜、系統、中心視為已審核並通知會員；會員的其他 App 收到 `member.profile_changed`；每次呼叫都稽核（誰、App、會員、欄位名，不存姓名、信箱、值）。檢查清單第 52 項。
+
+## 6.28 Amway 欄位「加入日期」join_date（2026-12-07.3，所有 App 一體適用）
+- `GET /v1/amway/field-definitions` 多一個欄位 `join_date`（加入日期）：`type` 是新的 **`date`**，沒有 `options`，`scope` `amway.write`，不需審核，預設隱藏。App 依 `type` 渲染，沒見過的 type 不可讓整頁壞掉。
+- 值是 `"YYYY-MM-DD"`（不能是未來日期、1900 年以前或不存在的日期），`null` 清空。讀 `GET /v1/me/amway` 的 `fields.join_date`（`amway.read`）；寫 `PUT /v1/me/amway/fields/join_date`，body `{"value":"2019-05-07"}`（`amway.write`；格式不對 `422`，`reason: format`；沒開 Amway 專區 `403 amway_disabled`）。
+- 畫面：和生日一樣用「年、月、日」三個分開的下拉，三個都選齊才能儲存，全空＝清空，只選一部分要提示「年、月、日要選齊」。
+- 其他 App 讀別人的：`members/lookup` 的 `fields` 含 `join_date`，需杜杜龍先在「平台設定」勾選。中央公開頁在會員設為公開時顯示「2019年5月7日」。檢查清單第 53 項。
