@@ -80,36 +80,40 @@ export const COMMON_JS = String.raw`
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { toastBox.hidden = true; }, 1800);
   };
 
-  // 高度危險動作的確認（杜杜龍 2026-11-28，全生態系統規定）：跳出確認視窗，要手動輸入「ok」（不分大小寫）後「確定」鈕才能按。
-  HG.confirmDanger = function (message, onOk, okLabel) {
-    var back = el("div", { class: "dlg-back" }), input = el("input", { type: "text", placeholder: "ok", autocomplete: "off", autocapitalize: "none", "aria-label": "輸入 ok 確認" });
-    var ok = el("button", { type: "button", class: "danger", text: okLabel || "確定", disabled: true });
+  // One dialog shell for every confirmation: 取消, the Esc key or a tap outside closes it. Returns the function that closes it.
+  function dialog(kids, buttons) {
+    var back = el("div", { class: "dlg-back" });
     function close() { if (back.parentNode) back.parentNode.removeChild(back); document.removeEventListener("keydown", onKey); }
     function onKey(e) { if (e.key === "Escape") close(); }
+    back.addEventListener("click", function (e) { if (e.target === back) close(); });
+    document.addEventListener("keydown", onKey);
+    back.appendChild(el("div", { class: "dlg", role: "dialog", "aria-modal": "true" }, kids.concat([el("div", { class: "inline" }, [el("button", { type: "button", text: "取消", onclick: close })].concat(buttons))])));
+    document.body.appendChild(back);
+    return close;
+  }
+
+  // 高度危險動作的確認（杜杜龍 2026-11-28，全生態系統規定）：跳出確認視窗，要手動輸入「ok」（不分大小寫）後「確定」鈕才能按。
+  HG.confirmDanger = function (message, onOk, okLabel) {
+    var input = el("input", { type: "text", placeholder: "ok", autocomplete: "off", autocapitalize: "none", "aria-label": "輸入 ok 確認" });
+    var ok = el("button", { type: "button", class: "danger", text: okLabel || "確定", disabled: true }), close;
     input.addEventListener("input", function () { ok.disabled = input.value.trim().toLowerCase() !== "ok"; });
     input.addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); });
     ok.addEventListener("click", function () { if (input.value.trim().toLowerCase() !== "ok") return; close(); onOk(); });
-    back.addEventListener("click", function (e) { if (e.target === back) close(); });
-    document.addEventListener("keydown", onKey);
-    back.appendChild(el("div", { class: "dlg", role: "dialog", "aria-modal": "true" }, [
-      el("p", { class: "dlg-msg", text: message }),
-      el("p", { class: "help", text: "這個動作很危險，請輸入 ok 才能按「確定」。" }),
-      input,
-      el("div", { class: "inline" }, [el("button", { type: "button", text: "取消", onclick: close }), ok])
-    ]));
-    document.body.appendChild(back); input.focus();
+    close = dialog([el("p", { class: "dlg-msg", text: message }), el("p", { class: "help", text: "這個動作很危險，請輸入 ok 才能按「確定」。" }), input], [ok]);
+    input.focus();
   };
 
-  // 一般的單鍵確認視窗（沒有輸入框）：用在需要「使用者親手點一下」才能開始的動作（例如 passkey 需要使用者手勢）。
-  HG.confirmBox = function (message, okLabel, onOk) {
-    var back = el("div", { class: "dlg-back" });
-    function close() { if (back.parentNode) back.parentNode.removeChild(back); }
-    back.addEventListener("click", function (e) { if (e.target === back) close(); });
-    back.appendChild(el("div", { class: "dlg", role: "dialog", "aria-modal": "true" }, [
-      el("p", { class: "dlg-msg", text: message }),
-      el("div", { class: "inline" }, [el("button", { type: "button", text: "取消", onclick: close }), el("button", { type: "button", class: "primary", text: okLabel, onclick: function () { close(); onOk(); } })])
-    ]));
-    document.body.appendChild(back);
+  // 一般確認（不是高度危險的動作）：同一種視窗，不必打字，取代瀏覽器內建的 confirm／prompt；onOk 在使用者按下確定的當下執行
+  // （passkey 需要使用者親手點一下才能開始）。
+  // opts.input 是字串時多一個輸入框（例如改名），按確定後把輸入的文字交給 onOk；空白不能確定。
+  HG.ask = function (message, onOk, opts) {
+    opts = opts || {};
+    var input = typeof opts.input === "string" ? el("input", { type: "text", maxlength: opts.maxlength || 100, "aria-label": message }) : null, close;
+    var ok = el("button", { type: "button", class: opts.danger ? "danger" : "primary", text: opts.ok || "確定" });
+    ok.addEventListener("click", function () { var v = input ? input.value.trim() : ""; if (input && !v) return; close(); onOk(v); });
+    if (input) { input.value = opts.input; input.addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); }); }
+    close = dialog([el("p", { class: "dlg-msg", text: message })].concat(opts.note ? [el("p", { class: "help", text: opts.note })] : []).concat(input ? [input] : []), [ok]);
+    (input || ok).focus();
   };
 
   HG.initials = function (name) {

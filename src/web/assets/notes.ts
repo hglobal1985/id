@@ -86,8 +86,7 @@ export const NOTES_JS = String.raw`
         el("strong", { text: x.title }), el("div", { text: x.body }), el("div", { class: "when", text: when(x.created_at) }),
         el("div", { class: "actions" }, [
           x.actions.indexOf("unbind_spouse") >= 0 ? el("button", { type: "button", class: "small danger", text: "一鍵解除夫妻綁定", onclick: function () {
-            if (!confirm("確定要解除夫妻綁定嗎？")) return;
-            api("DELETE", "/v1/me/spouse").then(again);
+            HG.ask("確定要解除夫妻綁定嗎？", function () { api("DELETE", "/v1/me/spouse").then(again); }, { ok: "解除綁定", danger: true });
           } }) : null,
           x.read ? null : el("button", { type: "button", class: "small", text: "標示已讀", onclick: function () { api("POST", "/v1/me/notifications/" + x.id + "/read").then(again); } })
         ])]);
@@ -104,9 +103,10 @@ export const NOTES_JS = String.raw`
     });
   }
   function load() {
-    var me = api("GET", "/v1/admin/me");
+    // Only staff have a review panel; the page says so, so everyone else skips a request that would be refused.
+    var me = root.getAttribute("data-staff") ? api("GET", "/v1/admin/me") : null;
     refreshNotes();
-    me.then(function (m) {
+    if (me) me.then(function (m) {
       if (m.status !== 200 || m.body.permissions.indexOf("review") < 0) return;
       loadReviews(reviewBox, refreshNotes);
     });

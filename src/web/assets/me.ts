@@ -190,6 +190,24 @@ export const ME_JS = String.raw`
   }
 
   // ---- profile field rows ----
+  // A date as three separate drop-downs, year / month / day (no calendar); the month shows the number and the English short name.
+  // Used by every date field (birthday, 加入日期). get() gives YYYY-MM-DD, null when nothing is chosen, or a partial value the server refuses.
+  function dateParts(value) {
+    var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    function pad(n) { return n < 10 ? "0" + n : String(n); }
+    var p = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "") || [];
+    var ys = [{ value: "", label: "年" }], ms = [{ value: "", label: "月" }], ds = [{ value: "", label: "日" }], i;
+    for (i = new Date().getFullYear(); i >= 1900; i--) ys.push({ value: String(i), label: String(i) });
+    MON.forEach(function (n, k) { ms.push({ value: pad(k + 1), label: (k + 1) + " " + n }); });
+    for (i = 1; i <= 31; i++) ds.push({ value: pad(i), label: String(i) });
+    var yy = HG.dropdown({ options: ys, value: p[1] || "", searchable: true, placeholder: "年" });
+    var mm = HG.dropdown({ options: ms, value: p[2] || "", placeholder: "月" });
+    var dd = HG.dropdown({ options: ds, value: p[3] || "", placeholder: "日" });
+    return { node: el("div", { class: "dateparts" }, [yy.el, mm.el, dd.el]), get: function () {
+      var a = yy.get(), b = mm.get(), c = dd.get();
+      return !a && !b && !c ? null : (a || "") + "-" + (b || "") + "-" + (c || "");
+    } };
+  }
   function profileField(def) {
     var st = S.profile.fields[def.key] || { value: null, visibility: def.visibility.default };
     function display() {
@@ -214,23 +232,7 @@ export const ME_JS = String.raw`
         return { node: dd.el, get: function () { return dd.get() || null; } };
       }
       if (def.type === "textarea") { input = el("textarea", { maxlength: def.max_length, "aria-label": def.label }); input.value = v || ""; return { node: input, get: function () { return input.value.trim() || null; } }; }
-      if (def.type === "date") {
-        // Year / month / day in three separate drop-downs (no calendar); the month shows the number and the English short name.
-        var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        function pad(n) { return n < 10 ? "0" + n : String(n); }
-        var parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || "") || [];
-        var yOpts = [{ value: "", label: "年" }], mOpts = [{ value: "", label: "月" }], dOpts = [{ value: "", label: "日" }], i;
-        for (i = new Date().getFullYear(); i >= 1900; i--) yOpts.push({ value: String(i), label: String(i) });
-        MON.forEach(function (n, k) { mOpts.push({ value: pad(k + 1), label: (k + 1) + " " + n }); });
-        for (i = 1; i <= 31; i++) dOpts.push({ value: pad(i), label: String(i) });
-        var yy = HG.dropdown({ options: yOpts, value: parts[1] || "", searchable: true, placeholder: "年" });
-        var mm = HG.dropdown({ options: mOpts, value: parts[2] || "", placeholder: "月" });
-        var dd3 = HG.dropdown({ options: dOpts, value: parts[3] || "", placeholder: "日" });
-        return { node: el("div", { class: "dateparts" }, [yy.el, mm.el, dd3.el]), get: function () {
-          var a = yy.get(), b = mm.get(), c = dd3.get();
-          return !a && !b && !c ? null : (a || "") + "-" + (b || "") + "-" + (c || "");
-        } };
-      }
+      if (def.type === "date") return dateParts(v);
       if (def.key === "motto") {
         // Two lines high; Enter does not start a new line (a motto is one line of text that wraps).
         input = el("textarea", { rows: "2", class: "motto-box", maxlength: def.max_length, "aria-label": def.label }); input.value = v || "";
@@ -355,8 +357,9 @@ export const ME_JS = String.raw`
       row.appendChild(el("div", { class: "soc" }, [
         el("a", { class: "soc-link", href: l.url, target: "_blank", rel: "noopener noreferrer nofollow", title: name }, [el("img", { class: "soc-ico", src: l.icon_url, alt: name })]), copy,
         el("button", { type: "button", class: "soc-x", "aria-label": "移除 " + name, text: "×", onclick: function () {
-          if (!confirm("移除「" + name + "」？")) return;
-          api("DELETE", "/v1/me/social-links/" + encodeURIComponent(l.id)).then(function (r) { if (r.status === 200) refreshSocial(); else HG.toast(errText(r)); });
+          HG.ask("移除「" + name + "」？", function () {
+            api("DELETE", "/v1/me/social-links/" + encodeURIComponent(l.id)).then(function (r) { if (r.status === 200) refreshSocial(); else HG.toast(errText(r)); });
+          }, { ok: "移除", danger: true });
         } })]));
     });
     plusTile = el("div", { class: "soc" }, [el("button", { type: "button", class: "soc-plus", "aria-label": "新增連結", onclick: function () { if (panel) { panel.remove(); panel = null; setDraft(null); } else { panel = addPanel(function () { panel = null; setDraft(null); }, setDraft); box.appendChild(panel); } } }, [HG.icon("plus")]), el("span", { class: "soc-tag", text: "新增連結" })]);
@@ -641,23 +644,8 @@ export const ME_JS = String.raw`
         // The rank is always free to choose (it does not depend on the training system or the regional center).
         return { node: el("div", { class: "with-none" }, [dd.el, noneTick]), get: function () { return noneOn ? "none" : (dd.get() || null); } };
       }
-      if (d.type === "date") {
-        // 加入日期: year / month / day in three separate drop-downs (same look as the birthday); all three must be chosen to save.
-        var MONJ = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        function pad2(n) { return n < 10 ? "0" + n : String(n); }
-        var jp = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cur || "") || [];
-        var jy = [{ value: "", label: "年" }], jm = [{ value: "", label: "月" }], jd = [{ value: "", label: "日" }], ji;
-        for (ji = new Date().getFullYear(); ji >= 1900; ji--) jy.push({ value: String(ji), label: String(ji) });
-        MONJ.forEach(function (n, k) { jm.push({ value: pad2(k + 1), label: (k + 1) + " " + n }); });
-        for (ji = 1; ji <= 31; ji++) jd.push({ value: pad2(ji), label: String(ji) });
-        var yy2 = HG.dropdown({ options: jy, value: jp[1] || "", searchable: true, placeholder: "年" });
-        var mm2 = HG.dropdown({ options: jm, value: jp[2] || "", placeholder: "月" });
-        var dd4 = HG.dropdown({ options: jd, value: jp[3] || "", placeholder: "日" });
-        return { node: el("div", { class: "dateparts" }, [yy2.el, mm2.el, dd4.el]), get: function () {
-          var a1 = yy2.get(), b1 = mm2.get(), c1 = dd4.get();
-          return !a1 && !b1 && !c1 ? null : (a1 || "") + "-" + (b1 || "") + "-" + (c1 || "");
-        } };
-      }
+      // 加入日期: the same three drop-downs as the birthday; all three must be chosen to save.
+      if (d.type === "date") return dateParts(cur);
       // The regional center can only be chosen while the training system is 寰宇; otherwise it is saved as 無 and cannot be edited.
       if (d.key === "education_center" && !systemIsHglobal()) {
         // Not 寰宇: nothing to choose. No system yet: asked to choose one first (the saved value stays); any other system: saved as 無.
@@ -801,7 +789,7 @@ export const ME_JS = String.raw`
     // 寰宇 center words typed as a custom system: a live reminder (never blocks typing; the server refuses the save). The words come from the field definition.
     var sd = S.adefs.fields.filter(function (x) { return x.key === "education_system"; })[0] || {};
     var cwords = sd.hglobal_center_words || [], ctpl = sd.hglobal_center_message || "";
-    var warn = el("p", { class: "help", role: "alert", style: "color:#c2410c", hidden: true });
+    var warn = el("p", { class: "help warn-note", role: "alert", hidden: true });
     function paintWarn() {
       var t = input.value.toLowerCase(), w = cwords.filter(function (x) { return t.indexOf(x.toLowerCase()) >= 0; })[0];
       warn.textContent = w ? ctpl.replace("{word}", w) : ""; warn.hidden = !w;
@@ -942,8 +930,9 @@ export const ME_JS = String.raw`
     if (!s) return null;
     return card("夫妻綁定", [el("p", { text: "已與「" + (s.display_name || "會員") + "」綁定" + (s.rank ? "，共用獎銜：" + s.rank : "") + "。" }),
       el("button", { type: "button", class: "danger", text: "解除綁定", onclick: function () {
-        if (!confirm("確定要解除夫妻綁定嗎？")) return;
-        api("DELETE", "/v1/me/spouse").then(function (r) { if (r.status === 200) load(); else say(m, false, errText(r)); });
+        HG.ask("確定要解除夫妻綁定嗎？", function () {
+          api("DELETE", "/v1/me/spouse").then(function (r) { if (r.status === 200) load(); else say(m, false, errText(r)); });
+        }, { ok: "解除綁定", danger: true });
       } }), m]);
   }
   function devicesCard() {
@@ -957,8 +946,9 @@ export const ME_JS = String.raw`
     return fold("登入紀錄", [
       el("div", { class: "tablewrap" }, [el("table", {}, [el("tr", {}, [el("th", { text: "App" }), el("th", { text: "裝置" }), el("th", { text: "最後使用" }), el("th")])].concat(rows))]),
       el("div", { class: "actions" }, [el("button", { type: "button", class: "danger", text: "登出所有裝置", onclick: function () {
-        if (!confirm("會登出所有裝置與所有 App（包含這個瀏覽器）。確定嗎？")) return;
-        api("POST", "/v1/me/logout-all").then(function (r) { if (r.status === 200) location.href = "/"; else say(m, false, errText(r)); });
+        HG.ask("登出所有裝置？", function () {
+          api("POST", "/v1/me/logout-all").then(function (r) { if (r.status === 200) location.href = "/"; else say(m, false, errText(r)); });
+        }, { note: "會登出所有裝置與所有 App（包含這個瀏覽器）。", ok: "全部登出", danger: true });
       } }), m])
     ]);
   }
