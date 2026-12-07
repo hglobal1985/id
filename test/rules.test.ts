@@ -75,7 +75,8 @@ describe("JWT", () => {
 import { initialsOf, tileClass } from "../src/web/initials";
 import { trafficLights } from "../src/admin/lights";
 import { charUnits, clipName, rankBadge, textUnits } from "../src/web/nav-text";
-import { publicId } from "../src/profile/member-number";
+import { PUBLIC_CODE_SQL, publicCode, publicId, retiredPublicCode } from "../src/profile/member-number";
+import { createTestD1 } from "./helpers/d1.mjs";
 
 describe("member center helpers", () => {
   it("initials: family + given name for Chinese, first + last for Latin, H when empty", () => {
@@ -124,5 +125,19 @@ describe("main menu text", () => {
     expect(publicId({ country: "TW", number: "9475831" })).toBe("TW9475831");
     expect(publicId({ country: "TW", number: "TW0112342" })).toBe("TW0112342");
     expect(publicId({ country: "JP", number: "0123" })).toBe("JP0123");
+  });
+  it("old public codes: the code before a change is remembered, an unchanged code is not; the SQL form agrees", () => {
+    const a = { country: "TW", number: "9475831" };
+    expect(publicCode({ country: "TW", number: "TW0112342" })).toBe("TW0112342");
+    expect(retiredPublicCode(a, { country: "TW", number: "1112223" })).toBe("TW9475831"); // number changed
+    expect(retiredPublicCode(a, { country: "JP", number: "9475831" })).toBe("TW9475831"); // country changed
+    expect(retiredPublicCode(a, { country: "TW", number: "9475831" })).toBeNull(); // same code (only later entries changed)
+    expect(retiredPublicCode({ country: "TW", number: "TW0112342" }, { country: "TW", number: "0112342" })).toBeNull(); // same code written both ways
+    expect(retiredPublicCode(a, null)).toBe("TW9475831"); // numbers removed
+    expect(retiredPublicCode(null, a)).toBeNull(); // first number ever
+    const db = createTestD1();
+    for (const e of [a, { country: "TW", number: "TW0112342" }, { country: "JP", number: "0123" }]) {
+      expect((db.raw.prepare(`SELECT ${PUBLIC_CODE_SQL} AS c FROM (SELECT ? AS country, ? AS number) n`).get(e.country, e.number) as { c: string }).c).toBe(publicCode(e));
+    }
   });
 });

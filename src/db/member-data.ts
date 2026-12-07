@@ -119,28 +119,49 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
  * Public address code (country code + number, e.g. TW9475831) → members who signed in to the App.
  * Same matching as the public page: the first number of an active member; a bound couple comes back as both people.
  * Nothing is logged or audited here: the code is a member number.
+ * 舊代碼（杜杜龍 2026-12-07）：目前沒有人用這個代碼時，才查 public_code_history（會員改編號前的代碼），找到就帶 moved: true；
+ * 舊代碼後來被別人拿去當目前編號時，一律以目前的主人為準（不看歷史）。
  */
-export async function resolvePublicCode(db: D1Database, appId: string, code: string): Promise<string[]> {
-  const r = await db
-    .prepare(
-      `SELECT n.member_id AS id FROM member_numbers n JOIN members m ON m.id = n.member_id
-       WHERE n.position = 0 AND m.status = 'active'
-         AND UPPER(CASE WHEN UPPER(substr(n.number, 1, 2)) = UPPER(n.country) THEN n.number ELSE n.country || n.number END) = ?
-       ORDER BY m.created_at, m.rowid LIMIT 5`,
-    )
-    .bind(code.toUpperCase())
-    .all<{ id: string }>();
+export async function resolvePublicCode(db: D1Database, appId: string, code: string): Promise<{ ids: string[]; moved: boolean }> {
+  const wanted = code.toUpperCase();
+  const [r, h] = await Promise.all([
+    db
+      .prepare(
+        `SELECT n.member_id AS id FROM member_numbers n JOIN members m ON m.id = n.member_id
+         WHERE n.position = 0 AND m.status = 'active'
+           AND UPPER(CASE WHEN UPPER(substr(n.number, 1, 2)) = UPPER(n.country) THEN n.number ELSE n.country || n.number END) = ?
+         ORDER BY m.created_at, m.rowid LIMIT 5`,
+      )
+      .bind(wanted)
+      .all<{ id: string }>(),
+    formerOwners(db, wanted),
+  ]);
   let ids = (r.results ?? []).map((x) => x.id);
+  const moved = !ids.length;
+  if (moved) ids = h;
   if (ids.length === 1) {
     const b = await getActiveBinding(db, ids[0] as string);
     if (b) ids = [b.initiator_id, otherSide(b, b.initiator_id)];
   }
-  if (!ids.length) return [];
+  if (!ids.length) return { ids: [], moved: false };
   const q = ids.map(() => "?").join(",");
   const seen = await db
     .prepare(`SELECT m.id AS id FROM members m JOIN member_apps ma ON ma.member_id = m.id AND ma.app_id = ? WHERE m.status = 'active' AND m.id IN (${q})`)
     .bind(appId, ...ids)
     .all<{ id: string }>();
   const ok = new Set((seen.results ?? []).map((x) => x.id));
-  return ids.filter((i) => ok.has(i));
+  ids = ids.filter((i) => ok.has(i));
+  return { ids, moved: moved && ids.length > 0 };
+}
+
+/** 以前用過這個公開網址代碼的現役會員（代碼要大寫）。只在「目前沒有人用這個代碼」時才採用；不寫日誌、不寫稽核。 */
+export async function formerOwners(db: D1Database, code: string): Promise<string[]> {
+  const r = await db
+    .prepare(
+      `SELECT h.member_id AS id FROM public_code_history h JOIN members m ON m.id = h.member_id
+       WHERE h.code = ? AND m.status = 'active' ORDER BY m.created_at, m.rowid LIMIT 5`,
+    )
+    .bind(code)
+    .all<{ id: string }>();
+  return (r.results ?? []).map((x) => x.id);
 }

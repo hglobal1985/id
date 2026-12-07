@@ -104,11 +104,11 @@ const resolveCodeRoute = createRoute({
   tags: ["platform"],
   summary: "Find the member behind a public address code such as TW9475831 (service token; the App must be allowed the public_code field)",
   description:
-    "`code` is the two-letter country code followed by the member number (any letter case), the same code as the public page address. Returns `{member_id}` for one member or `{member_ids: [a, b]}` when a bound couple shares the number; only members who signed in to this App and are active. Not found is `404` (never says why). Nothing is logged or audited (the code is a member number). Needs `public_code` allowed for the App in 平台設定 (403 field_not_allowed). 120 calls a minute per App (429, `retry-after` 60). Use `members/lookup` with `public_code` to turn a member id back into a code.",
+    "`code` is the two-letter country code followed by the member number (any letter case), the same code as the public page address. Returns `{member_id}` for one member or `{member_ids: [a, b]}` when a bound couple shares the number; only members who signed in to this App and are active. A code nobody uses now but a member used before changing their number (or country) still finds that member, for good, with `moved: true` added: forward to the address of the member's current code (from `members/lookup` with `public_code`), as a permanent redirect; a code that someone else uses now always belongs to its current owner. Old codes are remembered from 2026-12-08 on. Not found is `404` (never says why). Nothing is logged or audited (the code is a member number). Needs `public_code` allowed for the App in 平台設定 (403 field_not_allowed). 120 calls a minute per App (429, `retry-after` 60). Use `members/lookup` with `public_code` to turn a member id back into a code.",
   security: [{ bearer: [] }],
   request: { params: AppIdParam, body: { required: true, content: json(z.object({ code: z.string().regex(/^[A-Za-z]{2}[0-9]{1,30}$/) })) } },
   responses: {
-    200: { description: "Found", content: json(z.object({ member_id: z.string().optional(), member_ids: z.array(z.string()).optional() }).openapi("ResolveCodeResult")) },
+    200: { description: "Found", content: json(z.object({ member_id: z.string().optional(), member_ids: z.array(z.string()).optional(), moved: z.literal(true).optional().openapi({ description: "Present when the code is a former one: forward to the member's current code" }) }).openapi("ResolveCodeResult")) },
     401: err("unauthenticated"),
     403: err("forbidden or field_not_allowed"),
     404: err("not_found (also a malformed code)"),
@@ -227,9 +227,10 @@ export function registerPlatformRoutes(app: OpenAPIHono<AppBindings>, deps: Deps
         return c.json(errorBody("rate_limited", "Too many requests", c.get("requestId"), { retry_after: 60 }), 429) as never;
       }
       c.header("cache-control", "no-store");
-      const ids = await resolvePublicCode(c.env.DB, appId, c.req.valid("json").code);
+      const { ids, moved } = await resolvePublicCode(c.env.DB, appId, c.req.valid("json").code);
       if (!ids.length) return c.json(errorBody("not_found", "找不到會員", c.get("requestId")), 404) as never;
-      return c.json(ids.length === 1 ? { member_id: ids[0] as string } : { member_ids: ids }, 200);
+      // moved: the code is one the member used before changing their number; the App forwards to the member's current code.
+      return c.json({ ...(ids.length === 1 ? { member_id: ids[0] as string } : { member_ids: ids }), ...(moved ? { moved: true as const } : {}) }, 200);
     },
     (result, c) => {
       if (result.success) return;

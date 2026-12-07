@@ -33,7 +33,8 @@ describe("每週備份：規則", () => {
   it("備份範圍不含 Amway、登入暫存、密碼雜湊與圖檔；每張表都真的存在", () => {
     const names = Object.keys(BACKUP_TABLES);
     for (const n of names) expect(tables).toContain(n);
-    for (const t of names) expect(t).not.toMatch(/amway|token|nonce|session|login|credential|webhook|code|sso/);
+    // public_code_history 是「舊的公開網址代碼」（等同會員編號資料，要跟著 member_numbers 一起備份），不是登入用的一次性代碼。
+    for (const t of names.filter((n) => n !== "public_code_history")) expect(t).not.toMatch(/amway|token|nonce|session|login|credential|webhook|code|sso/);
     for (const cols of Object.values(BACKUP_TABLES)) for (const c of cols) expect(c).not.toMatch(/hash|secret|token|icon_data|^data$|amway/);
     expect(BACKUP_TABLES.members).not.toContain("amway_enabled");
   });

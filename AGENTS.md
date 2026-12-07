@@ -42,6 +42,7 @@
 - 每個請求都在後端驗證身分、`app_id`、角色、資料所有權。前端隱藏按鈕不算權限控制。
 - 會員只以 Google 的 `sub` 辨識，絕不用信箱或姓名自動合併。
 - **會員編號允許重複**（用來偵測夫妻），資料庫不可對編號加唯一限制。
+- **改會員編號一律走 `replaceNumbersStatements`**（`src/db/member-numbers.ts`，ADR 0043）：它會把改之前的公開網址代碼記進 `public_code_history`，舊網址才永久找得到同一位會員。不可另外直接寫 `member_numbers`；這張歷史表等同會員編號資料（不寫日誌、不寫稽核內容、後台不顯示）。
 - 資格查詢與內容權限一律 fail closed：查不到、逾時、錯誤都拒絕。
 - App 一律登記在資料庫（後台新增，ADR 0011），不寫進程式碼；App 不持有任何密碼或 client secret。改了 `src/apps/handoff.ts` 的串接指令文字，必須同時更新版本號、更新時間與測試中的摘要。
 - 新資料表必須加入 `test/tables.json`；migration 檔名 `NNNN_說明.sql`，編號連續。

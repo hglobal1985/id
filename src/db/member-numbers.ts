@@ -9,6 +9,8 @@ import {
   SELF_CHANGES_PER_DAY,
   entryKey,
   generateMemberNumber,
+  PUBLIC_CODE_SQL,
+  publicCode,
   type MemberNumberEntry,
 } from "../profile/member-number";
 
@@ -38,7 +40,18 @@ async function isTaken(db: D1Database, number: string): Promise<boolean> {
 
 export function replaceNumbersStatements(db: D1Database, memberId: string, list: MemberNumberEntry[], now: Date): D1PreparedStatement[] {
   const ts = taipeiIso(now);
+  // 舊的公開網址代碼要永久找得到同一位會員（杜杜龍 2026-12-07）：所有改編號的路都經過這裡，
+  // 所以在同一批指令裡、刪掉舊編號之前，把「改之前的代碼」記進 public_code_history（代碼沒變就不記，已經有就略過）。
+  // 會員改回以前用過的代碼時，那個代碼又是「目前代碼」了，從歷史拿掉。不寫日誌、不寫稽核內容。
+  const next = list[0] ? publicCode(list[0]) : "";
   return [
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO public_code_history (code, member_id, created_at)
+         SELECT ${PUBLIC_CODE_SQL}, n.member_id, ? FROM member_numbers n WHERE n.member_id = ? AND n.position = 0 AND ${PUBLIC_CODE_SQL} <> ?`,
+      )
+      .bind(ts, memberId, next),
+    db.prepare("DELETE FROM public_code_history WHERE member_id = ? AND code = ?").bind(memberId, next),
     db.prepare("DELETE FROM member_numbers WHERE member_id = ?").bind(memberId),
     ...list.map((e, i) =>
       db.prepare("INSERT INTO member_numbers (member_id, position, country, number, updated_at) VALUES (?, ?, ?, ?, ?)").bind(memberId, i, e.country, e.number, ts),

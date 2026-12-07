@@ -315,6 +315,54 @@ describe("member data for Apps (hidden fields included)", () => {
     expect(JSON.stringify(db.raw.prepare("SELECT detail FROM audit_log").all())).not.toContain("9475831");
   });
 
+  it("old public codes keep finding the same member for good (moved: true); a code someone uses now belongs to them; deleted with the account", async () => {
+    const { sa, m, allow } = await setup();
+    await allow(["public_code"]);
+    const other = await person("o2", "後來的人");
+    use(other);
+    const setNumber = (p: P, number: string, country = "TW") => req(p, "PUT", "/v1/me/profile/fields/member_number", { value: [{ country, number }] });
+    const secret = ((await (await req(sa, "POST", "/v1/admin/apps/learn/service-secret")).json()) as { client_secret: string }).client_secret;
+    const token = async () => ((await (await req(null, "POST", "/v1/service/token", { app_id: "learn", client_secret: secret })).json()) as { access_token: string }).access_token;
+    let t = await token();
+    const resolve = async (code: string) => {
+      const r = await req(null, "POST", "/v1/apps/learn/members/resolve-code", { code }, { authorization: `Bearer ${t}` });
+      return r.status === 200 ? await r.json() : r.status;
+    };
+    const first = (await resolve("TW0000000")) === 404 ? (db.raw.prepare("SELECT number FROM member_numbers WHERE member_id = ?").get(m.id) as { number: string }).number : "";
+    expect((await setNumber(m, "9475831")).status).toBe(200);
+    expect(await resolve("TW9475831")).toEqual({ member_id: m.id }); // the current code: no moved
+    expect(await resolve(first)).toEqual({ member_id: m.id, moved: true }); // the system-given number the member had before
+    expect((await setNumber(m, "5556667")).status).toBe(200);
+    expect((await setNumber(m, "5556667", "JP")).status).toBe(200); // changing only the country also retires the code
+    expect(await resolve("tw9475831")).toEqual({ member_id: m.id, moved: true }); // any number of changes later, any letter case
+    expect(await resolve("TW5556667")).toEqual({ member_id: m.id, moved: true });
+    expect(await resolve("JP5556667")).toEqual({ member_id: m.id });
+    // the central public page forwards an old address to the current one
+    const page = await req(null, "GET", "/TW9475831?m=1");
+    expect(page.status).toBe(302);
+    expect(page.headers.get("location")).toBe("/JP5556667?m=1");
+    // someone else takes the old number as their current one: the code is theirs now, history is not consulted
+    expect((await setNumber(other, "9475831")).status).toBe(200);
+    expect(await resolve("TW9475831")).toEqual({ member_id: other.id });
+    expect((await req(null, "GET", "/TW9475831")).status).toBe(200);
+    // a former owner who never signed in to this App, or is no longer active, is not found
+    db.raw.prepare("DELETE FROM member_apps WHERE member_id = ?").run(m.id);
+    expect(await resolve("TW5556667")).toBe(404);
+    use(m);
+    expect(await resolve("TW5556667")).toEqual({ member_id: m.id, moved: true });
+    // going back to a code used before makes it the current code again (and it leaves the history)
+    now = new Date(now.getTime() + 25 * 3600 * 1000);
+    t = await token();
+    expect((await setNumber(m, "5556667")).status).toBe(200);
+    expect(await resolve("TW5556667")).toEqual({ member_id: m.id });
+    expect(db.raw.prepare("SELECT code FROM public_code_history WHERE member_id = ? ORDER BY code").all(m.id)).toEqual([{ code: "JP5556667" }, { code: first.toUpperCase() }, { code: "TW9475831" }].sort((a, b) => (a.code < b.code ? -1 : 1)));
+    // nothing about codes in the audit log; the history goes with the account
+    expect(JSON.stringify(db.raw.prepare("SELECT detail FROM audit_log").all())).not.toContain("5556667");
+    await deleteAccount(db, m.id, now, "r");
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM public_code_history WHERE member_id = ?").get(m.id)).toEqual({ n: 0 });
+    expect(await resolve("JP5556667")).toBe(404);
+  });
+
   it("only members who signed in to the App; deleted members and strangers are not found; audit has names, not values", async () => {
     const { m, lookup, allow } = await setup();
     await allow(["legal_name"]);
