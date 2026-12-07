@@ -32,6 +32,8 @@ export async function readProfile(
 
 export interface WriteContext {
   memberId: string;
+  /** Who made the change when it is not the member themselves (a staff member through an App); the audit entry names this person. */
+  actorId?: string;
   appId: string | null;
   requestId: string;
   now: Date;
@@ -65,7 +67,7 @@ export async function writeField(db: D1Database, key: string, value: FieldValue,
       db,
       {
         actorType: "member",
-        actorId: w.memberId,
+        actorId: w.actorId ?? w.memberId,
         action: next === null ? "profile.field.clear" : "profile.field.update",
         targetType: "member",
         targetId: w.memberId,
