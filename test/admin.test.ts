@@ -362,7 +362,7 @@ describe("reviews", () => {
     expect(row("刪除會員").roles).toEqual(["super_admin", "secretary"]);
     expect(row("管理關聯詞").roles).toEqual(["super_admin"]);
     expect(row("指派職務").roles).toEqual(["super_admin"]);
-    expect(row("審核中心／獎銜申請：自己中心").roles).toEqual(["reviewer"]);
+    expect(row("審核中心／獎銜申請：自己中心").roles).toEqual(["reviewer", "president"]);
   });
 
 });

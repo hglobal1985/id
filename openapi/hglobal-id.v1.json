@@ -3848,7 +3848,7 @@
           "eligibility"
         ],
         "summary": "The pending 獎銜 / 中心 review requests the signed-in member may decide (their own staff position and center). The caller's own member token; never a service token.",
-        "description": "Same rule as the back office: super_admin and secretary see every request; reviewer (審核員) only the requests of the own approved regional center; anyone else gets 403. The member's display name is returned, so the calling App must have `display_name` ticked for member data. No email, phone or member number is returned. Treat any non-200 as no access.",
+        "description": "Same rule as the back office: super_admin and secretary see every request; reviewer (審核員) and president (會長) only the requests of the own approved regional center; anyone else gets 403. The member's display name is returned, so the calling App must have `display_name` ticked for member data. No email, phone or member number is returned. Treat any non-200 as no access.",
         "security": [
           {
             "bearer": []

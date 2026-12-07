@@ -1,7 +1,7 @@
 // GET /v1/eligibility/reviews and POST /v1/eligibility/reviews/{id}/decision (ADR 0030).
 // An App shows the central review queue (new 獎銜 / 中心 requests) to the member's own staff position, and lets that person decide.
 // The rule is exactly the back office's (src/api/admin.ts): super admins and secretaries see and decide every request; a reviewer
-// (審核員) only those of the own approved regional center. Everything is checked here, on the server; the App only displays.
+// (審核員) or president (會長) only those of the own approved regional center. Everything is checked here, on the server; the App only displays.
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
@@ -24,7 +24,7 @@ const listRoute = createRoute({
   tags: ["eligibility"],
   summary: "The pending 獎銜 / 中心 review requests the signed-in member may decide (their own staff position and center). The caller's own member token; never a service token.",
   description:
-    "Same rule as the back office: super_admin and secretary see every request; reviewer (審核員) only the requests of the own approved regional center; anyone else gets 403. " +
+    "Same rule as the back office: super_admin and secretary see every request; reviewer (審核員) and president (會長) only the requests of the own approved regional center; anyone else gets 403. " +
     "The member's display name is returned, so the calling App must have `display_name` ticked for member data. No email, phone or member number is returned. Treat any non-200 as no access.",
   security: [{ bearer: [] }],
   responses: {
@@ -73,7 +73,7 @@ export function registerAppReviewRoutes(app: OpenAPIHono<AppBindings>, deps: Dep
     };
     if (!auth.appId) return { res: await refuse("not_an_app", "只有 App 內登入的會員可以使用", 403) };
     const [roles, grants] = await Promise.all([rolesOf(db, auth.memberId), grantsOfMember(db, auth.memberId)]);
-    if (!can(roles, "review", grants)) return { res: await refuse("no_role", "需要審核員、秘書或超級管理員職務", 403) };
+    if (!can(roles, "review", grants)) return { res: await refuse("no_role", "需要審核員、會長、秘書或超級管理員職務", 403) };
     const all = hasGrant(grantsOf(roles, grants), "review", "all");
     const center = all ? null : await centerNormOfMember(db, auth.memberId);
     return { auth, rid, all, center, db };
