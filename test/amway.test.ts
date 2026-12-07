@@ -111,6 +111,26 @@ describe("definitions", () => {
   });
 });
 
+describe("join date (加入日期)", () => {
+  it("is a date field: definitions say so, a full valid past date is saved, anything else is 422, GET returns it", async () => {
+    const m = await member("g-j", "甲");
+    await enable(m);
+    const defs = (await (await call(m, "GET", "/v1/amway/field-definitions")).json()) as { fields: { key: string; type: string; options?: unknown; scope: string }[] };
+    const d = defs.fields.find((f) => f.key === "join_date");
+    expect(d).toMatchObject({ type: "date", scope: "amway.write" });
+    expect(d).not.toHaveProperty("options");
+    const ok = await put(m, "join_date", "2019-05-07");
+    expect(ok.status).toBe(200);
+    expect(((await me(m)) as unknown as { fields: { join_date: { value: unknown; status: string } } }).fields.join_date).toMatchObject({ value: "2019-05-07", status: "not_required" });
+    for (const bad of ["2019-5-7", "2019--", "--", "2019-02-30", "1800-01-01", "2999-01-01", 20190507, { option: "x" }]) expect((await put(m, "join_date", bad)).status).toBe(422);
+    expect((await put(m, "join_date", null)).status).toBe(200); // clear
+    expect(((await me(m)) as unknown as { fields: { join_date: { value: unknown } } }).fields.join_date.value).toBeNull();
+    // needs amway.write like every Amway field
+    const ro = await member("g-k", "乙", "openid profile.read amway.read");
+    expect((await put(ro, "join_date", "2019-05-07")).status).toBe(403);
+  });
+});
+
 describe("enable switch", () => {
   it("turns on and off at once without any confirmation; disabling keeps the data and pauses writes", async () => {
     const m = await member("g-a", "甲");

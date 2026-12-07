@@ -631,6 +631,23 @@ export const ME_JS = String.raw`
         // The rank is always free to choose (it does not depend on the training system or the regional center).
         return { node: el("div", { class: "with-none" }, [dd.el, noneTick]), get: function () { return noneOn ? "none" : (dd.get() || null); } };
       }
+      if (d.type === "date") {
+        // 加入日期: year / month / day in three separate drop-downs (same look as the birthday); all three must be chosen to save.
+        var MONJ = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        function pad2(n) { return n < 10 ? "0" + n : String(n); }
+        var jp = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cur || "") || [];
+        var jy = [{ value: "", label: "年" }], jm = [{ value: "", label: "月" }], jd = [{ value: "", label: "日" }], ji;
+        for (ji = new Date().getFullYear(); ji >= 1900; ji--) jy.push({ value: String(ji), label: String(ji) });
+        MONJ.forEach(function (n, k) { jm.push({ value: pad2(k + 1), label: (k + 1) + " " + n }); });
+        for (ji = 1; ji <= 31; ji++) jd.push({ value: pad2(ji), label: String(ji) });
+        var yy2 = HG.dropdown({ options: jy, value: jp[1] || "", searchable: true, placeholder: "年" });
+        var mm2 = HG.dropdown({ options: jm, value: jp[2] || "", placeholder: "月" });
+        var dd4 = HG.dropdown({ options: jd, value: jp[3] || "", placeholder: "日" });
+        return { node: el("div", { class: "dateparts" }, [yy2.el, mm2.el, dd4.el]), get: function () {
+          var a1 = yy2.get(), b1 = mm2.get(), c1 = dd4.get();
+          return !a1 && !b1 && !c1 ? null : (a1 || "") + "-" + (b1 || "") + "-" + (c1 || "");
+        } };
+      }
       // The regional center can only be chosen while the training system is 寰宇; otherwise it is saved as 無 and cannot be edited.
       if (d.key === "education_center" && !systemIsHglobal()) {
         // Not 寰宇: nothing to choose. No system yet: asked to choose one first (the saved value stays); any other system: saved as 無.
