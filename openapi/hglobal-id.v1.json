@@ -4009,7 +4009,7 @@
           "eligibility"
         ],
         "summary": "Members with positions, or (with q) a name search among active members, for the person who may manage positions. The caller's own member token; never a service token.",
-        "description": "Who may call: a member signed in to an App who holds the permission `staff.manage` (today the 超級管理員; the same rule as the back office). Anyone else gets 403. Without `q`: every member who has a position (at most 200). With `q` (2–30 characters): active members whose display name contains it (at most 20), whether or not they have a position. Returns the member_id, the display name and the positions; no email, phone, member number or Amway field. The calling App must have `display_name` ticked for it in the back office (ADR 0022). Every call is audited (caller, App, count; never the search text or names).",
+        "description": "Who may call: a member signed in to an App who holds the permission `staff.manage` (today the 超級管理員; the same rule as the back office). Anyone else gets 403. Without `q`: every member who has a position (at most 200). With `q` (1–30 characters): active members whose display name contains it (at most 20), whether or not they have a position. Returns the member_id, the display name and the positions; no email, phone, member number or Amway field. The calling App must have `display_name` ticked for it in the back office (ADR 0022). Every call is audited (caller, App, count; never the search text or names).",
         "security": [
           {
             "bearer": []

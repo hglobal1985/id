@@ -70,7 +70,9 @@ describe("positions from an App", () => {
     expect(s.members.map((x) => x.member_id)).toEqual([plain]); // no position needed
     expect(((await (await get(t, "音控")).json()) as { members: Row[] }).members.map((x) => x.member_id)).toEqual([snd]);
     expect(((await (await get(t, "%%")).json()) as { members: Row[] }).members).toEqual([]);
-    expect((await get(t, "a")).status).toBe(422); // too short
+    expect((await get(t, "明")).status).toBe(200); // one character is enough (2026-12-07.2)
+    expect(((await (await get(t, "明")).json()) as { members: Row[] }).members.map((x) => x.member_id)).toContain(plain);
+    expect((await get(t, "長".repeat(31))).status).toBe(422); // too long
     // others
     for (const who of [sec, snd, plain]) expect((await get(await appToken(who))).status).toBe(403);
     expect((await app.request("/v1/eligibility/staff", {}, env)).status).toBe(401);

@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-07.1";
-export const HANDOFF_UPDATED = "2026-12-07 12:00（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-07.2";
+export const HANDOFF_UPDATED = "2026-12-07 15:00（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -185,7 +185,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 已處理紀錄（杜杜龍 2026-11-22 放寬；審核完成後才留下，待審中的申請不保存）：App 可以保存一份已處理紀錄供日後查詢，內容限於：(1) 申請人的姓名快照（處理當下中央回傳的 display_name），不跟著會員改名、不要求同步更新；(2) 申請內容快照：申請欄位名稱（獎銜、教育中心、教育系統）、原本的值、申請的值、審核者修改後通過的值（獎銜存代碼或中文名稱皆可）；(3) 處理結果（通過／不通過）、處理時間、審核人員的顯示名稱。這份紀錄的申請人以 member_id 關聯。",
     "   - 已處理紀錄的限制：快照只供查詢，不得用來判斷資格或權限（資格一律即時向中央查詢）；仍然禁止保存 Amway 會員編號、上手、資格查詢結果、整份待審名單、搜尋字；姓名與申請內容不得寫進日誌、分析工具、錯誤回報（維持三、7）；收到 member.deleted 時，要把該會員在已處理紀錄裡的姓名與申請內容快照清除（改成空白），不用刪整筆紀錄。",
     "17. 在 App 內指派職務（平台功能，杜杜龍 2026-11-21；給需要讓管理者直接在 App 內指定會員擔任審核員、會長、課務、音控、票務、活動的 App，例如行動大學）：",
-    `   - 查人：GET ${origin}/v1/eligibility/staff（不帶 q ＝ 目前有職務的會員，最多 200 筆；帶 q=姓名關鍵字，2 到 30 字 ＝ 搜尋顯示名稱含關鍵字的啟用會員，最多 20 筆，有沒有職務都找得到）。回傳 {assignable_roles:[{role,label}], members:[{member_id, display_name, roles:[{role,label,assignable}]}]}。q 太短或太長回 422。`,
+    `   - 查人：GET ${origin}/v1/eligibility/staff（不帶 q ＝ 目前有職務的會員，最多 200 筆；帶 q=姓名關鍵字，1 到 30 字（2026-12-07.2 起輸入一個字也可以搜尋）＝ 搜尋顯示名稱含關鍵字的啟用會員，最多 20 筆，有沒有職務都找得到）。回傳 {assignable_roles:[{role,label}], members:[{member_id, display_name, roles:[{role,label,assignable}]}]}。q 超過 30 字回 422。`,
     `   - 指派：PUT ${origin}/v1/eligibility/staff/{member_id}，body {"roles":["sound","course"]}。roles 是這位會員「事後應有的可指派職務」完整清單，空陣列＝全部移除。回應 {member_id, roles:[{role,label,assignable}], changed}（roles 是事後全部職務）。`,
     "   - 都用呼叫者本人在這款 App 的會員 Access Token（需要 amway.read）；不可用服務 token。誰可以用由中央判斷（與中央後台「指派職務與權限」相同的權限 staff.manage，目前只有超級管理員），沒有權限回 403；杜杜龍要在後台「平台設定」替這款 App 勾選 display_name，否則回 403 field_not_allowed。",
     "   - 可指派的職務只有：reviewer（審核員）、president（會長）、course（課務）、sound（音控）、ticket（票務）、activity（活動）。super_admin（超級管理員）與 secretary（總部秘書）只能在中央後台設定：帶了回 422，被指派者原本的這兩種職務不會被動到；額外權限也不會被動到。呼叫者只能給出自己權限涵蓋的職務（否則 403）；對象不存在或已停用回 404。",
@@ -250,7 +250,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "28. 獎銜與中心的申請審核（三、16）：只在審核人員本人開啟時即時讀取；已處理紀錄可保存姓名與申請內容快照（僅供查詢、不得用來判斷資格）；不保存待審名單，姓名與申請內容不進日誌；權限完全由中央判斷、任何非 200 都當沒有權限；處理前有確認步驟。（2026-11-17.1 新增，2026-11-22.4 放寬已處理紀錄）",
     "29. 審核時可修改後通過（三、16）：decision 的 value 只在 approve 時帶、用中央回傳的欄位格式；列表與處理回應的 member_id、field_key 用來通知申請人（待審中的不保存；已處理紀錄依三、16 的規則保存）；非 200（含 422、403）要把原因顯示給審核者並保留原本的畫面。（2026-11-20.1 新增）",
     "30. 批次查詢與上手欄位（三、11）：一次最多 100 個 member_id、不自己拆成一人一次；依 members 的順序與 not_found 對應畫面；403／422／429 與逾時時顯示「未提供」、不影響其他功能；只讀目前這一頁、不存資料庫與日誌。（2026-11-20.2 新增）",
-    "31. 在 App 內指派職務（三、17）：只有中央判斷有權限的人才顯示入口、任何非 200 都當沒有權限；只提供六種一般職務的選項（用 assignable_roles，不寫死）；指派／移除前有確認；不保存名單與搜尋字；403／404／422 把原因顯示給管理者。（2026-11-21.1 新增）",
+    "31. 在 App 內指派職務（三、17）：只有中央判斷有權限的人才顯示入口、任何非 200 都當沒有權限；只提供六種一般職務的選項（用 assignable_roles，不寫死）；指派／移除前有確認；不保存名單與搜尋字；403／404／422 把原因顯示給管理者。（2026-11-21.1 新增）搜尋會員姓名輸入一個字就可以查（2026-12-07.2 起 q 為 1～30 字，超過 30 字才 422），不要在 App 端自己限制「至少 2 個字」。",
     "32. 獎銜與獎章圖（三、11）：要顯示其他會員的獎銜時，members/lookup 的 fields 含 rank，直接用回傳的 rank_label 與 rank_badge.badge_url，不自己存圖、不用服務 Token 讀 field-definitions；沒勾 rank 回 403 field_not_allowed。",
     "33. 規則放寬（2026-11-22.4，沒有新的程式要做）：三、16 已處理紀錄可保存姓名與申請內容快照，三、7 加註這個唯一例外；已串接且不需要這份紀錄的 App 不必改；要做的 App 照三、16 的限制（含 member.deleted 時清除快照）。",
     "34. 欄位順序與中心規則（2026-11-23.1，三、5）：資料頁欄位順序改為獎銜、系統、中心；獎銜不再等系統與中心（不再有 system_center_required）；中心只在系統是寰宇時可選，系統非寰宇時自動送 \"無\" 並停用該欄，後端對非寰宇卻送非「無」中心回 422（reason center_requires_hglobal）；名字旁方框順序不變。",

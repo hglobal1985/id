@@ -127,7 +127,7 @@ App 不持有任何密碼或 client secret。iOS、Android、網頁版共用同�
 
 ## 6.16 在 App 內指派職務（2026-11-21.1，ADR 0033）
 給需要讓管理者直接在 App 內指定會員擔任審核員、會長、課務、音控、票務、活動的 App（例如行動大學）。
-- `GET /v1/eligibility/staff`：不帶 `q` ＝ 有職務的會員（最多 200）；帶 `q`（2–30 字）＝ 搜尋顯示名稱含關鍵字的啟用會員（最多 20），有沒有職務都找得到。回 `{assignable_roles:[{role,label}], members:[{member_id, display_name, roles:[{role,label,assignable}]}]}`。
+- `GET /v1/eligibility/staff`：不帶 `q` ＝ 有職務的會員（最多 200）；帶 `q`（1–30 字，2026-12-07.2 起一個字也可以）＝ 搜尋顯示名稱含關鍵字的啟用會員（最多 20），有沒有職務都找得到。回 `{assignable_roles:[{role,label}], members:[{member_id, display_name, roles:[{role,label,assignable}]}]}`。
 - `PUT /v1/eligibility/staff/{member_id}`，body `{"roles":["sound","course"]}`：`roles` 是事後應有的可指派職務完整清單（空陣列＝全部移除）。回 `{member_id, roles:[…事後全部職務], changed}`。
 - 呼叫者本人的 App 會員 Token（`amway.read`）。**誰可用由中央判斷**：與後台相同的 `staff.manage`（目前只有超級管理員），否則 `403`；杜杜龍要替 App 勾 `display_name`，否則 `403 field_not_allowed`。
 - **可指派**：`reviewer`、`president`、`course`、`sound`、`ticket`、`activity`。`super_admin`、`secretary` 只能在中央後台設定：帶了 `422`，對象原本的這兩種職務與額外權限不動。只能給出自己權限涵蓋的職務（`403`）；對象不存在或已停用 `404`。
