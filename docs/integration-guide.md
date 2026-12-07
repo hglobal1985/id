@@ -239,3 +239,8 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 值是 `"YYYY-MM-DD"`（不能是未來日期、1900 年以前或不存在的日期），`null` 清空。讀 `GET /v1/me/amway` 的 `fields.join_date`（`amway.read`）；寫 `PUT /v1/me/amway/fields/join_date`，body `{"value":"2019-05-07"}`（`amway.write`；格式不對 `422`，`reason: format`；沒開 Amway 專區 `403 amway_disabled`）。
 - 畫面：和生日一樣用「年、月、日」三個分開的下拉，三個都選齊才能儲存，全空＝清空，只選一部分要提示「年、月、日要選齊」。
 - 其他 App 讀別人的：`members/lookup` 的 `fields` 含 `join_date`，需杜杜龍先在「平台設定」勾選。中央公開頁在會員設為公開時顯示「2019年5月7日」。檢查清單第 53 項。
+
+## 6.29 會後會小組與會員名字建議（2026-12-08.1，所有 App 一體適用）
+- 新 Amway 欄位 `after_meeting_group`（會後會小組）：規則和 `upline_platinum` 完全一樣（文字、最長 50 字、不需審核、預設公開、有關聯詞，pool 同名，管理員在後台「關聯詞」管理）。讀 `GET /v1/me/amway`（`amway.read`）、寫 `PUT /v1/me/amway/fields/after_meeting_group`（`amway.write`）；讀別人的用 `members/lookup`，需杜杜龍先在「平台設定」勾選。
+- `GET /v1/vocab/suggestions?pool=…&q=…`：`pool` 是 `upline_platinum`、`after_meeting_group`、`upline_diamond` 時，`suggestions` 會先列出**已註冊、獎銜已審核通過且達門檻**的會員顯示名稱，再接關聯詞；另有 `member_suggestions`（只含名字那一份）。門檻：上手白金與會後會小組＝白金以上（含鑽石以上的全部獎銜）；上手鑽石＝鑽石以上。
+- 只列啟用中、有開 Amway 專區、獎銜沒被本人設為隱藏的會員，不含提問者本人，只給顯示名稱。`q` 為空也會回名單（最多 100），有輸入字依符合字數排序（最多 8）。畫面：輸入框一點進去就打開清單，可直接點名字，也可自己輸入；存的是名字文字，不是會員 ID。檢查清單第 54 項。

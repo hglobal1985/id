@@ -692,7 +692,7 @@ export const ME_JS = String.raw`
       }
       // The regional center offers its own related words only while the training system means H-Global1985.
       var useSuggest = d.suggest && (!d.suggest_when_hglobal || S.amway.hglobal);
-      var field = useSuggest ? HG.suggestBox(input, suggestFetcher(d.suggest), undefined, { openOnFocus: d.key === "education_center" }) : input;
+      var field = useSuggest ? HG.suggestBox(input, suggestFetcher(d.suggest), undefined, { openOnFocus: d.key === "education_center" || d.key === "upline_platinum" || d.key === "upline_diamond" || d.key === "after_meeting_group" }) : input;
       if (!canNone) return { node: field, typing: typingSaves, get: function () { return input.value.trim() || null; } };
       var noneBox = HG.checkbox("無", none, function (on) { none = on; input.disabled = on; if (on) input.value = ""; });
       return { node: el("div", { class: "with-none" }, [field, noneBox]), typing: false, get: function () { return none ? "無" : (input.value.trim() || null); } };
