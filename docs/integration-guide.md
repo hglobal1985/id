@@ -256,3 +256,9 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - `GET /v1/eligibility/staff` 新增參數：`scope=all`（不帶 `q` 時回全部啟用會員）、`order=newest|oldest`（預設 `newest`，依加入中央的時間；三種模式都適用）、`limit`（預設 20、最多 50）、`cursor`（上一頁的 `next_cursor`）。`scope=all` 與帶 `q` 的搜尋可分頁；`next_cursor` 為 `null` ＝ 最後一頁；`limit` 超出範圍或 `cursor` 不正確回 `422`。
 - 不帶 `q` 也不帶 `scope` ＝ 有職務的會員（最多 200、不分頁，`next_cursor` 恆為 `null`），排序改為依加入時間。
 - 每位會員多回 `joined_at`（ISO 8601，+08:00）與 `education_center`（沒填或沒開 Amway 專區為 `null`）；仍不給信箱、電話、會員編號。權限（`staff.manage`、App 勾選 `display_name`）與稽核不變。檢查清單第 31 項。
+
+## 6.32 會員資料協助窗口（2026-12-09.1，所有 App 一體適用）
+- 窗口＝可查看並代為修改負責範圍內會員基本資料的人。來源：中心已審核的審核員（自動帶自己中心）；超級管理員指定的範圍（中心、上手鑽石、上手白金、會後會小組白金領導人四種群組，或個別會員）。超級管理員與總部秘書處理全部會員。只有超級管理員能指定與移除。
+- 用呼叫者本人的 Token（`amway.read`）：`GET /v1/eligibility/assist/me`（是不是窗口與範圍）、`GET /v1/eligibility/assist/members`（負責的會員，`order`、`limit`≤50、`cursor`、`q`、`scope_type`+`scope_value`）、`GET /v1/eligibility/members/{member_id}/profile`（看一位）、`PUT` 同一路徑（`rank`、`job_title`、`education_system`、`education_center`、`upline_platinum`、`upline_diamond`、`after_meeting_group`、`join_date`；窗口不能改自己；中心要在詞庫、日期不能是未來）。
+- 超級管理員專用：`GET /v1/eligibility/assist/groups?type=…`（群組與人數）、`PUT assist/groups/alias`（`merge`／`split` 合併或拆開同一群組的不同寫法）、`GET assist/helpers`、`PUT assist/helpers/{member_id}`（`{scopes:[{type,value}]}` 整份取代）。比對不分空白、大小寫、全形半形；「無」「不固定」不算群組。
+- 窗口看到的資料沒有信箱、電話、會員編號；需 App 已勾選 `display_name`；稽核只記誰、App、會員、欄位名稱。App 不保存名單、搜尋字與範圍。檢查清單第 56 項。

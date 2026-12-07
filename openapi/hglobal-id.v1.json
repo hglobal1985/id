@@ -4231,12 +4231,78 @@
       }
     },
     "/v1/eligibility/members/{member_id}/profile": {
+      "get": {
+        "tags": [
+          "eligibility"
+        ],
+        "summary": "Read one member's basic data as a 協助窗口 (same access rule as the PUT). The caller's own member token.",
+        "description": "Same callers as the PUT: 超級管理員 and 總部秘書 (any active member), or a 協助窗口 for a member inside their scopes (never their own record). Returns member_id, display_name, legal_name, avatar_url, joined_at, education_center, rank, rank_label, education_system, upline_platinum, upline_diamond, after_meeting_group, join_date, job_title. No email, phone or member number. Amway fields are null when the member has the Amway area off. The calling App must have `display_name` ticked in the back office. Audited (caller, App, member).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "required": true,
+            "name": "member_id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden / field_not_allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "tags": [
           "eligibility"
         ],
-        "summary": "Change a member's 獎銜、職稱、教育系統、中心 (only the fields sent). The caller's own member token; never a service token.",
-        "description": "Who may call (a member signed in to an App; decided on the server): 超級管理員 and 總部秘書 may change all four fields of any active member; a 審核員 whose own regional center is approved may change only `rank` and `job_title`, only of members of that same center, never their own; everyone else gets 403 (so does a 審核員 who sends `education_system` or `education_center`). Values: `rank` is a rank code of the central ladder (GET /v1/amway/field-definitions rank.options; unknown → 422 not_an_option); `job_title` is a list of titles (or one string), same limits as the member's own 頭銜 field; `education_system` is free text (≤50); `education_center` must be a term of the central 地區教育中心 vocabulary (otherwise 422 not_in_vocabulary). `null` or an empty value clears a field. Nothing is saved unless every sent field is valid. Changed 獎銜、系統、中心 count as approved (like the back office) and the member is notified; the member's Apps get `member.profile_changed`. Each call is audited (caller, App, member, field names; never values, names or emails). Returns the fields as they are now.",
+        "summary": "Change a member's 獎銜、職稱、教育系統、中心、上手白金、上手鑽石、會後會小組白金領導人、加入日期 (only the fields sent). The caller's own member token; never a service token.",
+        "description": "Who may call (a member signed in to an App; decided on the server): 超級管理員 and 總部秘書 may change all eight fields of any active member; a 協助窗口 (a 審核員 whose own regional center is approved — automatically for that center — or a member the super admin gave scopes, see GET /v1/eligibility/assist/me) may change the same eight fields of the members inside their scopes, never their own; everyone else gets 403. Values: `rank` is a rank code of the central ladder (GET /v1/amway/field-definitions rank.options; unknown → 422 not_an_option); `job_title` is a list of titles (or one string), same limits as the member's own 頭銜 field; `education_system`, `upline_platinum`, `upline_diamond`, `after_meeting_group` are free text (≤50; 無 / 不固定 are allowed for after_meeting_group); `join_date` is YYYY-MM-DD, not in the future; `education_center` must be a term of the central 地區教育中心 vocabulary (otherwise 422 not_in_vocabulary). `null` or an empty value clears a field. Nothing is saved unless every sent field is valid. Changes count as approved (like the back office) and the member is notified; the member's Apps get `member.profile_changed`. Each call is audited (caller, App, member, field names; never values, names or emails). Returns the fields as they are now.",
         "security": [
           {
             "bearer": []
@@ -4299,6 +4365,34 @@
                       "null"
                     ],
                     "maxLength": 100
+                  },
+                  "upline_platinum": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 100
+                  },
+                  "upline_diamond": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 100
+                  },
+                  "after_meeting_group": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 100
+                  },
+                  "join_date": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 20
                   }
                 },
                 "additionalProperties": false
@@ -4339,6 +4433,555 @@
           },
           "404": {
             "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/eligibility/assist/groups": {
+      "get": {
+        "tags": [
+          "eligibility"
+        ],
+        "summary": "List the groups of one type (center / upline_diamond / upline_platinum / after_meeting_group) with their member counts, spellings merged. Super admin only.",
+        "description": "Groups are the distinct values members wrote in that Amway field, compared without spaces, case and full/half width, and with the merges set by PUT /v1/eligibility/assist/groups/alias applied. Empty, 無 and 不固定 are not groups. `aliases` are the other spellings in the group. Ordered by member count (largest first), paged with `limit` (default 30, at most 100) and `cursor`. `q` filters by name (1–30 characters). Member names are never returned here.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "center",
+                "upline_diamond",
+                "upline_platinum",
+                "after_meeting_group"
+              ],
+              "description": "center = 地區教育中心；upline_diamond = 上手鑽石；upline_platinum = 上手白金；after_meeting_group = 會後會小組白金領導人"
+            },
+            "required": true,
+            "description": "center = 地區教育中心；upline_diamond = 上手鑽石；upline_platinum = 上手白金；after_meeting_group = 會後會小組白金領導人",
+            "name": "type",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/eligibility/assist/groups/alias": {
+      "put": {
+        "tags": [
+          "eligibility"
+        ],
+        "summary": "Merge several spellings of a group into one (action=merge), or take merged spellings apart again (action=split). Super admin only.",
+        "description": "`merge`: every spelling in `from` becomes part of the group named `to` (others already merged into those spellings follow). `split`: each spelling in `from` is un-merged; with `to` given, everything merged into that group is un-merged. The members' own entries are never changed. Returns how many merge rows changed.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "center",
+                      "upline_diamond",
+                      "upline_platinum",
+                      "after_meeting_group"
+                    ],
+                    "description": "center = 地區教育中心；upline_diamond = 上手鑽石；upline_platinum = 上手白金；after_meeting_group = 會後會小組白金領導人"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "merge",
+                      "split"
+                    ]
+                  },
+                  "from": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 50
+                    },
+                    "maxItems": 50
+                  },
+                  "to": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 50
+                  }
+                },
+                "required": [
+                  "type",
+                  "action",
+                  "from"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/eligibility/assist/helpers": {
+      "get": {
+        "tags": [
+          "eligibility"
+        ],
+        "summary": "List the helpers (協助窗口) and their scopes. Super admin only.",
+        "description": "A helper is a member with at least one scope. Scopes come from two sources: `auto` (a 審核員 whose own regional center is approved automatically helps that center) and `assigned` (given by the super admin below). Returns member_id and display name only, no email, phone or other data.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Helpers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/eligibility/assist/helpers/{member_id}": {
+      "put": {
+        "tags": [
+          "eligibility"
+        ],
+        "summary": "Replace the assigned scopes of one helper (an empty list removes the assignment). Super admin only.",
+        "description": "`scopes` is the complete list: `{type, value}` where `type` is center / upline_diamond / upline_platinum / after_meeting_group (value = the group's name; spellings merged by assist/groups/alias count as the same) or `member` (value = a member_id). Only active members can be helpers (404 otherwise). A 審核員's automatic scope for their own approved center is not stored and stays. A helper can never change their own data through this (only through the member's own pages).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "required": true,
+            "name": "member_id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "scopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "center",
+                            "upline_diamond",
+                            "upline_platinum",
+                            "after_meeting_group",
+                            "member"
+                          ]
+                        },
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 100
+                  }
+                },
+                "required": [
+                  "scopes"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/eligibility/assist/me": {
+      "get": {
+        "tags": [
+          "eligibility"
+        ],
+        "summary": "Is the caller a helper, and for which scopes?",
+        "description": "`is_helper` is true for 超級管理員 and 總部秘書 (`all: true`, every member) and for members with at least one scope. `scopes` lists `{type, value, source}`. Anyone may call it (a normal member gets `is_helper: false`).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Caller's helper status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/eligibility/assist/members": {
+      "get": {
+        "tags": [
+          "eligibility"
+        ],
+        "summary": "The members the caller helps (paged), with the fields the helper may see.",
+        "description": "Ordered by when the member joined the central system (`order=newest` default, or `oldest`), paged with `limit` (default 20, at most 50) and `cursor`. Optional `scope_type`+`scope_value` limit to one of the caller's scopes (a scope the caller does not hold is 403; the administrators may use any group); `q` (1–30 characters) searches the display name. The caller themself is never listed. Each member: member_id, display_name, legal_name, avatar_url, joined_at, education_center, rank, rank_label, education_system, upline_platinum, upline_diamond, after_meeting_group, join_date, job_title. No email, phone or member number. Amway fields are null when the member has the Amway area off. The calling App must have `display_name` ticked in the back office.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "center",
+                "upline_diamond",
+                "upline_platinum",
+                "after_meeting_group",
+                "member"
+              ]
+            },
+            "required": false,
+            "name": "scope_type",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "required": false,
+            "name": "scope_value",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "newest",
+                "oldest"
+              ]
+            },
+            "required": false,
+            "name": "order",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Members and next_cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden / field_not_allowed",
             "content": {
               "application/json": {
                 "schema": {

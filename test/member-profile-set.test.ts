@@ -56,7 +56,7 @@ beforeEach(() => {
 });
 
 describe("who may change what", () => {
-  it("a reviewer of an approved center changes rank and job_title of that center's members only", async () => {
+  it("a reviewer of an approved center changes the members of that center only, never themselves", async () => {
     const rev = await person("rev", "審核員", { roles: ["reviewer"], center: "新竹 122" });
     const m = await person("m", "阿甲", { center: "新竹 122" });
     const far = await person("far", "遠方", { center: "南京" });
@@ -67,11 +67,13 @@ describe("who may change what", () => {
     expect(amwayValue(m, "rank")).toEqual({ value: "diamond", approved: true });
     expect(titles(m)).toEqual(["講師", "教練"]);
     expect(((await (await put(t, m, { rank: "diamond" })).json()) as { changed: string[] }).changed).toEqual([]); // nothing new
-    // other center, themselves, and the head-office fields are refused
+    // other center and themselves are refused
     expect((await put(t, far, { rank: "diamond" })).status).toBe(403);
     expect((await put(t, rev, { rank: "diamond" })).status).toBe(403);
-    expect((await put(t, m, { education_center: "南京" })).status).toBe(403);
-    expect((await put(t, m, { rank: "diamond", education_system: "別的" })).status).toBe(403);
+    // all eight fields are allowed inside the scope; the center must still be in the vocabulary
+    expect((await put(t, m, { education_center: "不存在" })).status).toBe(422);
+    expect((await put(t, m, { education_system: "別的", join_date: "2020-05-06", upline_platinum: "王小明" })).status).toBe(200);
+    expect(amwayValue(m, "join_date")).toEqual({ value: "2020-05-06", approved: true });
     expect(amwayValue(m, "education_center")).toEqual({ value: "新竹 122", approved: true });
   });
 

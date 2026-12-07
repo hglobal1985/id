@@ -17,6 +17,7 @@ import { auditStatement } from "../db/audit";
 import { registerAppReviewRoutes } from "./app-reviews";
 import { registerAppStaffRoutes } from "./app-staff";
 import { registerAppMemberProfileRoutes } from "./app-member-profile";
+import { registerAppAssistRoutes } from "./app-assist";
 import { approvedCenterOf, decodeCursor, encodeCursor, listCenterMembers } from "../db/center-members";
 
 const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
@@ -134,6 +135,7 @@ export function registerEligibilityRoutes(app: OpenAPIHono<AppBindings>, deps: D
   registerAppReviewRoutes(app, deps);
   registerAppStaffRoutes(app, deps);
   registerAppMemberProfileRoutes(app, deps);
+  registerAppAssistRoutes(app, deps);
 
   app.openapi(checkRoute, async (c) => {
     const denied = missingScope(c, ["amway.read"]);
