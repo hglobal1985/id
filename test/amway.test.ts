@@ -82,20 +82,23 @@ describe("definitions", () => {
 
   it("the required rule: rank and system always, the center only while the system is 寰宇 (GET /v1/me/amway missing, same rule as the screen)", async () => {
     const { amwayMissing } = await import("../src/amway/fields");
-    const base = { enabled: true, rank: false, system: false, hglobal: false, center: false };
+    const base = { enabled: true, rank: false, system: false, hglobal: false, center: false, meetingGroup: true };
     expect(amwayMissing({ ...base, enabled: false })).toEqual([]);
     expect(amwayMissing(base)).toEqual(["rank", "education_system"]);
     expect(amwayMissing({ ...base, rank: true, system: true })).toEqual([]); // another system: the center is 無 on its own
     expect(amwayMissing({ ...base, rank: true, system: true, hglobal: true })).toEqual(["education_center"]);
     expect(amwayMissing({ ...base, rank: true, system: true, hglobal: true, center: true })).toEqual([]);
+    expect(amwayMissing({ ...base, rank: true, system: true, meetingGroup: false })).toEqual(["after_meeting_group"]); // 會後會小組白金領導人 is always required
     const m = await member("g-miss", "甲");
     expect(((await me(m)) as unknown as { missing: string[] }).missing).toEqual([]); // switch off
     await enable(m);
-    expect(((await me(m)) as unknown as { missing: string[] }).missing).toEqual(["rank", "education_system"]);
+    expect(((await me(m)) as unknown as { missing: string[] }).missing).toEqual(["rank", "education_system", "after_meeting_group"]);
     await put(m, "rank", "12");
     await put(m, "education_system", "寰宇");
-    expect(((await me(m)) as unknown as { missing: string[] }).missing).toEqual(["education_center"]);
+    expect(((await me(m)) as unknown as { missing: string[] }).missing).toEqual(["education_center", "after_meeting_group"]);
     await put(m, "education_center", "無");
+    expect(((await me(m)) as unknown as { missing: string[] }).missing).toEqual(["after_meeting_group"]);
+    expect((await put(m, "after_meeting_group", "不固定")).status).toBe(200); // the special values count as filled in
     expect(((await me(m)) as unknown as { missing: string[] }).missing).toEqual([]);
   });
 
@@ -141,11 +144,16 @@ describe("會後會小組 and name suggestions for the upline fields", () => {
     const defs = (await (await call(m, "GET", "/v1/amway/field-definitions")).json()) as { fields: { key: string; label: string; type: string; suggest?: string; max_length?: number; scope: string; visibility: unknown }[] };
     const a = defs.fields.find((f) => f.key === "after_meeting_group");
     const p = defs.fields.find((f) => f.key === "upline_platinum");
-    expect(a).toMatchObject({ label: "會後會小組", type: "text", suggest: "after_meeting_group", max_length: p?.max_length, scope: "amway.write", visibility: p?.visibility });
+    expect(a).toMatchObject({ label: "會後會小組白金領導人", type: "text", suggest: "after_meeting_group", max_length: p?.max_length, scope: "amway.write", visibility: p?.visibility });
     expect((await put(m, "after_meeting_group", "星光小組")).status).toBe(200);
     const s = (await me(m)) as unknown as { fields: { after_meeting_group: { value: unknown; status: string; visibility: string } } };
     expect(s.fields.after_meeting_group).toMatchObject({ value: "星光小組", status: "not_required", visibility: "public" });
     expect((await suggest(m, "after_meeting_group", "星")).suggestions).toContain("星光小組"); // remembered as a related word
+    // 無 and 不固定 are choices: saved as they are, never remembered as related words
+    expect((await put(m, "after_meeting_group", "不固定")).status).toBe(200);
+    expect((await put(m, "after_meeting_group", "無")).status).toBe(200);
+    expect((await suggest(m, "after_meeting_group", "不固定")).suggestions).not.toContain("不固定");
+    expect(((await me(m)) as unknown as { fields: { after_meeting_group: { value: unknown } } }).fields.after_meeting_group.value).toBe("無");
     const sa = await member("g-sa", "管理");
     db.raw.prepare("INSERT INTO staff_roles (member_id, role, granted_at) VALUES (?, 'super_admin', 'x')").run(sa.id);
     expect((await call(sa, "GET", "/v1/vocab/suggestions?pool=upline_diamond&q=a")).status).toBe(200);

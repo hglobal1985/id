@@ -20,7 +20,7 @@ export const POOLS = {
   education_center: { label: "地區教育中心（直銷商培訓系統為寰宇時的專屬關聯詞）", profileFields: [], amwayFields: ["education_center"] },
   upline_diamond: { label: "上手鑽石", profileFields: [], amwayFields: ["upline_diamond"] },
   upline_platinum: { label: "上手白金", profileFields: [], amwayFields: ["upline_platinum"] },
-  after_meeting_group: { label: "會後會小組", profileFields: [], amwayFields: ["after_meeting_group"] },
+  after_meeting_group: { label: "會後會小組白金領導人", profileFields: [], amwayFields: ["after_meeting_group"] },
   upline_crown_ambassador: { label: "皇冠大使", profileFields: [], amwayFields: ["upline_crown_ambassador"] },
 } as const satisfies Record<string, PoolInfo>;
 

@@ -14,7 +14,7 @@ import { isPool } from "../vocab/terms";
 import { loadLayout } from "../db/layout";
 import { badgeInfo, listBadges } from "../db/rank-badges";
 import { resolveIssuer } from "../oidc/config";
-import { AMWAY_FIELDS, HGLOBAL_CENTER_MESSAGE, HGLOBAL_CENTER_WORDS, amwayMissing, getAmwayField, isNone, validateAmwayValue, type AmwayValue } from "../amway/fields";
+import { AMWAY_FIELDS, HGLOBAL_CENTER_MESSAGE, HGLOBAL_CENTER_WORDS, amwayMissing, getAmwayField, isNone, isNotFixed, validateAmwayValue, type AmwayValue } from "../amway/fields";
 import { bearerAuth, missingScope } from "./auth";
 import { taipeiIso } from "../lib/time";
 
@@ -52,7 +52,7 @@ const meRoute = createRoute({
             enabled: z.boolean(),
             hglobal_systems: z.array(z.string()).openapi({ description: "Training-system words marked as H-Global1985 (the edit page switches the regional center to its list while one of them is chosen)" }),
             hglobal: z.boolean().openapi({ description: "The training system (effective or pending) is a term marked as H-Global1985: the regional education center offers its own related words (field definition suggest_when_hglobal)." }),
-            missing: z.array(z.string()).openapi({ description: "Required Amway fields still empty (saved values), in screen order: rank, education_system, and education_center only while the system is 寰宇 (with any other system the center is 無 automatically). Empty while 我是Amway會員 is off. 無 counts as filled in." }),
+            missing: z.array(z.string()).openapi({ description: "Required Amway fields still empty (saved values), in screen order: rank, education_system, education_center only while the system is 寰宇 (with any other system the center is 無 automatically), and after_meeting_group (會後會小組白金領導人, always required; 無 and 不固定 count as filled in). Empty while 我是Amway會員 is off. 無 counts as filled in." }),
             fields: z.record(z.string(), FieldStateSchema.extend({ visibility: z.enum(["public", "private"]) })),
           })
           .openapi("MyAmway"),
@@ -170,7 +170,7 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     const hg = await c.env.DB.prepare("SELECT term FROM vocab_terms WHERE pool = 'education_system' AND hglobal = 1 ORDER BY term").all<{ term: string }>();
     const filled = (k: string) => fields[k]?.value != null || fields[k]?.pending_value != null;
     const enabled = member?.amway_enabled === 1;
-    const missing = amwayMissing({ enabled, rank: filled("rank"), system: filled("education_system"), hglobal, center: filled("education_center") });
+    const missing = amwayMissing({ enabled, rank: filled("rank"), system: filled("education_system"), hglobal, center: filled("education_center"), meetingGroup: filled("after_meeting_group") });
     return c.json({ enabled, hglobal, hglobal_systems: (hg.results ?? []).map((x) => x.term), missing, fields }, 200) as never; // status 是固定的幾種狀態，但讀出來的型別是文字（zod 4 型別較嚴）
   });
 
@@ -208,7 +208,7 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     // Free-text fields: an existing spelling in the vocabulary wins, and the typed word is remembered.
     const pool = def.suggest && isPool(def.suggest) ? def.suggest : null;
     // The regional center vocabulary belongs to H-Global1985 members only; for everyone else the field is plain text.
-    if (pool && typeof v.value === "string" && !isNone(v.value) && (!def.suggest_when_hglobal || (await isHglobalMember(c.env.DB, memberId)))) {
+    if (pool && typeof v.value === "string" && !isNone(v.value) && !isNotFixed(v.value) && (!def.suggest_when_hglobal || (await isHglobalMember(c.env.DB, memberId)))) {
       v.value = (await canonicalTerms(c.env.DB, pool, [v.value]))[0] ?? v.value;
       await recordTerms(c.env.DB, pool, [v.value], deps.now());
     }

@@ -822,7 +822,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Required Amway fields still empty (saved values), in screen order: rank, education_system, and education_center only while the system is 寰宇 (with any other system the center is 無 automatically). Empty while 我是Amway會員 is off. 無 counts as filled in."
+            "description": "Required Amway fields still empty (saved values), in screen order: rank, education_system, education_center only while the system is 寰宇 (with any other system the center is 無 automatically), and after_meeting_group (會後會小組白金領導人, always required; 無 and 不固定 count as filled in). Empty while 我是Amway會員 is off. 無 counts as filled in."
           },
           "fields": {
             "type": "object",

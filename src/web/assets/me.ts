@@ -583,8 +583,18 @@ export const ME_JS = String.raw`
     rank: function () { return true; },
     education_system: function () { return sysKind() !== "other"; },
     education_center: function () { return sysKind() === "hglobal"; },
-    education_custom: function () { return sysKind() === "other"; }
+    education_custom: function () { return sysKind() === "other"; },
+    after_meeting_group: function () { return true; }
   };
+  // 會後會小組白金領導人 starts from the 上手白金 value and follows it while the member types there, until the member changes it by hand
+  // (it follows only while its text is still exactly what was copied last). 無 / 不固定 are two exclusive ticks that switch the box off.
+  function platinumNow() {
+    var r = AROWS.upline_platinum;
+    if (r && r.ed) return r.value() || "";
+    var f = S.amway && S.amway.fields.upline_platinum;
+    return f && typeof f.value === "string" ? f.value : "";
+  }
+  function syncMeeting() { var g = AROWS.after_meeting_group; if (g && g.ed && g.ed.follow) g.ed.follow(platinumNow()); }
   var noteEl = null, customInit = "";
   function liveMissing() {
     return Object.keys(AROWS).map(function (k) { return AROWS[k]; }).filter(function (r) { return r.inAmway && r.isRequired() && r.isEmpty(); })
@@ -654,7 +664,33 @@ export const ME_JS = String.raw`
         if (sysKind() === "empty") { var sv0 = st.pending_value != null ? st.pending_value : st.value; return { node: el("p", { class: "help", text: "請先選擇直銷商培訓系統" }), get: function () { return sv0 === undefined ? null : sv0; } }; }
         return { node: el("p", { class: "help", text: "無（只有直銷商培訓系統選寰宇時才能選地區教育中心）" }), get: function () { return "無"; } };
       }
+      if (d.key === "after_meeting_group") {
+        var SPECIAL = ["無", "不固定"], gmode = SPECIAL.indexOf(cur) >= 0 ? cur : null;
+        var gin = el("input", { type: "text", maxlength: d.max_length, "aria-label": d.label });
+        var seeded = platinumNow();
+        // Never saved yet: start from the 上手白金 value (it becomes a change to save).
+        gin.value = gmode ? "" : (cur === null || cur === undefined || cur === "" ? seeded : cur);
+        var lastCopied = (cur === null || cur === undefined || cur === "" || cur === seeded) ? seeded : null;
+        var gbox = HG.suggestBox(gin, suggestFetcher(d.suggest), undefined, { openOnFocus: true });
+        var tickN, tickF;
+        function setMode(next) {
+          gmode = next; gin.disabled = !!next; tickN.setChecked(next === "無"); tickF.setChecked(next === "不固定");
+          if (next) { gin.value = ""; lastCopied = null; }
+          else { gin.value = platinumNow(); lastCopied = gin.value; }
+        }
+        tickN = HG.checkbox("無", gmode === "無", function (on) { setMode(on ? "無" : null); });
+        tickF = HG.checkbox("不固定", gmode === "不固定", function (on) { setMode(on ? "不固定" : null); });
+        if (gmode) gin.disabled = true;
+        return { node: el("div", {}, [gbox, el("div", { class: "with-none" }, [tickN, tickF])]), typing: false,
+          follow: function (v) {
+            if (gmode || lastCopied === null || gin.value.trim() !== lastCopied.trim()) return;
+            gin.value = v; lastCopied = v;
+            var g = AROWS.after_meeting_group; if (g && g.touch) g.touch();
+          },
+          get: function () { return gmode || gin.value.trim() || null; } };
+      }
       var input = el("input", { type: "text", maxlength: d.max_length, "aria-label": d.label }); input.value = cur || "";
+      if (d.key === "upline_platinum") input.addEventListener("input", syncMeeting);
       var typingSaves = !d.suggest;
       // Training system and regional center: a tick for 無 (none) next to the box; the field is required, 無 counts as filled in.
       var canNone = d.key === "education_system" || d.key === "education_center", none = canNone && cur === "無";
@@ -711,13 +747,13 @@ export const ME_JS = String.raw`
       if (d.key === "education_center") return v !== "無";
       return !!centerNow && centerNow !== "無";                                // the rank is reviewed together with a real center
     }
-    function onChange(v) { updateDeps(); warn.hidden = !reviewAgain(v); }
+    function onChange(v) { updateDeps(); warn.hidden = !reviewAgain(v); if (d.key === "upline_platinum") syncMeeting(); }
     // 審核通過 tag: the reviewer approved exactly this value (the center and the rank).
     function approvedFn(v) {
       var cur = S.amway.fields[d.key];
       return (d.key === "education_center" || d.key === "rank") && !!cur && cur.status === "approved" && cur.value !== null && JSON.stringify(v) === JSON.stringify(cur.value);
     }
-    var r = makeRow({ label: d.label, required: REQ[d.key] || false, stored: d.key === "education_center" ? (st.pending_value != null ? st.pending_value : (st.value != null ? st.value : null)) : undefined, keys: [d.key], vis: st.visibility, forced: !!(d.visibility && d.visibility.configurable === false), editor: editor, status: status, save: save, after: after, onChange: onChange, approvedFn: approvedFn, below: function () { return warn; } });
+    var r = makeRow({ label: d.label, required: REQ[d.key] || false, stored: (d.key === "education_center" || d.key === "after_meeting_group") ? (st.pending_value != null ? st.pending_value : (st.value != null ? st.value : null)) : undefined, keys: [d.key], vis: st.visibility, forced: !!(d.visibility && d.visibility.configurable === false), editor: editor, status: status, save: save, after: after, onChange: onChange, approvedFn: approvedFn, below: function () { return warn; } });
     r.inAmway = true; AROWS[d.key] = r;
     return r;
   }
