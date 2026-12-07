@@ -265,3 +265,7 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 
 ## 6.33 協助窗口的會員多帶職務 roles（2026-12-09.3，所有 App 一體適用）
 - `GET /v1/eligibility/assist/members` 與 `GET /v1/eligibility/members/{member_id}/profile` 每位會員多一個 `roles`：`[{role, label, assignable}]`，內容與 `GET /v1/eligibility/staff` 的 `roles` 相同（含超級管理員、總部秘書等所有職務的中文名稱；沒有職務回空陣列）。權限與稽核規則不變。檢查清單第 56 項。
+
+## 6.34 協助窗口代改多開放本名 legal_name（2026-12-09.4，所有 App 一體適用）
+- `PUT /v1/eligibility/members/{member_id}/profile` 多一個欄位 `legal_name`（本名，文字、最長 50 字，`null` 或空白＝清空），共九個可代改欄位；權限同其他欄位（窗口只能改範圍內的會員、不能改自己；超級管理員與總部秘書可改全部）。
+- 改了本名會通知會員（站內通知「管理人員已調整您的『本名』」），其他 App 收到 `member.profile_changed`（`fields` 含 `legal_name`）；稽核只記欄位名稱、不記值。檢查清單第 56 項。

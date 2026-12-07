@@ -4302,7 +4302,7 @@
           "eligibility"
         ],
         "summary": "Change a member's 獎銜、職稱、教育系統、中心、上手白金、上手鑽石、會後會小組白金領導人、加入日期 (only the fields sent). The caller's own member token; never a service token.",
-        "description": "Who may call (a member signed in to an App; decided on the server): 超級管理員 and 總部秘書 may change all eight fields of any active member; a 協助窗口 (a 審核員 whose own regional center is approved — automatically for that center — or a member the super admin gave scopes, see GET /v1/eligibility/assist/me) may change the same eight fields of the members inside their scopes, never their own; everyone else gets 403. Values: `rank` is a rank code of the central ladder (GET /v1/amway/field-definitions rank.options; unknown → 422 not_an_option); `job_title` is a list of titles (or one string), same limits as the member's own 頭銜 field; `education_system`, `upline_platinum`, `upline_diamond`, `after_meeting_group` are free text (≤50; 無 / 不固定 are allowed for after_meeting_group); `join_date` is YYYY-MM-DD, not in the future; `education_center` must be a term of the central 地區教育中心 vocabulary (otherwise 422 not_in_vocabulary). `null` or an empty value clears a field. Nothing is saved unless every sent field is valid. Changes count as approved (like the back office) and the member is notified; the member's Apps get `member.profile_changed`. Each call is audited (caller, App, member, field names; never values, names or emails). Returns the fields as they are now.",
+        "description": "Who may call (a member signed in to an App; decided on the server): 超級管理員 and 總部秘書 may change all nine fields of any active member; a 協助窗口 (a 審核員 whose own regional center is approved — automatically for that center — or a member the super admin gave scopes, see GET /v1/eligibility/assist/me) may change the same nine fields of the members inside their scopes, never their own; everyone else gets 403. Values: `rank` is a rank code of the central ladder (GET /v1/amway/field-definitions rank.options; unknown → 422 not_an_option); `job_title` is a list of titles (or one string), same limits as the member's own 頭銜 field; `education_system`, `upline_platinum`, `upline_diamond`, `after_meeting_group` are free text (≤50; 無 / 不固定 are allowed for after_meeting_group); `join_date` is YYYY-MM-DD, not in the future; `legal_name` (本名) is text ≤50, blank = clear; `education_center` must be a term of the central 地區教育中心 vocabulary (otherwise 422 not_in_vocabulary). `null` or an empty value clears a field. Nothing is saved unless every sent field is valid. Changes count as approved (like the back office) and the member is notified; the member's Apps get `member.profile_changed`. Each call is audited (caller, App, member, field names; never values, names or emails). Returns the fields as they are now.",
         "security": [
           {
             "bearer": []
@@ -4393,6 +4393,13 @@
                       "null"
                     ],
                     "maxLength": 20
+                  },
+                  "legal_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 100
                   }
                 },
                 "additionalProperties": false

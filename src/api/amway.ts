@@ -1,4 +1,5 @@
 // Amway area APIs (integration instruction pack, section 4) and in-site notifications.
+import { getFieldDefinition } from "../profile/definitions";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
@@ -259,7 +260,7 @@ async function renderNotification(
   } catch {
     payload = {};
   }
-  const label = payload.field_key ? (getAmwayField(payload.field_key)?.label ?? "資料") : "資料";
+  const label = payload.field_key ? (getAmwayField(payload.field_key)?.label ?? getFieldDefinition(payload.field_key)?.label ?? "資料") : "資料";
   let title = "通知";
   let body = "";
   let actions: string[] = [];
