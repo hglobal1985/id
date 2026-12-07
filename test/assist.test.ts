@@ -158,6 +158,10 @@ describe("editing as a helper", () => {
     const view = await J(await call("GET", th, `/v1/eligibility/members/${m}/profile`));
     expect(view).toMatchObject({ member_id: m, education_center: "南京", join_date: "2021-01-02", after_meeting_group: "不固定", upline_diamond: "李大華" });
     expect(view).not.toHaveProperty("email");
+    expect(view.roles).toEqual([]);
+    db.raw.prepare("INSERT INTO staff_roles (member_id, role, granted_at) VALUES (?, 'reviewer', 'x')").run(m);
+    expect((await J(await call("GET", th, `/v1/eligibility/members/${m}/profile`))).roles).toEqual([{ role: "reviewer", label: "審核員", assignable: true }]);
+    expect((await J(await call("GET", th, "/v1/eligibility/assist/members"))).members.find((x: Row) => x.member_id === m)?.roles).toHaveLength(1);
     expect((await call("PUT", th, `/v1/eligibility/members/${out}/profile`, { rank: "diamond" })).status).toBe(403);
     expect((await call("GET", th, `/v1/eligibility/members/${out}/profile`)).status).toBe(403);
     expect((await call("PUT", th, `/v1/eligibility/members/${h}/profile`, { rank: "diamond" })).status).toBe(403); // never themselves

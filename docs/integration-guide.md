@@ -262,3 +262,6 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 用呼叫者本人的 Token（`amway.read`）：`GET /v1/eligibility/assist/me`（是不是窗口與範圍）、`GET /v1/eligibility/assist/members`（負責的會員，`order`、`limit`≤50、`cursor`、`q`、`scope_type`+`scope_value`）、`GET /v1/eligibility/members/{member_id}/profile`（看一位）、`PUT` 同一路徑（`rank`、`job_title`、`education_system`、`education_center`、`upline_platinum`、`upline_diamond`、`after_meeting_group`、`join_date`；窗口不能改自己；中心要在詞庫、日期不能是未來）。
 - 超級管理員專用：`GET /v1/eligibility/assist/groups?type=…`（群組與人數）、`PUT assist/groups/alias`（`merge`／`split` 合併或拆開同一群組的不同寫法）、`GET assist/helpers`、`PUT assist/helpers/{member_id}`（`{scopes:[{type,value}]}` 整份取代）。比對不分空白、大小寫、全形半形；「無」「不固定」不算群組。
 - 窗口看到的資料沒有信箱、電話、會員編號；需 App 已勾選 `display_name`；稽核只記誰、App、會員、欄位名稱。App 不保存名單、搜尋字與範圍。檢查清單第 56 項。
+
+## 6.33 協助窗口的會員多帶職務 roles（2026-12-09.3，所有 App 一體適用）
+- `GET /v1/eligibility/assist/members` 與 `GET /v1/eligibility/members/{member_id}/profile` 每位會員多一個 `roles`：`[{role, label, assignable}]`，內容與 `GET /v1/eligibility/staff` 的 `roles` 相同（含超級管理員、總部秘書等所有職務的中文名稱；沒有職務回空陣列）。權限與稽核規則不變。檢查清單第 56 項。
