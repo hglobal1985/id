@@ -6,7 +6,6 @@ import { getFieldDefinition } from "../profile/definitions";
 import { AMWAY_ROW_COLUMNS, listOptions, toFieldRow, type FieldRow, type FieldRowRaw } from "./amway";
 import { badgeInfo, listBadges } from "./rank-badges";
 import { auditStatement } from "./audit";
-import { MEMBER_DATA_KEYS } from "../apps/data-fields";
 import { publicId } from "../profile/member-number";
 import { getActiveBinding, otherSide } from "./spouse";
 
@@ -115,8 +114,6 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
   await auditStatement(db, { actorType: "app", actorId: appId, action: "members.lookup", result: "success", appId, requestId, detail: { count: unique.length, returned: members.length, use, fields: fields.join(",") } }, now).run();
   return { members, not_found: unique.filter((i) => !byId.has(i)) };
 }
-
-export const isDataKey = (k: string): boolean => MEMBER_DATA_KEYS.includes(k);
 
 /**
  * Public address code (country code + number, e.g. TW9475831) → members who signed in to the App.

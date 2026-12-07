@@ -150,7 +150,7 @@ export const COMMON_JS = String.raw`
   // characters in the input method, so no field reacts to Enter there (nothing is submitted or confirmed by it).
   HG.isDesktop = function () { return !!(window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches); };
 
-  // Characters that confirm one item of a multi-item field (same list as the server's TOKEN_SEPARATORS).
+  // Characters that confirm one item of a multi-item field (, ; : - # * / \ ' ， 、 。 spaces and dots; Apps use the same list).
   HG.SEP = /[\s,;:\-#*\/\\'’，、；：。.．]+/;
 
   // ---- checkbox: a button that looks like a checkbox as big as the text ----

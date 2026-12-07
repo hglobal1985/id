@@ -20,8 +20,6 @@ export const BLOCKS: readonly { key: string; label: string; order: number }[] = 
 /** Block places are stored under this prefix so they never collide with field keys. */
 export const BLOCK_PREFIX = "block.";
 
-export const BLOCK_KEYS = BLOCKS.map((b) => b.key);
-
 export interface LayoutItem {
   key: string;
   label: string;

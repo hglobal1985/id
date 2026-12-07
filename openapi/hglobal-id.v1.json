@@ -8655,7 +8655,7 @@
         "tags": [
           "deletion"
         ],
-        "summary": "Delete my account at once. The member site needs a sign-in within 10 minutes; an App sends the member's own access token plus `reauth_token` (from POST /v1/auth/reauth, valid 10 minutes). The account is anonymized, every device is signed out, the Google account is released, and every connected App gets member.deleted.",
+        "summary": "Delete my account at once (the page or App asks the member to type ok first; no second sign-in since 2026-11-28). The member site uses its own session, an App the member's own access token. The account is anonymized, every device is signed out, the Google account is released, and every connected App gets member.deleted.",
         "security": [
           {
             "session": []
@@ -8930,7 +8930,8 @@
         "tags": [
           "app sign-in"
         ],
-        "summary": "Prove a fresh Google sign-in before deleting the account from inside an App (ADR 0037)",
+        "summary": "Deprecated since 2026-11-28 (deleting an account no longer needs a second sign-in; the App asks the member to type ok). Kept so App versions released earlier keep working (ADR 0037).",
+        "deprecated": true,
         "description": "Get a nonce (POST /v1/auth/nonce), send the member through the sign-in relay again (GET /auth/google/start with purpose=delete_account), then send the ID token here with the member's own access token. The Google account must be the one the member signed in with. The `reauth_token` is valid 10 minutes and works only for POST /v1/me/delete-account, for this member, App and App session.",
         "security": [
           {

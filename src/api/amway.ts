@@ -3,7 +3,7 @@ import { getFieldDefinition } from "../profile/definitions";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { errorBody, json, err } from "../errors";
 import { getMember } from "../db/identity";
 import { isHglobalMember, isHglobalRows, listOptions, readAmwayFields, setAmwayEnabled, writeAmwayField } from "../db/amway";
 import { canonicalTerms, recordTerms } from "../db/vocab";
@@ -19,9 +19,7 @@ import { AMWAY_FIELDS, HGLOBAL_CENTER_MESSAGE, HGLOBAL_CENTER_WORDS, amwayMissin
 import { bearerAuth, missingScope } from "./auth";
 import { taipeiIso } from "../lib/time";
 
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
 const security = [{ bearer: [] }];
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 const common = { 401: err("unauthenticated"), 403: err("forbidden (scope) or amway_disabled") };
 
 const AmwayValueSchema = z

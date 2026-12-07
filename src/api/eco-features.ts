@@ -4,15 +4,13 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { errorBody, json, err } from "../errors";
 import { can, type Permission } from "../admin/roles";
 import { listApps } from "../db/apps";
 import { loadUptimeStates, loadEcoAppRows, loadEcoSettings, saveEcoSettings, setEcoParticipation } from "../db/eco-features";
 import { ECO_CATALOG, ECO_FEATURES, EcoError, MAX_KEEP, MAX_SITES, UPTIME_INTERVALS, isEcoFeature, normalizeSettings } from "../platform/eco-features";
 
 type C = Context<AppBindings>;
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 const Any = z.record(z.string(), z.unknown());
 const security = [{ session: [] }];
 const common = { 401: err("unauthenticated or reauth_required"), 403: err("forbidden") };

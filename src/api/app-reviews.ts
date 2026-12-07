@@ -5,7 +5,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { errorBody, json, err } from "../errors";
 import { missingScope } from "./auth";
 import { centerNormOfMember, grantsOfMember, rolesOf } from "../db/staff";
 import { can, grantsOf, hasGrant } from "../admin/roles";
@@ -16,8 +16,6 @@ import { normTerm } from "../vocab/terms";
 import { getApp } from "../db/apps";
 import { auditOnce, auditStatement } from "../db/audit";
 
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 const Any = z.record(z.string(), z.unknown());
 
 const listRoute = createRoute({

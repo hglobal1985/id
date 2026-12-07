@@ -7,7 +7,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { errorBody, json, err } from "../errors";
 import { missingScope } from "./auth";
 import { rolesOf } from "../db/staff";
 import { getMember } from "../db/identity";
@@ -23,8 +23,6 @@ import { normTerm } from "../vocab/terms";
 import { auditStatement } from "../db/audit";
 import { notifyProfileChanged } from "../webhooks/notify";
 
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 
 const FIELDS = ASSIST_FIELDS;
 type Key = AssistField;

@@ -4,7 +4,7 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { errorBody, json, err } from "../errors";
 import { APP_SCOPES, CONTACT_PURPOSES, PURPOSE_LABELS, SCOPE_LABELS } from "../apps/registry";
 import { DATA_USES, MEMBER_DATA_FIELDS } from "../apps/data-fields";
 import { MEMBER_LOOKUP_MAX, lookupMemberData, resolvePublicCode } from "../db/member-data";
@@ -22,8 +22,6 @@ import { allowed } from "../lib/ratelimit";
 import { submitTerm } from "../db/vocab";
 
 type C = Context<AppBindings>;
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 const Any = z.record(z.string(), z.unknown());
 const AppIdParam = z.object({ app_id: z.string().max(32).openapi({ example: "learn" }) });
 

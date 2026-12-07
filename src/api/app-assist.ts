@@ -6,7 +6,7 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { errorBody, json, err } from "../errors";
 import { missingScope } from "./auth";
 import { rolesOf } from "../db/staff";
 import { getMember } from "../db/identity";
@@ -16,22 +16,16 @@ import { decodeJoinCursor, encodeJoinCursor } from "../db/staff-directory";
 import { GROUP_TYPES, SCOPE_TYPES, type GroupType, type ScopeType } from "../assist/rules";
 import { assistMemberIds, assistProfiles, callerScopes, listGroups, listHelpers, removeAlias, saveAlias, setScopes } from "../db/assist";
 import { memberBriefs } from "../db/member-bulk";
+import { packCursor, unpackCursor } from "../lib/paging";
 
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 const Any = z.record(z.string(), z.unknown());
 const security = [{ bearer: [] }];
 const GroupTypeSchema = z.enum(GROUP_TYPES).openapi({ description: "center = 地區教育中心；upline_diamond = 上手鑽石；upline_platinum = 上手白金；after_meeting_group = 會後會小組白金領導人" });
 
-const encodeGroupCursor = (c: { count: number; norm: string }) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify([c.count, c.norm])))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const encodeGroupCursor = (c: { count: number; norm: string }) => packCursor([c.count, c.norm]);
 function decodeGroupCursor(s: string): { count: number; norm: string } | null {
-  try {
-    const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
-    const [count, norm] = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (ch) => ch.charCodeAt(0)))) as unknown[];
-    return typeof count === "number" && typeof norm === "string" ? { count, norm } : null;
-  } catch {
-    return null;
-  }
+  const [count, norm] = unpackCursor(s) ?? [];
+  return typeof count === "number" && typeof norm === "string" ? { count, norm } : null;
 }
 
 const groupsRoute = createRoute({

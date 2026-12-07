@@ -3,7 +3,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { errorBody, json, err } from "../errors";
 import { bearerAuth, missingScope } from "./auth";
 import { evaluate, type Rule } from "../eligibility/rules";
 import { loadLadder, loadMemberEligibility, loadMemberStanding } from "../db/eligibility";
@@ -19,9 +19,7 @@ import { registerAppMemberProfileRoutes } from "./app-member-profile";
 import { registerAppAssistRoutes } from "./app-assist";
 import { approvedCenterOf, decodeCursor, encodeCursor, listCenterMembers } from "../db/center-members";
 
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
 const security = [{ bearer: [] }];
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 
 const RuleSchema = z
   .object({

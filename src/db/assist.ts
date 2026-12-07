@@ -10,8 +10,8 @@ import { approvedCenterOf } from "./center-members";
 import { memberBriefs } from "./member-bulk";
 import { listOptions } from "./amway";
 import { pageActiveMembers, type JoinCursor, type MemberOrder } from "./staff-directory";
+import { chunks, likeEscape } from "../lib/paging";
 
-const CHUNK = 90;
 
 export const isAdminRole = (roles: readonly Role[]): boolean => roles.includes("super_admin") || roles.includes("secretary");
 
@@ -267,8 +267,7 @@ export interface MemberProfile {
 export async function assistProfiles(db: D1Database, ids: string[]): Promise<Map<string, MemberProfile>> {
   const briefs = await memberBriefs(db, ids);
   const extra = new Map<string, Map<string, unknown>>();
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const part = ids.slice(i, i + CHUNK);
+  for (const part of chunks(ids)) {
     const r = await db
       .prepare(`SELECT member_id, field_key, value FROM profile_field_values WHERE field_key IN ('legal_name', 'job_title') AND member_id IN (${part.map(() => "?").join(",")})`)
       .bind(...part)
@@ -283,8 +282,7 @@ export async function assistProfiles(db: D1Database, ids: string[]): Promise<Map
     }
   }
   const held = new Map<string, Role[]>();
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const part = ids.slice(i, i + CHUNK);
+  for (const part of chunks(ids)) {
     const r = await db.prepare(`SELECT member_id, role FROM staff_roles WHERE member_id IN (${part.map(() => "?").join(",")}) ORDER BY member_id, role`).bind(...part).all<{ member_id: string; role: Role }>();
     for (const x of r.results ?? []) if (x.role in ROLE_LABELS) held.set(x.member_id, [...(held.get(x.member_id) ?? []), x.role]);
   }
@@ -325,8 +323,7 @@ export async function assistProfiles(db: D1Database, ids: string[]): Promise<Map
 async function namesOf(db: D1Database, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const stmts: D1PreparedStatement[] = [];
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const part = ids.slice(i, i + CHUNK);
+  for (const part of chunks(ids)) {
     const q = part.map(() => "?").join(",");
     stmts.push(db.prepare(`SELECT id AS member_id, display_name AS value FROM members WHERE id IN (${q})`).bind(...part));
     stmts.push(db.prepare(`SELECT member_id, value FROM profile_field_values WHERE field_key = 'display_name' AND member_id IN (${q})`).bind(...part));
@@ -350,7 +347,6 @@ async function namesOf(db: D1Database, ids: string[]): Promise<Map<string, strin
   return out;
 }
 
-const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => "\\" + m);
 
 /** 窗口負責的會員（依加入中央的時間排序、分頁）。scope 篩選：{type, value} 只看其中一個範圍。 */
 export async function assistMemberIds(
@@ -382,8 +378,7 @@ export async function assistMemberIds(
     }
   }
   const direct = scopes.filter((s) => s.type === "member").map((s) => s.norm);
-  for (let i = 0; i < direct.length; i += CHUNK) {
-    const part = direct.slice(i, i + CHUNK);
+  for (const part of chunks(direct)) {
     const r = await db.prepare(`SELECT id, created_at AS at FROM members WHERE status = 'active' AND id IN (${part.map(() => "?").join(",")})`).bind(...part).all<{ id: string; at: string }>();
     for (const x of r.results ?? []) cand.set(x.id, x.at);
   }

@@ -2,7 +2,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { errorBody, json, err } from "../errors";
 import { getMember } from "../db/identity";
 import { firstShared, maxEntriesFor, readNumbers, resolveCandidate } from "../db/member-numbers";
 import { SpouseAlreadyBound, bindSpouses, getActiveBinding, otherSide, unbindSpouse } from "../db/spouse";
@@ -11,9 +11,7 @@ import { hasScopes } from "../oidc/scopes";
 import { missingScope } from "./auth";
 import { approvedRankLabel, shareRankOnBind } from "../db/amway";
 
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
 const security = [{ bearer: [] }];
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 
 const SpouseSchema = z
   .object({

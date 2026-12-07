@@ -44,20 +44,6 @@ export function normTerm(s: string): string {
 }
 
 /**
- * Characters that confirm one item in a multi-item field (occupation, company, interests and skills):
- * , ; : - # * / \ ' ， 、 。 and spaces or dots (the Enter key is handled by the page).
- * Used by every client so the pages and Apps behave the same.
- */
-export const TOKEN_SEPARATORS = String.raw`[\s,;:\-#*/\\'’，、；：。.．]+`;
-
-export function splitTokens(raw: string): string[] {
-  return raw
-    .split(new RegExp(TOKEN_SEPARATORS))
-    .map((t) => t.trim())
-    .filter(Boolean);
-}
-
-/**
  * How well a term matches what was typed: the number of distinct typed characters that appear anywhere in the term
  * (any order, any position). 0 = no match. Typing "大學" finds every term containing 大 or 學, best matches first.
  */

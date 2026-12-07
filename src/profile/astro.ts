@@ -29,14 +29,6 @@ export function zodiacSign(date: string): string | null {
   return (SIGNS[(month + 10) % 12] as [number, number, string])[2];
 }
 
-/** Life path number: digit sum of YYYYMMDD reduced to 1–9, keeping master numbers 11, 22 and 33. */
-export function lifePathNumber(date: string): number | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-  let n = [...date.replace(/-/g, "")].reduce((a, d) => a + Number(d), 0);
-  while (n > 9 && n !== 11 && n !== 22 && n !== 33) n = [...String(n)].reduce((a, d) => a + Number(d), 0);
-  return n;
-}
-
 // ---- Life number chart (same rules and drawing data as the starry.phd member center) ----
 
 const digitSum = (n: number) => String(n).split("").reduce((sum, d) => sum + Number(d), 0);

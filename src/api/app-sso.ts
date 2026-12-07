@@ -15,7 +15,7 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema } from "../errors";
+import { json, err } from "../errors";
 import { allowedReturn, type AppEntry } from "../apps/registry";
 import { consumeNonce, createAppSession, getApp } from "../db/apps";
 import { adoptBrowser, createSsoCode, liveSso, liveSsoById, logoutSso, startSso, touchSso, useSsoCode, type SsoRow } from "../db/sso";
@@ -29,8 +29,6 @@ import { escapeHtml } from "../web/pages";
 import { SITE_CSP, sitePage } from "../web/layout";
 
 type C = Context<AppBindings>;
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 const SsoToken = z.object({ sso_token: z.string().max(200) });
 export const SSO_COOKIE = "hgid_sso";
 const COOKIE_MAX_AGE = COOKIE_KEEP_SECONDS;

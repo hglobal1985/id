@@ -6,7 +6,7 @@ import { issueTokens } from "../src/oidc/tokens";
 import { defaultDeps } from "../src/deps";
 import type { Env } from "../src/env";
 import { fieldDefinitions, getFieldDefinition, validateFieldValue, FIELD_KEYS } from "../src/profile/definitions";
-import { lifePathNumber, zodiacSign } from "../src/profile/astro";
+import { zodiacSign } from "../src/profile/astro";
 
 const ISSUER = "https://id.test.example";
 const ALL = "openid profile profile.read profile.basic.write profile.avatar.write profile.contact.write profile.birthday.write profile.visibility.write";
@@ -374,13 +374,11 @@ describe("field rules (unit)", () => {
     expect((await read()).value).toBe("en");
     expect((await call("PUT", "/v1/me/profile/fields/languages", { token: t, body: { value: ["中文"] } })).status).toBe(404);
   });
-  it("zodiac and life path number", () => {
+  it("zodiac", () => {
     expect(zodiacSign("2000-01-19")).toBe("摩羯座");
     expect(zodiacSign("2000-01-20")).toBe("水瓶座");
     expect(zodiacSign("2000-03-20")).toBe("雙魚座");
     expect(zodiacSign("2000-03-21")).toBe("牡羊座");
     expect(zodiacSign("2000-12-22")).toBe("摩羯座");
-    expect(lifePathNumber("1990-07-23")).toBe(4);
-    expect(lifePathNumber("1992-09-08")).toBe(11); // 1+9+9+2+0+9+0+8 = 38 → 11
   });
 });

@@ -1,10 +1,10 @@
-// Proof of a fresh sign-in for deleting an account from inside an App (ADR 0037). The App signs the member in again through the
-// sign-in relay, sends the Google ID token to POST /v1/auth/reauth, and gets this short-lived token back; POST /v1/me/delete-account
-// accepts it together with the member's own App access token. It is bound to the member, the App and the App session, and it
-// is useless anywhere else (its own `typ`, so it can never be used as an access token).
+// The short-lived token POST /v1/auth/reauth hands out (ADR 0037). Since 2026-11-28 nothing checks it any more: second sign-ins
+// were removed everywhere and deleting an account only asks the member to type ok. The route stays so that App versions released
+// before that date keep working; the token is bound to the member, the App and the App session and has its own `typ`, so it can
+// never be used as an access token.
 import type { Env } from "../env";
 import { randomToken } from "../lib/crypto";
-import { JwtError, signJwt, verifyJwt } from "../lib/jwt";
+import { signJwt } from "../lib/jwt";
 import { epochSeconds } from "../lib/time";
 import { REAUTH_MAX_AGE } from "../admin/roles";
 import { getSigningKeys } from "../oidc/config";
@@ -25,14 +25,3 @@ export async function signReauthToken(env: Env, issuer: string, who: ReauthSubje
   return signJwt({ iss: issuer, aud: issuer, sub: who.memberId, app_id: who.appId, sid: who.sessionId, purpose: REAUTH_PURPOSE, iat, exp: iat + REAUTH_TTL, jti: randomToken(16) }, current, REAUTH_TYP);
 }
 
-/** True only for a token this system issued for exactly this member, App and App session, still inside its 10 minutes. */
-export async function checkReauthToken(env: Env, issuer: string, token: string, who: ReauthSubject, now: Date): Promise<boolean> {
-  try {
-    const { publicKeys } = await getSigningKeys(env);
-    const c = (await verifyJwt(token, publicKeys, { issuer, audience: issuer, now: epochSeconds(now), typ: REAUTH_TYP, clockSkew: 0 })) as Record<string, unknown>;
-    return c.sub === who.memberId && c.app_id === who.appId && c.sid === who.sessionId && c.purpose === REAUTH_PURPOSE;
-  } catch (e) {
-    if (e instanceof JwtError) return false;
-    throw e;
-  }
-}

@@ -2,7 +2,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
-import { ErrorBodySchema, errorBody } from "../errors";
+import { errorBody, json, err } from "../errors";
 import { bearerAuth, missingScope } from "./auth";
 import { can, type Grant } from "../admin/roles";
 import { resolveIssuer } from "../oidc/config";
@@ -10,8 +10,6 @@ import { sniffImage } from "../db/profile";
 import { addLink, addPlatform, deletePlatform, listLinks, listPlatforms, removeLink, renamePlatform, reorderPlatforms, setLinkIcon, setPlatformIcon, updateLink } from "../db/social";
 import { LINK_ICON_MAX_BYTES, PLATFORM_ICON_MAX_BYTES, cleanLabel, platformKeyOf, validateSocialUrl } from "../social/rules";
 
-const json = <T extends z.ZodType>(schema: T) => ({ "application/json": { schema } });
-const err = (d: string) => ({ description: d, content: json(ErrorBodySchema) });
 const security = [{ bearer: [] }];
 const common = { 401: err("unauthenticated"), 403: err("forbidden (scope)") };
 const adminSecurity = [{ session: [] }];

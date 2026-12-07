@@ -6,6 +6,7 @@ import { DIAMOND_RANK_LABEL, grantsOf, hasGrant, type Grant, type Role } from ".
 import { normTerm } from "../vocab/terms";
 import { hglobalNorms } from "./vocab";
 import { centerNormOfMember } from "./staff";
+import { likeEscape } from "../lib/paging";
 
 export interface MemberScope {
   all: boolean;
@@ -79,7 +80,7 @@ async function whereOf(db: D1Database, scope: MemberScope, f: MemberFilter): Pro
   }
   const q = (f.q ?? "").trim();
   if (q) {
-    const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+    const like = `%${likeEscape(q)}%`;
     parts.push(
       `(m.id = ? OR EXISTS (SELECT 1 FROM member_numbers n WHERE n.member_id = m.id AND (n.number = ? OR n.country || n.number = ?))
         OR m.display_name LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM profile_field_values v WHERE v.member_id = m.id AND v.field_key = 'display_name' AND v.value LIKE ? ESCAPE '\\'))`,
