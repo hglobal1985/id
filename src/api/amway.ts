@@ -5,7 +5,7 @@ import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
 import { ErrorBodySchema, errorBody } from "../errors";
 import { getMember } from "../db/identity";
-import { isHglobalMember, listOptions, readAmwayFields, setAmwayEnabled, writeAmwayField } from "../db/amway";
+import { isHglobalMember, isHglobalRows, listOptions, readAmwayFields, setAmwayEnabled, writeAmwayField } from "../db/amway";
 import { canonicalTerms, recordTerms } from "../db/vocab";
 import { rememberRandomNumber, resetRandomNumber } from "../db/member-numbers";
 import { getActiveBinding, unbindSpouse } from "../db/spouse";
@@ -158,17 +158,20 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     const denied = missingScope(c, ["amway.read"]);
     if (denied) return denied as never;
     const { memberId } = c.get("auth");
-    const member = await getMember(c.env.DB, memberId);
-    const rows = await readAmwayFields(c.env.DB, memberId);
-    const { visibility } = await readProfile(c.env.DB, memberId);
+    // One trip to the database (the five reads used to run one after another).
+    const [member, rows, { visibility }, hg] = await Promise.all([
+      getMember(c.env.DB, memberId),
+      readAmwayFields(c.env.DB, memberId),
+      readProfile(c.env.DB, memberId),
+      c.env.DB.prepare("SELECT term, norm FROM vocab_terms WHERE pool = 'education_system' AND hglobal = 1 ORDER BY term").all<{ term: string; norm: string }>(),
+    ]);
     const fields: Record<string, { value: AmwayValue; pending_value: AmwayValue; status: string; updated_at: string | null; visibility: "public" | "private" }> = {};
     for (const f of AMWAY_FIELDS) {
       const r = rows.get(f.key);
       const vis = visibilityOf(f.key, visibility.get(f.key), amwayDefault(f.key));
       fields[f.key] = r ? { value: r.value, pending_value: r.pending_value, status: r.status, updated_at: r.updated_at, visibility: vis } : { value: null, pending_value: null, status: "not_required", updated_at: null, visibility: vis };
     }
-    const hglobal = await isHglobalMember(c.env.DB, memberId);
-    const hg = await c.env.DB.prepare("SELECT term FROM vocab_terms WHERE pool = 'education_system' AND hglobal = 1 ORDER BY term").all<{ term: string }>();
+    const hglobal = isHglobalRows(rows, new Set((hg.results ?? []).map((x) => x.norm)));
     const filled = (k: string) => fields[k]?.value != null || fields[k]?.pending_value != null;
     const enabled = member?.amway_enabled === 1;
     const missing = amwayMissing({ enabled, rank: filled("rank"), system: filled("education_system"), hglobal, center: filled("education_center"), meetingGroup: filled("after_meeting_group") });

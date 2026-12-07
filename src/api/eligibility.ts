@@ -6,14 +6,13 @@ import type { Deps } from "../deps";
 import { ErrorBodySchema, errorBody } from "../errors";
 import { bearerAuth, missingScope } from "./auth";
 import { evaluate, type Rule } from "../eligibility/rules";
-import { loadLadder, loadMemberEligibility } from "../db/eligibility";
-import { readAmwayFields } from "../db/amway";
+import { loadLadder, loadMemberEligibility, loadMemberStanding } from "../db/eligibility";
 import { rolesOf } from "../db/staff";
 import { ROLE_LABELS } from "../admin/roles";
 import { normTerm } from "../vocab/terms";
 import { getApp } from "../db/apps";
 import { listTerms } from "../db/vocab";
-import { auditStatement } from "../db/audit";
+import { auditOnce, auditStatement } from "../db/audit";
 import { registerAppReviewRoutes } from "./app-reviews";
 import { registerAppStaffRoutes } from "./app-staff";
 import { registerAppMemberProfileRoutes } from "./app-member-profile";
@@ -148,7 +147,7 @@ export function registerEligibilityRoutes(app: OpenAPIHono<AppBindings>, deps: D
     const denied = missingScope(c, ["amway.read"]);
     if (denied) return denied as never;
     const memberId = c.get("auth").memberId;
-    const [m, roles, fields] = await Promise.all([loadMemberEligibility(c.env.DB, memberId), rolesOf(c.env.DB, memberId), readAmwayFields(c.env.DB, memberId)]);
+    const [{ eligibility: m, rows: fields }, roles] = await Promise.all([loadMemberStanding(c.env.DB, memberId), rolesOf(c.env.DB, memberId)]);
     const verified = !!m && m.amwayActive && m.hglobalVerified;
     // The center counts only when 寰宇 is verified and the center itself was approved by its reviewer.
     const row = fields.get("education_center");
@@ -173,7 +172,7 @@ export function registerEligibilityRoutes(app: OpenAPIHono<AppBindings>, deps: D
     const rid = c.get("requestId");
     c.header("cache-control", "no-store");
     const refuse = async (reason: string, message: string) => {
-      await auditStatement(db, { actorType: "member", actorId: auth.memberId, action: "center_members.list", result: "denied", appId: auth.appId ?? null, requestId: rid, detail: { reason } }, deps.now()).run();
+      await auditOnce(db, { actorType: "member", actorId: auth.memberId, action: "center_members.list", result: "denied", appId: auth.appId ?? null, requestId: rid, detail: { reason } }, deps.now());
       return c.json(errorBody("forbidden", message, rid), 403) as never;
     };
     // Only a member signed in to an App (the calling App is part of the audit and of the permission check).

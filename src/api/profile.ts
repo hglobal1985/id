@@ -32,7 +32,7 @@ import {
 } from "../profile/definitions";
 import { lifeChartOf, zodiacSign } from "../profile/astro";
 import { bearerAuth, missingScope } from "./auth";
-import { ensureMemberNumber } from "../db/member-numbers";
+import { ensureMemberNumber, readNumbers } from "../db/member-numbers";
 import { putMemberNumbers } from "./member-number";
 import { publicId } from "../profile/member-number";
 import { resolveIssuer } from "../oidc/config";
@@ -283,9 +283,9 @@ export function registerProfileRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
     const denied = missingScope(c, ["profile.read"]);
     if (denied) return denied as never;
     const { memberId } = c.get("auth");
-    const member = await getMember(c.env.DB, memberId);
+    // One trip to the database for everything the page needs (they were asked one after another before).
+    const [member, { values, visibility }, badges, storedNumbers] = await Promise.all([getMember(c.env.DB, memberId), readProfile(c.env.DB, memberId), heroBadges(c.env.DB, memberId), readNumbers(c.env.DB, memberId)]);
     if (!member) return c.json(errorBody("unauthenticated", "A valid access token is required", c.get("requestId")), 401) as never;
-    const { values, visibility } = await readProfile(c.env.DB, memberId);
     const fields: Record<string, { value: string | string[] | null; visibility: Visibility; updated_at: string | null }> = {};
     for (const def of fieldDefinitions()) {
       const stored = values.get(def.key);
@@ -296,7 +296,8 @@ export function registerProfileRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
       if (value === null && def.default_value !== undefined) value = def.default_value;
       fields[def.key] = { value, visibility: visibilityOf(def.key, visibility.get(def.key), def.visibility.default), updated_at: stored?.updated_at ?? null };
     }
-    const numbers = await ensureMemberNumber(c.env.DB, member.id, member.registration_country, deps.now(), c.get("requestId"));
+    // Only a member who has no number yet (first visit) needs one made.
+    const numbers = storedNumbers.length ? storedNumbers : await ensureMemberNumber(c.env.DB, member.id, member.registration_country, deps.now(), c.get("requestId"));
     const amway = member.amway_enabled === 1;
     const issuer = resolveIssuer(c.env, c.req.url);
     const memberNumber = {
@@ -328,7 +329,7 @@ export function registerProfileRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
         },
         derived: { visibility: "public" as const },
         life_chart: chart as unknown as Record<string, unknown> | null,
-        badges: await heroBadges(c.env.DB, memberId),
+        badges,
       },
       200,
     );

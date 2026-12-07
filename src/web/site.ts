@@ -15,10 +15,7 @@ import { initialsOf, tileClass } from "./initials";
 import { listApps } from "../db/apps";
 import { PRIVACY_SECTIONS, PRIVACY_TITLE, PRIVACY_VERSION, type PrivacySection } from "./privacy";
 import { POLICY_SECTIONS, POLICY_TITLE, POLICY_UPDATED } from "./privacy-policy";
-import { SITE_CSS } from "./assets/css";
-import { ME_JS } from "./assets/me";
-import { COMMON_JS } from "./assets/common";
-import { NOTES_JS, SHARE_JS, SOCIAL_JS } from "./assets/notes";
+import { serveAsset } from "./assets/registry";
 import { chartHtml, lifeTitle } from "./chart";
 import { lifeChartOf } from "../profile/astro";
 import { AMWAY_FIELDS } from "../amway/fields";
@@ -37,7 +34,6 @@ import { fieldDefinitions } from "../profile/definitions";
 import { blobBytes } from "../lib/blob";
 import { avatarKey, loadFile } from "../lib/files";
 import { badgeKey } from "../db/rank-badges";
-import { ADMIN_JS } from "./assets/admin";
 
 type C = Context<AppBindings>;
 
@@ -95,20 +91,14 @@ async function navFor(c: C, deps: Deps, path: string): Promise<SiteNav> {
   return { signedIn: true, staff: roles, user, path, unread: unread?.n ?? 0 };
 }
 
-function asset(c: C, body: string, type: string) {
-  c.header("content-type", type);
-  // Always revalidate so a deploy takes effect at once (the files are small).
-  c.header("cache-control", "no-cache");
-  return c.body(body, 200);
-}
-
 export function registerSiteRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
-  app.get("/assets/site.css", (c) => asset(c, SITE_CSS, "text/css; charset=utf-8"));
-  app.get("/assets/me.js", (c) => asset(c, ME_JS, "text/javascript; charset=utf-8"));
-  app.get("/assets/common.js", (c) => asset(c, COMMON_JS, "text/javascript; charset=utf-8"));
-  app.get("/assets/notifications.js", (c) => asset(c, NOTES_JS, "text/javascript; charset=utf-8"));
-  app.get("/assets/share.js", (c) => asset(c, SHARE_JS, "text/javascript; charset=utf-8"));
-  app.get("/assets/social.js", (c) => asset(c, SOCIAL_JS, "text/javascript; charset=utf-8"));
+  // Styles and scripts: versioned addresses kept by the browser for a year (see assets/registry.ts).
+  app.get("/assets/:file{[a-z]+\\.(?:js|css)}", (c) => {
+    const r = serveAsset(new URL(c.req.url).pathname, c.req.query("v"), c.req.header("if-none-match"));
+    if (!r) return c.notFound();
+    for (const [k, v] of Object.entries(r.headers)) c.header(k, v);
+    return r.body === null ? c.body(null, 304) : c.body(r.body, 200);
+  });
 
   // Social icons: a platform's icon (uploaded, else the built-in drawing) and a member's own icon for a custom link.
   // Always served as an image only (sandboxed), never as a page.
@@ -134,7 +124,6 @@ export function registerSiteRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     iconHeaders(c, row.mime);
     return c.body(blobBytes(row.data), 200);
   });
-  app.get("/assets/admin.js", (c) => asset(c, ADMIN_JS, "text/javascript; charset=utf-8"));
 
   app.get("/", async (c) => {
     if (await currentSession(c, deps)) return c.redirect("/my", 302);
@@ -268,62 +257,63 @@ export function registerSiteRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
 
   async function profilePage(c: C, number: string, owner: boolean) {
     const db = c.env.DB;
-    const r = await db
-      .prepare(
-        `SELECT n.member_id FROM member_numbers n JOIN members m ON m.id = n.member_id
-         WHERE n.position = 0 AND (n.country || n.number = ? OR n.number = ?) AND m.status = 'active' ORDER BY m.created_at LIMIT 5`,
-      )
-      .bind(number, number)
-      .all<{ member_id: string }>();
+    // Speed: the page used to ask the database about fifteen things one after another; it now asks in three rounds
+    // (who is this / who is looking → spouse and menu → everything shown on the page at once).
+    const [r, viewer] = await Promise.all([
+      db
+        .prepare(
+          `SELECT n.member_id FROM member_numbers n JOIN members m ON m.id = n.member_id
+           WHERE n.position = 0 AND (n.country || n.number = ? OR n.number = ?) AND m.status = 'active' ORDER BY m.created_at, m.rowid LIMIT 5`,
+        )
+        .bind(number, number)
+        .all<{ member_id: string }>(),
+      currentSession(c, deps),
+    ]);
     let ids = (r.results ?? []).map((x) => x.member_id);
-    if (ids.length === 1) {
-      const b = await getActiveBinding(db, ids[0] as string);
-      if (b) ids = [b.initiator_id, otherSide(b, b.initiator_id)];
-    }
-    const viewer = await currentSession(c, deps);
     const base = owner ? "/my" : "";
     if (owner && !viewer) return c.redirect(`/login?return_to=${encodeURIComponent(`/my/${number}`)}`, 302);
-    const nav = owner ? await navFor(c, deps, "/my") : undefined;
+    const [b, nav] = await Promise.all([ids.length === 1 ? getActiveBinding(db, ids[0] as string) : null, owner ? navFor(c, deps, "/my") : undefined]);
+    if (b) ids = [b.initiator_id, otherSide(b, b.initiator_id)];
     const gone = sitePage({ title: "找不到會員", bare: !owner, nav, body: '<section class="card"><h2>找不到此會員</h2><p>網址可能已經變更。</p></section>' });
     if (!ids.length || (owner && !ids.includes(viewer!.member_id))) return page(c, gone, 404);
-    // One canonical address: country code + number (TW9475831). Older number-only addresses forward to it.
-    const first = (await readNumbers(db, ids[0] as string))[0];
-    if (first && publicId(first) !== number) return c.redirect(`${base}/${encodeURIComponent(publicId(first))}${new URL(c.req.url).search}`, 302);
-    const pick = Math.min(Math.max(Number(c.req.query("m") ?? 0) || 0, 0), ids.length - 1);
-    const options = await listOptions(db);
-    const layout = await loadLayout(db);
     const EDU = [
       { label: "大學", school: "university", dept: "university_dept" },
       { label: "碩士", school: "grad_school", dept: "grad_dept" },
       { label: "博士", school: "phd_school", dept: "phd_dept" },
     ];
     const eduKeys = new Set(EDU.flatMap((l) => [l.school, l.dept]));
-    const profiles = await Promise.all(
-      ids.map(async (id) => {
-        const m = await getMember(db, id);
-        const { values, visibility } = await readProfile(db, id);
-        const items = publicItems(values, visibility, m?.display_name ?? null, layout);
-        const pub = (k: string, dflt: "public" | "private" = "private") => visibilityOf(k, visibility.get(k), dflt) === "public";
-        const str = (k: string) => (typeof values.get(k)?.value === "string" ? (values.get(k)?.value as string) : "");
-        // Education: one line per level, shown when the school or the department is public.
-        const edu = EDU.map((l) => ({ label: l.label, text: [pub(l.school) ? str(l.school) : "", pub(l.dept) ? str(l.dept) : ""].filter(Boolean).join("　") })).filter((l) => l.text);
-        // Amway area: only when the member turned it on; reviewed values only when approved.
-        const amway: { label: string; text: string }[] = [];
-        if (m?.amway_enabled === 1) {
-          const rows = await readAmwayFields(db, id);
-          for (const f of AMWAY_FIELDS.slice().sort((a, b) => (layout.get(a.key) ?? a.order) - (layout.get(b.key) ?? b.order))) {
-            const row = rows.get(f.key);
-            if (!pub(f.key, amwayDefault(f.key)) || !row || typeof row.value !== "string" || !(row.value_approved || row.status === "not_required")) continue;
-            const label = f.type === "select" ? (options.get(f.key)?.find((o) => o.value === row.value)?.label ?? "") : f.type === "date" ? row.value.replace(/^(\d{4})-0?(\d{1,2})-0?(\d{1,2})$/, "$1年$2月$3日") : row.value;
-            if (label) amway.push({ label: f.label, text: label });
-          }
+    const [numbers, options, layout, platformList, loaded] = await Promise.all([
+      readNumbers(db, ids[0] as string),
+      listOptions(db),
+      loadLayout(db),
+      listPlatforms(db),
+      Promise.all(ids.map((id) => Promise.all([getMember(db, id), readProfile(db, id), readAmwayFields(db, id), listLinks(db, id), heroBadges(db, id, true)]))),
+    ]);
+    // One canonical address: country code + number (TW9475831). Older number-only addresses forward to it.
+    const first = numbers[0];
+    if (first && publicId(first) !== number) return c.redirect(`${base}/${encodeURIComponent(publicId(first))}${new URL(c.req.url).search}`, 302);
+    const pick = Math.min(Math.max(Number(c.req.query("m") ?? 0) || 0, 0), ids.length - 1);
+    const profiles = loaded.map(([m, { values, visibility }, rows, links, badges], i) => {
+      const id = ids[i] as string;
+      const items = publicItems(values, visibility, m?.display_name ?? null, layout);
+      const pub = (k: string, dflt: "public" | "private" = "private") => visibilityOf(k, visibility.get(k), dflt) === "public";
+      const str = (k: string) => (typeof values.get(k)?.value === "string" ? (values.get(k)?.value as string) : "");
+      // Education: one line per level, shown when the school or the department is public.
+      const edu = EDU.map((l) => ({ label: l.label, text: [pub(l.school) ? str(l.school) : "", pub(l.dept) ? str(l.dept) : ""].filter(Boolean).join("　") })).filter((l) => l.text);
+      // Amway area: only when the member turned it on; reviewed values only when approved.
+      const amway: { label: string; text: string }[] = [];
+      if (m?.amway_enabled === 1) {
+        for (const f of AMWAY_FIELDS.slice().sort((a, b) => (layout.get(a.key) ?? a.order) - (layout.get(b.key) ?? b.order))) {
+          const row = rows.get(f.key);
+          if (!pub(f.key, amwayDefault(f.key)) || !row || typeof row.value !== "string" || !(row.value_approved || row.status === "not_required")) continue;
+          const label = f.type === "select" ? (options.get(f.key)?.find((o) => o.value === row.value)?.label ?? "") : f.type === "date" ? row.value.replace(/^(\d{4})-0?(\d{1,2})-0?(\d{1,2})$/, "$1年$2月$3日") : row.value;
+          if (label) amway.push({ label: f.label, text: label });
         }
-        const birthday = str("birthday");
-        const chart = birthday && pub("derived") ? lifeChartOf(birthday) : null;
-        const links = await listLinks(db, id);
-        return { m, id, birthday: pub("birthday") ? birthday : null, indexable: m?.search_indexable === 1, items, edu, amway, chart, badges: await heroBadges(db, id, true), links };
-      }),
-    );
+      }
+      const birthday = str("birthday");
+      const chart = birthday && pub("derived") ? lifeChartOf(birthday) : null;
+      return { m, id, birthday: pub("birthday") ? birthday : null, indexable: m?.search_indexable === 1, items, edu, amway, chart, badges, links };
+    });
     const nameOf = (p: (typeof profiles)[number]) => {
       const dn = p.items.find((i) => i.key === "display_name");
       return typeof dn?.value === "string" ? dn.value : "會員";
@@ -358,7 +348,7 @@ export function registerSiteRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     const rows = rowBlocks.sort((a, b) => place(a.block) - place(b.block)).map((b) => b.html).join("");
     const amwayRows = p.amway.map((a) => row(a.label, escapeHtml(a.text))).join("");
     // Social links: one icon per link under the name, centered, 5 per row (7 and smaller when there are more than two rows).
-    const platforms = new Map((await listPlatforms(db)).map((x) => [x.key, x]));
+    const platforms = new Map(platformList.map((x) => [x.key, x]));
     const iconSrc = (l: (typeof p.links)[number]) => (l.own_icon ? `/icons/social/link/${l.id}` : `/icons/social/platform/${encodeURIComponent(l.platform_key)}?v=${platforms.get(l.platform_key)?.icon_version ?? 1}`);
     const socials = p.links.length
       ? `<div class="socials${iconsPerRow(p.links.length) === 7 ? " dense" : ""}">${p.links

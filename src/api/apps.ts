@@ -194,7 +194,8 @@ export function registerAppCors(app: OpenAPIHono<AppBindings>, deps: Deps) {
           "access-control-allow-origin": origin,
           "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
           "access-control-allow-headers": "authorization, content-type",
-          "access-control-max-age": "600",
+          // Browsers keep the answer this long (Chrome at most 2 hours), so an App's web version asks before a request far less often.
+          "access-control-max-age": "7200",
           vary: "origin",
         },
       });

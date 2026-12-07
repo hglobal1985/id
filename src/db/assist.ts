@@ -153,12 +153,15 @@ export async function listHelpers(db: D1Database): Promise<HelperView[]> {
     byMember.get(r.member_id)!.push({ type: r.scope_type as ScopeType, value: r.value_label, source: "assigned" });
   }
   const rev = await db.prepare("SELECT DISTINCT member_id FROM staff_roles WHERE role = 'reviewer'").all<{ member_id: string }>();
-  for (const x of rev.results ?? []) {
-    const c = (await approvedCenterOf(db, x.member_id)).center;
-    if (!c) continue;
-    if (!byMember.has(x.member_id)) byMember.set(x.member_id, []);
-    byMember.get(x.member_id)!.unshift({ type: "center", value: c.label, source: "auto" });
-  }
+  // All reviewers are checked at the same time (they were asked one after another).
+  const reviewers = (rev.results ?? []).map((x) => x.member_id);
+  const centers = await Promise.all(reviewers.map((id) => approvedCenterOf(db, id)));
+  reviewers.forEach((id, i) => {
+    const c = centers[i]?.center;
+    if (!c) return;
+    if (!byMember.has(id)) byMember.set(id, []);
+    byMember.get(id)!.unshift({ type: "center", value: c.label, source: "auto" });
+  });
   return [...byMember].map(([member_id, scopes]) => ({ member_id, scopes }));
 }
 
@@ -172,14 +175,13 @@ export interface Caller {
 export async function callerScopes(db: D1Database, memberId: string, roles: readonly Role[], maps?: AliasMaps): Promise<Caller> {
   const m = maps ?? (await loadAliasMaps(db));
   const scopes: Caller["scopes"] = [];
-  for (const r of await assignedScopes(db, memberId)) {
+  const [assigned, own] = await Promise.all([assignedScopes(db, memberId), roles.includes("reviewer") ? approvedCenterOf(db, memberId) : null]);
+  for (const r of assigned) {
     const type = r.scope_type as ScopeType;
     scopes.push({ type, norm: type === "member" ? r.value_norm : scopeNorm(r.value_norm, m[type]), value: r.value_label, source: "assigned" });
   }
-  if (roles.includes("reviewer")) {
-    const c = (await approvedCenterOf(db, memberId)).center;
-    if (c) scopes.unshift({ type: "center", norm: scopeNorm(c.label, m.center), value: c.label, source: "auto" });
-  }
+  const c = own?.center;
+  if (c) scopes.unshift({ type: "center", norm: scopeNorm(c.label, m.center), value: c.label, source: "auto" });
   return { all: isAdminRole(roles), scopes };
 }
 

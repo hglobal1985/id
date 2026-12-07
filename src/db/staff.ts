@@ -24,8 +24,10 @@ export async function isStaffMember(db: D1Database, memberId: string): Promise<b
 }
 
 export async function listStaff(db: D1Database): Promise<{ member_id: string; roles: Role[]; grants: Grant[] }[]> {
-  const r = await db.prepare("SELECT member_id, role FROM staff_roles ORDER BY member_id, role").all<{ member_id: string; role: Role }>();
-  const g = await db.prepare("SELECT member_id, permission, scope FROM staff_grants ORDER BY member_id, permission, scope").all<{ member_id: string; permission: Grant["permission"]; scope: Grant["scope"] }>();
+  const [r, g] = await Promise.all([
+    db.prepare("SELECT member_id, role FROM staff_roles ORDER BY member_id, role").all<{ member_id: string; role: Role }>(),
+    db.prepare("SELECT member_id, permission, scope FROM staff_grants ORDER BY member_id, permission, scope").all<{ member_id: string; permission: Grant["permission"]; scope: Grant["scope"] }>(),
+  ]);
   const map = new Map<string, { roles: Role[]; grants: Grant[] }>();
   const slot = (id: string) => map.get(id) ?? map.set(id, { roles: [], grants: [] }).get(id)!;
   for (const x of r.results ?? []) slot(x.member_id).roles.push(x.role);
