@@ -9,6 +9,7 @@ import { ErrorBodySchema, errorBody } from "../errors";
 import { getMember } from "../db/identity";
 import { AVATAR_MAX_BYTES, readProfile, removeAvatar, saveAvatarUpload, sniffImage, useGoogleAvatar, writeField, writeVisibility } from "../db/profile";
 import { allTerms, canonicalTerms, recordTerms, suggestTerms } from "../db/vocab";
+import { hasMemberSuggestions, uplineMemberNames } from "../db/upline-members";
 import { POOLS, isPool, normTerm, poolOfField } from "../vocab/terms";
 import { randomMotto } from "../profile/mottos";
 import { AMWAY_KEYS } from "../amway/fields";
@@ -213,7 +214,7 @@ const vocabRoute = createRoute({
   summary: "Related words while typing: terms of the pool that contain any typed character (any order), best matches first. The regional center pool (education_center) returns its whole list for an empty q.",
   security,
   request: { query: z.object({ pool: z.string().max(40), q: z.string().max(60).default("") }) },
-  responses: { 200: { description: "Suggestions", content: json(z.object({ pool: z.string(), suggestions: z.array(z.string()) })) }, ...errors, 422: { description: "invalid_field (unknown pool)", content: json(ErrorBodySchema) } },
+  responses: { 200: { description: "Suggestions", content: json(z.object({ pool: z.string(), suggestions: z.array(z.string()), member_suggestions: z.array(z.string()).optional().openapi({ description: "Only for upline_platinum, upline_diamond and after_meeting_group: the names of registered members with an approved, public rank high enough (白金以上 / 鑽石以上); already included in `suggestions` (first)." }) })) }, ...errors, 422: { description: "invalid_field (unknown pool)", content: json(ErrorBodySchema) } },
 });
 const mottoRoute = createRoute({
   method: "get",
@@ -416,8 +417,12 @@ export function registerProfileRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
     const { pool, q } = c.req.valid("query");
     if (!isPool(pool)) return invalid(c, "pool", "unknown_pool", `沒有這個詞庫（可用：${Object.keys(POOLS).join("、")}）`) as never;
     // The training system and regional center lists show in full when the query is empty (they feed the drop-downs); other vocabularies need a typed character.
-    const suggestions = q.trim() ? await suggestTerms(c.env.DB, pool, q) : (pool === "education_center" || pool === "education_system") ? await allTerms(c.env.DB, pool, 100) : [];
-    return c.json({ pool, suggestions }, 200);
+    // 上手白金、上手鑽石、會後會小組 also list the names of qualifying registered members (see db/upline-members.ts), also for an empty query.
+    const names = hasMemberSuggestions(pool) ? await uplineMemberNames(c.env.DB, pool, q, c.get("auth").memberId) : [];
+    const words = q.trim() ? await suggestTerms(c.env.DB, pool, q) : (pool === "education_center" || pool === "education_system") ? await allTerms(c.env.DB, pool, 100) : [];
+    const have = new Set(names.map(normTerm));
+    const suggestions = [...names, ...words.filter((w) => !have.has(normTerm(w)))];
+    return c.json({ pool, suggestions, ...(hasMemberSuggestions(pool) ? { member_suggestions: names } : {}) }, 200);
   });
 
   app.openapi(lifeChartPreviewRoute, (c) => {

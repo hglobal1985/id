@@ -2521,6 +2521,13 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "member_suggestions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Only for upline_platinum, upline_diamond and after_meeting_group: the names of registered members with an approved, public rank high enough (白金以上 / 鑽石以上); already included in `suggestions` (first)."
                     }
                   },
                   "required": [

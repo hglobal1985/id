@@ -10,7 +10,7 @@ export const FORCED_PUBLIC: ReadonlySet<string> = new Set([
 ]);
 
 /** Amway fields start public (the member can hide any of them at will); the crown ambassador starts hidden. */
-const AMWAY_DEFAULT_PUBLIC: ReadonlySet<string> = new Set(["education_system", "education_center", "rank", "referrer", "upline_platinum", "upline_diamond"]);
+const AMWAY_DEFAULT_PUBLIC: ReadonlySet<string> = new Set(["education_system", "education_center", "rank", "referrer", "upline_platinum", "upline_diamond", "after_meeting_group"]);
 export const amwayDefault = (key: string): Visibility => (AMWAY_DEFAULT_PUBLIC.has(key) ? "public" : "private");
 
 export const isForcedPublic = (key: string): boolean => FORCED_PUBLIC.has(key);

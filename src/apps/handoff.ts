@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-07.3";
-export const HANDOFF_UPDATED = "2026-12-07 18:00（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-08.1";
+export const HANDOFF_UPDATED = "2026-12-08 09:00（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -113,6 +113,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 【2026-12-03.2 全生態系統標準：改用「非Amway會員」勾勾，取代下面所有「我是Amway會員」勾選列】Amway 相關欄位（會員編號、獎銜、直銷商培訓系統、地區教育中心、上手白金、上手鑽石、推薦人、皇冠大使）預設一律直接顯示；畫面上只放一個「非Amway會員」勾勾（預設不勾；勾選＝enabled:false，取消勾選＝enabled:true，API 不變：PUT /v1/me/amway/enabled，field-definitions 另附 non_amway_label）。勾了「非Amway會員」後，這些 Amway 欄位（含會員編號）全部隱藏、不用填也能儲存，只剩真實姓名等一般欄位；之後隨時可以改。有勾 Amway 時（沒勾「非Amway會員」）才依下面的必填規則，欄位沒填完不能關閉視窗；勾了「非Amway會員」可以直接關閉，也不再自動彈出填寫提醒。基本資料視窗建議版面：第一列「真實姓名｜會員編號」（會員編號只在 Amway 欄位顯示時才出現）、其下「非Amway會員」勾勾、再接 Amway 欄位。新會員在中央一建立就是 enabled:true（2026-12-03.2 起，已有會員在 2026-12-03.1 已一次性全部設為 enabled:true）。中央會員頁面（/my/edit）同步採用。",
     "   - 【2026-12-03.3 會員編號改為必填、預設空白】GET /v1/me/profile 的 fields.member_number 新增 customized（boolean）：true＝會員已自己輸入並儲存過編號；false＝仍是系統產生的隨機編號。沒勾「非Amway會員」（Amway 欄位顯示）時，customized 為 false 的會員編號欄一律預設空白、不預先填入隨機編號，而且必填：沒填不能儲存（標出必填橘框）；已經 customized 的會員照常顯示自己的編號。勾了「非Amway會員」時編號欄隱藏、不必填，繼續用那組固定的隨機編號。編號沒填算「Amway 欄位沒填完」，與其他 Amway 必填欄位一樣會觸發 App 的自動彈出提醒（勾了「非Amway會員」就不提醒；真實姓名沒填一律提醒）。畫面只輸入數字、不顯示國家；國家由 App 後台依原本編號的國家（中央依註冊國家產生）帶入，PUT /v1/me/profile/fields/member_number 的 value 為 [{country, number}]。",
     "   - 【2026-12-07.3 新增 Amway 欄位「加入日期」join_date】GET /v1/amway/field-definitions 的 fields 多一個 join_date（label「加入日期」，type 是新的 \"date\"，沒有 options，scope amway.write，不需審核，預設隱藏）。值是 \"YYYY-MM-DD\" 字串（例如 \"2019-05-07\"，不能是未來日期、1900 年以前或不存在的日期），null＝清空。讀：GET /v1/me/amway 的 fields.join_date（{value, pending_value, status, updated_at, visibility}，需 amway.read）；寫：PUT /v1/me/amway/fields/join_date，body {\"value\":\"2019-05-07\"}（需 amway.write；格式不對 422 invalid_field，reason format；會員沒勾 Amway 專區（勾了「非Amway會員」）時照其他 Amway 欄位回 403 amway_disabled）。畫面：和生日一樣用「年、月、日」三個分開的下拉（月份顯示數字加英文縮寫），三個都選齊才能儲存；全空＝清空；只選一部分儲存會 422，要提示「年、月、日要選齊」。其他 App 讀別人的加入日期：members/lookup 的 fields 含 join_date，要杜杜龍先在「平台設定」勾選；中央公開頁在會員設為公開時顯示成「2019年5月7日」。App 依 type 渲染欄位，遇到沒見過的 type 不要整頁壞掉。",
+    `   - 【2026-12-08.1 新增 Amway 欄位「會後會小組」after_meeting_group，並替三個欄位加上會員名字建議】(1) after_meeting_group（label「會後會小組」）規則和上手白金 upline_platinum 完全一樣：type text、最長 50 字、不需審核、預設公開、有關聯詞（suggest 是 \"after_meeting_group\"，管理員在後台「關聯詞」管理）；讀 GET /v1/me/amway 的 fields.after_meeting_group（amway.read）、寫 PUT /v1/me/amway/fields/after_meeting_group（amway.write）；其他 App 讀別人的：members/lookup 的 fields 含 after_meeting_group，要杜杜龍先在「平台設定」勾選。(2) 關聯詞建議 GET ${origin}/v1/vocab/suggestions?pool=<pool>&q=<輸入的字>（會員 Token，profile.read）：pool 為 upline_platinum（上手白金）、after_meeting_group（會後會小組）、upline_diamond（上手鑽石）時，suggestions 會先列出「已註冊、獎銜已審核通過且獎銜高於門檻」的會員顯示名稱，再接會員自己輸入過的關聯詞；回應另有 member_suggestions（只含會員名字那一份，已包含在 suggestions 裡）。門檻：上手白金與會後會小組＝白金以上（含鑽石以上的全部獎銜）；上手鑽石＝鑽石以上（依獎銜階梯順序）。只列啟用中、有開 Amway 專區、獎銜沒有被本人設為隱藏的會員，不含提問者本人，只給顯示名稱（不給 ID、本名、信箱）。q 為空也會回名單（最多 100 位），有輸入字就依符合字數排序（最多 8 位）。畫面：這三欄的輸入框一點進去就打開建議清單（名字和關聯詞混在同一份），會員可以直接點選名字，也可以自己輸入；點選或輸入後存的都是名字文字（不是會員 ID）。App 照用同一支 API，不要自己組名單。`,
     `   - 勾選「我是Amway會員」：PUT ${origin}/v1/me/amway/enabled {"enabled":true|false}，打勾或取消立即生效，不要有二次確認，也沒有同意畫面或隱私說明確認頁；打勾後立刻顯示 Amway 欄位（GET ${origin}/v1/amway/field-definitions 與 GET ${origin}/v1/me/amway），每個 Amway 欄位也有「公開／隱藏」切換。「地區教育中心」（education_center）永遠顯示、是自由輸入的文字；只有 GET /v1/me/amway 的 hglobal 為 true（直銷商培訓系統填了代表 H-Global1985 的詞，例如「寰宇」）時，才依欄位定義的 suggest_when_hglobal 顯示專屬清單：點進欄位不用打字就直接列出整份清單（GET /v1/vocab/suggestions?pool=education_center&q= 空字串回傳全部），打字時自動篩選；這個「點開就顯示全部」的規則只適用地區教育中心，不要套用在其他欄位。不是寰宇的話維持純文字、不要有任何關聯詞。`,
     `   - 其他：座右銘欄位要有「隨機提案」按鈕（GET ${origin}/v1/profile/suggestions/motto，只填入輸入框，由會員自己儲存）；頭像用 POST ${origin}/v1/me/profile/avatar 直接送圖片位元組（先縮成約 256 px 的方形 JPEG，不超過 128 KB），或 POST ${origin}/v1/me/profile/avatar/google 使用 Google 頭像；生日設定後 GET /v1/me/profile 的 life_chart 提供生命靈數九宮格的繪圖資料。每個欄位的編輯按鈕，在編輯狀態要原地變成「磁碟片圖示＋儲存」。`,
     "   - 【畫面控制項規則】整個資料頁不要使用瀏覽器或系統原生的下拉選單（select／Picker）與原生勾選框（checkbox），一律用自訂元件：下拉用自訂的彈出清單（可搜尋），勾選用和文字同樣大小的自訂方框（打勾圖示與文字等高），建議清單與多項輸入也都是自訂元件。不要為了省事改回原生控制項。",
@@ -274,7 +275,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "51. 用公開網址代碼找會員（2026-12-06.1，三、11）：只有要做「會員個人頁」這類功能的 App 要做；resolve-code 與 lookup 的 public_code 都要杜杜龍先在平台設定勾選；404 一律當作查不到、不顯示原因；編號與代碼不落地（記憶體 ≤10 分鐘）；一個編號回兩人時兩個都要處理。沒有這類功能的 App 可略過。",
     "52. 會員職務指派（2026-12-07.1，三、17）：只有要做這類頁面的 App 要做；用呼叫者本人的 Token、不用服務 Token；只送要改的欄位；權限一律以中央回應為準（403 顯示沒有權限，不在前端自己猜）；422 顯示 details.reason 對應的提示；不長期保存會員資料。沒有這類頁面的 App 可略過。",
     "53. 加入日期欄位（2026-12-07.3，三、5）：Amway 欄位清單依 type 渲染，新增 type \"date\"（join_date，值 YYYY-MM-DD）：年、月、日三個分開的下拉、選齊才能儲存、全空＝清空；用 amway.read／amway.write 讀寫；沒見過的 type 不可讓整頁壞掉；要讀別人的加入日期先請杜杜龍在平台設定勾選 join_date。",
-    "54. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "54. 會後會小組與會員名字建議（2026-12-08.1，三、5）：Amway 欄位清單多了 after_meeting_group（規則同上手白金，關聯詞 pool 同名）；上手白金、上手鑽石、會後會小組三欄的建議清單用 GET /v1/vocab/suggestions（已含會員名字，q 為空也會回），輸入框一點進去就打開清單、可直接點選名字；存的是名字文字；App 不要自己組會員名單，也不要保存這份名單。",
+    "55. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }

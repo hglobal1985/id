@@ -131,6 +131,55 @@ describe("join date (加入日期)", () => {
   });
 });
 
+describe("會後會小組 and name suggestions for the upline fields", () => {
+  const rankRow = (id: string, code: string, approved = 1) => db.raw.prepare("INSERT OR REPLACE INTO amway_field_values (member_id, field_key, value, pending_value, status, value_approved, updated_at) VALUES (?, 'rank', ?, NULL, 'approved', ?, 'x')").run(id, JSON.stringify(code), approved);
+  const suggest = async (m: M, pool: string, q = "") => (await (await call(m, "GET", `/v1/vocab/suggestions?pool=${pool}&q=${encodeURIComponent(q)}`)).json()) as { suggestions: string[]; member_suggestions?: string[] };
+
+  it("after_meeting_group follows the 上手白金 rules: text, related words, no review, public by default, read and write", async () => {
+    const m = await member("g-a", "甲");
+    await enable(m);
+    const defs = (await (await call(m, "GET", "/v1/amway/field-definitions")).json()) as { fields: { key: string; label: string; type: string; suggest?: string; max_length?: number; scope: string; visibility: unknown }[] };
+    const a = defs.fields.find((f) => f.key === "after_meeting_group");
+    const p = defs.fields.find((f) => f.key === "upline_platinum");
+    expect(a).toMatchObject({ label: "會後會小組", type: "text", suggest: "after_meeting_group", max_length: p?.max_length, scope: "amway.write", visibility: p?.visibility });
+    expect((await put(m, "after_meeting_group", "星光小組")).status).toBe(200);
+    const s = (await me(m)) as unknown as { fields: { after_meeting_group: { value: unknown; status: string; visibility: string } } };
+    expect(s.fields.after_meeting_group).toMatchObject({ value: "星光小組", status: "not_required", visibility: "public" });
+    expect((await suggest(m, "after_meeting_group", "星")).suggestions).toContain("星光小組"); // remembered as a related word
+    const sa = await member("g-sa", "管理");
+    db.raw.prepare("INSERT INTO staff_roles (member_id, role, granted_at) VALUES (?, 'super_admin', 'x')").run(sa.id);
+    expect((await call(sa, "GET", "/v1/vocab/suggestions?pool=upline_diamond&q=a")).status).toBe(200);
+  });
+
+  it("上手白金 and 會後會小組 list members with an approved rank of 白金 or above; 上手鑽石 only 鑽石 or above", async () => {
+    // Fixture ladder: add the rungs the rule looks up by label.
+    const opt = db.raw.prepare("INSERT INTO amway_options (field_key, value, label, sort_order) VALUES ('rank', ?, ?, ?)");
+    opt.run("platinum", "白金", 40); opt.run("emerald", "翡翠", 50); opt.run("diamond", "鑽石", 60); opt.run("crown", "皇冠", 70);
+    const asker = await member("g-asker", "提問者");
+    const pairs: [string, string, string][] = [["plat", "白金甲", "platinum"], ["emer", "翡翠乙", "emerald"], ["dia", "鑽石丙", "diamond"], ["crown", "皇冠丁", "crown"], ["low", "初階戊", "15"]];
+    const people: Record<string, M> = {};
+    for (const [sub, name, rank] of pairs) { people[sub] = await member("g-" + sub, name); await enable(people[sub]); rankRow(people[sub].id, rank); }
+    // not qualifying: rank not approved, hidden rank, Amway off, disabled, the asker themselves
+    const pending = await member("g-pend", "未審核"); await enable(pending); rankRow(pending.id, "crown", 0);
+    const hidden = await member("g-hid", "隱藏獎銜", ALL + " profile.visibility.write"); await enable(hidden); rankRow(hidden.id, "crown");
+    expect((await call(hidden, "PUT", "/v1/me/profile/visibility", { fields: { rank: "private" } })).status).toBe(200);
+    const off = await member("g-off", "沒開Amway"); rankRow(off.id, "crown");
+    const gone = await member("g-gone", "已停用"); await enable(gone); rankRow(gone.id, "crown"); db.raw.prepare("UPDATE members SET status = 'disabled' WHERE id = ?").run(gone.id);
+    await enable(asker); rankRow(asker.id, "crown");
+    const platinum = (await suggest(asker, "upline_platinum")).member_suggestions;
+    expect(platinum).toEqual(["白金甲", "皇冠丁", "翡翠乙", "鑽石丙"].sort((a, b) => a.localeCompare(b, "zh-Hant")));
+    expect((await suggest(asker, "after_meeting_group")).member_suggestions).toEqual(platinum);
+    expect((await suggest(asker, "upline_diamond")).member_suggestions).toEqual(["皇冠丁", "鑽石丙"].sort((a, b) => a.localeCompare(b, "zh-Hant")));
+    // typed characters narrow it; the merged list has the names first and the typed related words after
+    await put(people.plat!, "upline_platinum", "白金老師");
+    const r = await suggest(asker, "upline_platinum", "白金");
+    expect(r.member_suggestions).toEqual(["白金甲"]);
+    expect(r.suggestions).toEqual(["白金甲", "白金老師"]);
+    // other pools have no member names
+    expect(await suggest(asker, "job_title", "白")).not.toHaveProperty("member_suggestions");
+  });
+});
+
 describe("enable switch", () => {
   it("turns on and off at once without any confirmation; disabling keeps the data and pauses writes", async () => {
     const m = await member("g-a", "甲");
