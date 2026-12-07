@@ -182,7 +182,8 @@ export function registerSiteRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
   app.get(NOTIFICATIONS_PATH, async (c) => {
     const s = await currentSession(c, deps);
     if (!s) return c.redirect("/login?return_to=%2Fnotifications", 302);
-    return page(c, sitePage({ title: "站內通知", nav: await navFor(c, deps, NOTIFICATIONS_PATH), body: '<div id="app"><p class="help">載入中…</p></div>', script: ["/assets/common.js", "/assets/notifications.js"] }));
+    const nav = await navFor(c, deps, NOTIFICATIONS_PATH);
+    return page(c, sitePage({ title: "站內通知", nav, body: `<div id="app"${nav.staff ? ' data-staff="1"' : ""}><p class="help">載入中…</p></div>`, script: ["/assets/common.js", "/assets/notifications.js"] }));
   });
 
   app.get("/admin", async (c) => {

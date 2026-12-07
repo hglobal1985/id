@@ -427,6 +427,25 @@ describe("member center template (same layout as starry.phd)", () => {
     expect(html).toContain('<body class="admin">');
     for (const p of ["/my/edit", "/notifications", "/admin", "/apps", "/privacy"]) expect(await (await req(s, "GET", p)).text(), p).not.toMatch(/ style="/);
   });
+
+  it("page scripts never set an inline style and never use the browser's own confirm or prompt", async () => {
+    // Inline styles are blocked by the pages' own security policy (the text just loses its look); the browser's dialogs do not match
+    // the site and cannot ask for 「ok」 (HG.ask and HG.confirmDanger are the site's own).
+    for (const f of ["common.js", "me.js", "admin.js", "notifications.js", "share.js", "social.js"]) {
+      const js = await (await req(null, "GET", `/assets/${f}`)).text();
+      expect(js, f).not.toMatch(/\bstyle:\s*"/);
+      expect(js, f).not.toMatch(/setAttribute\("style"/);
+      expect(js, f).not.toMatch(/(^|[^.\w])(confirm|prompt)\(/);
+    }
+  });
+
+  it("the notifications page tells its script whether the member is staff, so only staff ask the back office", async () => {
+    const s = await person("s", "管理", ["reviewer"]);
+    const m = await person("m", "小明");
+    expect(await (await req(s, "GET", "/notifications")).text()).toContain('<div id="app" data-staff="1">');
+    expect(await (await req(m, "GET", "/notifications")).text()).toContain('<div id="app">');
+    expect(await (await req(null, "GET", "/assets/notifications.js")).text()).toContain('root.getAttribute("data-staff")');
+  });
 });
 
 describe("signed-in devices, sign out everywhere, download my data", () => {

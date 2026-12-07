@@ -129,7 +129,7 @@ export const ADMIN_JS = String.raw`
           ]));
         });
         var from = b.total ? f.offset + 1 : 0, to = f.offset + b.members.length;
-        out.appendChild(el("div", { class: "inline" }, [
+        out.appendChild(el("div", { class: "inline pair" }, [
           el("span", { class: "help", text: "第 " + from + "–" + to + " 位，共 " + b.total + " 位" }),
           el("button", { type: "button", class: "small", text: "上一頁", disabled: f.offset <= 0, onclick: function () { f.offset = Math.max(0, f.offset - 30); run(); } }),
           el("button", { type: "button", class: "small", text: "下一頁", disabled: to >= b.total, onclick: function () { f.offset += 30; run(); } })
@@ -146,7 +146,7 @@ export const ADMIN_JS = String.raw`
       filt.appendChild(pick("狀態", "status", [{ value: "active", label: "正常" }, { value: "disabled", label: "已停權" }]));
       filt.appendChild(pick("Amway", "amway", [{ value: "yes", label: "已勾選" }, { value: "no", label: "未勾選" }]));
       filt.appendChild(pick("國家", "country", tw(c.countries)));
-      filt.appendChild(el("div", { class: "inline" }, [el("button", { class: "primary", text: "查詢", onclick: function () { f.offset = 0; run(); } }), el("button", { text: "清除", onclick: function () { pane.textContent = ""; members(); } })]));
+      filt.appendChild(el("div", { class: "inline pair" }, [el("button", { class: "primary", text: "查詢", onclick: function () { f.offset = 0; run(); } }), el("button", { text: "清除", onclick: function () { pane.textContent = ""; members(); } })]));
     });
     pane.appendChild(card("查詢會員", [info, filt, out]));
     run();
@@ -263,12 +263,10 @@ export const ADMIN_JS = String.raw`
             tools.push(el("button", { type: "button", class: "small", text: "▼", "aria-label": "下移 " + x.term, disabled: i === terms.length - 1, onclick: function () { move(i, 1); } }));
           }
           tools.push(el("button", { class: "btn-edit", text: "編輯", onclick: function () {
-            var to = prompt("把「" + x.term + "」改成：", x.term); if (to === null || !to.trim() || to.trim() === x.term) return;
-            api("POST", "/v1/admin/vocab/" + cur + "/rename", { from: x.term, to: to.trim() }).then(done);
+            HG.ask("把「" + x.term + "」改成：", function (to) { if (to !== x.term) api("POST", "/v1/admin/vocab/" + cur + "/rename", { from: x.term, to: to }).then(done); }, { input: x.term, ok: "儲存" });
           } }));
           tools.push(el("button", { class: "danger", text: "刪除", onclick: function () {
-            if (!confirm("從建議中刪除「" + x.term + "」？（會員已填的內容不會被改）")) return;
-            api("POST", "/v1/admin/vocab/" + cur + "/delete", { term: x.term }).then(done);
+            HG.ask("從建議中刪除「" + x.term + "」？", function () { api("POST", "/v1/admin/vocab/" + cur + "/delete", { term: x.term }).then(done); }, { note: "會員已填的內容不會被改。", ok: "刪除", danger: true });
           } }));
           if (cur === "education_system") tools.push(el("button", { class: x.hglobal ? "primary" : "", text: x.hglobal ? "✓ 代表 H-Global1985" : "標示為 H-Global1985", onclick: function () {
             api("POST", "/v1/admin/vocab/education_system/hglobal", { term: x.term, hglobal: !x.hglobal }).then(done);
@@ -325,8 +323,9 @@ export const ADMIN_JS = String.raw`
           api("PUT", "/v1/admin/profile-layout", { order: order }).then(function (res) { say(box, res.status === 200, res.status === 200 ? "已儲存，全體會員立即套用" : errText(res)); });
         } }),
         el("button", { type: "button", text: "恢復預設順序", onclick: function () {
-          if (!confirm("恢復成系統預設的順序？")) return;
-          api("PUT", "/v1/admin/profile-layout", { order: null }).then(function (res) { if (res.status === 200) { pane.textContent = ""; layoutTab(); } else say(box, false, errText(res)); });
+          HG.confirmDanger("恢復成系統預設的順序？全體會員的資料頁、公開頁和各 App 會立刻改回預設順序，目前的排法不會保留。", function () {
+            api("PUT", "/v1/admin/profile-layout", { order: null }).then(function (res) { if (res.status === 200) { pane.textContent = ""; layoutTab(); } else say(box, false, errText(res)); });
+          });
         } }), box
       ]));
     });
@@ -374,8 +373,9 @@ export const ADMIN_JS = String.raw`
         var tools = [
           el("button", { type: "button", class: "small", text: x.badge_url ? "更換圖片" : "上傳圖片", onclick: function () { file.click(); } }),
           x.badge_url ? el("button", { type: "button", class: "small danger", text: "移除", onclick: function () {
-            if (!confirm("移除「" + x.label + "」的徽章？各 App 就不再顯示它。")) return;
-            api("DELETE", "/v1/admin/rank-badges/" + encodeURIComponent(x.value)).then(function (res) { if (res.status === 200) reload(); else say(box, false, errText(res)); });
+            HG.confirmDanger("移除「" + x.label + "」的徽章？圖片會刪除，所有 App 都不再顯示它。", function () {
+              api("DELETE", "/v1/admin/rank-badges/" + encodeURIComponent(x.value)).then(function (res) { if (res.status === 200) reload(); else say(box, false, errText(res)); });
+            }, "移除");
           } }) : null,
           file
         ];
@@ -429,13 +429,13 @@ export const ADMIN_JS = String.raw`
         var tools = [
           el("button", { type: "button", class: "small", text: "▲", "aria-label": "上移 " + p.name, disabled: i === 0, onclick: function () { swapWith(i - 1); } }),
           el("button", { type: "button", class: "small", text: "▼", "aria-label": "下移 " + p.name, disabled: i === list.length - 1, onclick: function () { swapWith(i + 1); } }),
-          el("button", { type: "button", class: "small", text: "改名", onclick: function () { var n = prompt("平台名稱：", p.name); if (n === null || !n.trim() || n.trim() === p.name) return; api("PUT", "/v1/admin/social-platforms/" + encodeURIComponent(p.key), { name: n.trim() }).then(done); } }),
+          el("button", { type: "button", class: "small", text: "改名", onclick: function () { HG.ask("平台名稱：", function (n) { if (n !== p.name) api("PUT", "/v1/admin/social-platforms/" + encodeURIComponent(p.key), { name: n }).then(done); }, { input: p.name, ok: "儲存" }); } }),
           el("button", { type: "button", class: "small", text: "換圖示", onclick: function () { file.click(); } }),
           p.uploaded_icon ? el("button", { type: "button", class: "small", text: "還原預設圖示", onclick: function () { api("DELETE", "/v1/admin/social-platforms/" + encodeURIComponent(p.key) + "/icon").then(done); } }) : null,
-          p.custom ? null : el("button", { type: "button", class: "small danger", text: "刪除", onclick: function () { if (!confirm("刪除「" + p.name + "」？（已建立的 " + p.links + " 個連結會保留）")) return; api("DELETE", "/v1/admin/social-platforms/" + encodeURIComponent(p.key)).then(done); } }),
+          p.custom ? null : el("button", { type: "button", class: "small danger", text: "刪除", onclick: function () { HG.confirmDanger("刪除「" + p.name + "」這個平台？刪除後無法復原；會員已建立的 " + p.links + " 個連結會保留，改顯示通用連結圖示。", function () { api("DELETE", "/v1/admin/social-platforms/" + encodeURIComponent(p.key)).then(done); }, "刪除"); } }),
           file
         ];
-        return el("div", { class: "row" }, [el("div", { class: "inline" }, [el("img", { class: "adm-ico", src: p.icon_url, alt: "" }), el("strong", { text: p.name }), el("span", { class: "help", text: p.links + " 個連結" + (p.custom ? "（會員自己上傳圖示）" : "") })]), el("div", { class: "inline" }, tools)]);
+        return el("div", { class: "row" }, [el("div", { class: "inline" }, [el("img", { class: "adm-ico", src: p.icon_url, alt: "" }), el("strong", { text: p.name }), el("span", { class: "help", text: p.links + " 個連結" + (p.custom ? "（會員自己上傳圖示）" : "") })]), el("div", { class: "inline tools" }, tools)]);
       }
       repaint();
       pane.appendChild(card1);
@@ -480,8 +480,8 @@ export const ADMIN_JS = String.raw`
   function reauthHandled(res) {
     var code = res && res.body && res.body.error && res.body.error.code;
     if (code === "reauth_required") { location.href = "/login?return_to=%2Fadmin"; return true; }
-    if (code === "passkey_required") { HG.confirmBox("這個動作需要確認是您本人：請用 passkey（指紋、臉部或手機解鎖）確認，確認後 10 分鐘內不必再確認。", "用 passkey 確認", function () { passkeyConfirm().then(function (ok) { if (ok) HG.toast("已確認，請再按一次剛才的動作"); }); }); return true; }
-    if (code === "passkey_setup_required") { HG.confirmBox("危險操作改用 passkey（指紋、臉部或手機解鎖）確認，不再重新登入 Google。請先建立一次 passkey（不必重新登入）。", "建立 passkey", function () { passkeyAdd("").then(function (ok) { if (ok) HG.toast("passkey 已建立，請再按一次剛才的動作"); }); }); return true; }
+    if (code === "passkey_required") { HG.ask("這個動作需要確認是您本人：請用 passkey（指紋、臉部或手機解鎖）確認，確認後 10 分鐘內不必再確認。", function () { passkeyConfirm().then(function (ok) { if (ok) HG.toast("已確認，請再按一次剛才的動作"); }); }, { ok: "用 passkey 確認" }); return true; }
+    if (code === "passkey_setup_required") { HG.ask("危險操作改用 passkey（指紋、臉部或手機解鎖）確認，不再重新登入 Google。請先建立一次 passkey（不必重新登入）。", function () { passkeyAdd("").then(function (ok) { if (ok) HG.toast("passkey 已建立，請再按一次剛才的動作"); }); }, { ok: "建立 passkey" }); return true; }
     return false;
   }
 
@@ -500,7 +500,7 @@ export const ADMIN_JS = String.raw`
         return el("span", { class: "inline" }, [btn, el("span", { text: label })]);
       }
       function pickDay(cur, set) {
-        return HG.dropdown({ options: DAYS.map(function (d, i) { return { value: String(i), label: d }; }), value: String(cur), block: true, onchange: function (v) { set(Number(v)); } });
+        return HG.dropdown({ options: DAYS.map(function (d, i) { return { value: String(i), label: d }; }), value: String(cur), block: true, onchange: function (v) { set(Number(v)); } }).el;
       }
       b.features.forEach(function (f) {
         var s = JSON.parse(JSON.stringify(f.settings)), box = m();
@@ -512,7 +512,7 @@ export const ADMIN_JS = String.raw`
           toggle("通知杜杜龍：Email", s.notify_email, function (v) { s.notify_email = v; })
         ];
         if (f.fields.indexOf("interval_minutes") >= 0) {
-          kids.push(el("div", { class: "row" }, [el("label", { text: "巡檢頻率" }), HG.dropdown({ options: b.limits.intervals.map(function (n) { return { value: String(n), label: "每 " + n + " 分鐘" }; }), value: String(s.interval_minutes), block: true, onchange: function (v) { s.interval_minutes = Number(v); } })]));
+          kids.push(el("div", { class: "row" }, [el("label", { text: "巡檢頻率" }), HG.dropdown({ options: b.limits.intervals.map(function (n) { return { value: String(n), label: "每 " + n + " 分鐘" }; }), value: String(s.interval_minutes), block: true, onchange: function (v) { s.interval_minutes = Number(v); } }).el]));
         }
         if (f.fields.indexOf("weekday") >= 0) kids.push(el("div", { class: "row" }, [el("label", { text: "星期幾執行（台北時間）" }), pickDay(s.weekday, function (v) { s.weekday = v; })]));
         if (f.fields.indexOf("keep") >= 0) {
@@ -835,11 +835,23 @@ export const ADMIN_JS = String.raw`
     var t = el("input", { type: "text", placeholder: "對象（會員識別碼）" }), out = el("div");
     function run() { api("GET", "/v1/admin/audit?limit=100" + (t.value ? "&target_id=" + encodeURIComponent(t.value) : "")).then(function (r) {
       out.textContent = "";
-      out.appendChild(el("table", {}, [el("tr", {}, ["時間", "操作人", "動作", "對象", "結果", "app"].map(function (h) { return el("th", { text: h }); }))].concat(r.body.entries.map(function (e) {
-        return el("tr", {}, [e.occurred_at, e.actor_type + (e.actor_id ? " " + e.actor_id.slice(0, 8) : ""), e.action, e.target_id ? e.target_id.slice(0, 8) : "", e.result, e.app_id || ""].map(function (v) { return el("td", { text: v }); }));
-      }))));
+      if (r.status !== 200) { out.appendChild(el("p", { class: "msg bad", text: errText(r) })); return; }
+      // One line per entry on a wide screen, two short lines on a phone (see .aud in the stylesheet). Ids are shortened; nothing personal is stored.
+      var RES = { success: "成功", denied: "拒絕", error: "錯誤" }, WHO = { member: "會員", staff: "管理員", system: "系統", app: "App" };
+      out.appendChild(el("div", { class: "aud aud-head" }, ["時間", "動作", "操作人", "對象", "結果", "App"].map(function (h) { return el("span", { text: h }); })));
+      if (!r.body.entries.length) out.appendChild(el("p", { class: "help", text: "沒有符合的紀錄。" }));
+      r.body.entries.forEach(function (e) {
+        out.appendChild(el("div", { class: "aud" }, [
+          el("span", { class: "aud-t", text: e.occurred_at.slice(5, 19).replace("T", " ") }),
+          el("span", { class: "aud-a", text: e.action }),
+          el("span", { "data-l": "操作人 ", text: (WHO[e.actor_type] || e.actor_type) + (e.actor_id ? " " + e.actor_id.slice(0, 8) : "") }),
+          el("span", { "data-l": "對象 ", text: e.target_id ? e.target_id.slice(0, 8) : "—" }),
+          el("span", { class: "aud-r " + e.result, text: RES[e.result] || e.result }),
+          el("span", { "data-l": "App ", text: e.app_id || "—" })
+        ]));
+      });
     }); }
-    pane.appendChild(card("稽核紀錄", [el("div", { class: "inline" }, [t, el("button", { text: "查詢", onclick: run })]), out]));
+    pane.appendChild(card("稽核紀錄", [el("p", { class: "help", text: "最近 100 筆，新的在上面。" }), el("div", { class: "inline" }, [t, el("button", { class: "primary", text: "查詢", onclick: run })]), out]));
     run();
   }
 
