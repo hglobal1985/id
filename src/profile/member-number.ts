@@ -52,6 +52,24 @@ export function publicId(e: MemberNumberEntry): string {
   return e.number.startsWith(e.country) ? e.number : `${e.country}${e.number}`;
 }
 
+/**
+ * 公開網址代碼的歷史規則（杜杜龍 2026-12-07）：會員的第一組編號（國碼或編號）被改掉時，
+ * 「改之前的代碼」要永久記住，舊網址才找得到同一位會員。代碼一律存大寫。
+ * 回傳要記下的舊代碼；沒有舊編號、或代碼其實沒變（例如只改了第二組編號、只差大小寫）時回 null。
+ */
+export function publicCode(e: MemberNumberEntry): string {
+  return publicId(e).toUpperCase();
+}
+
+export function retiredPublicCode(before: MemberNumberEntry | null | undefined, after: MemberNumberEntry | null | undefined): string | null {
+  if (!before) return null;
+  const old = publicCode(before);
+  return after && publicCode(after) === old ? null : old;
+}
+
+/** 同一條規則的資料庫寫法（member_numbers 的別名 n）：算出一列編號的公開網址代碼（大寫）。與 publicCode 必須一致，測試會比對。 */
+export const PUBLIC_CODE_SQL = "UPPER(CASE WHEN substr(n.number, 1, 2) = n.country THEN n.number ELSE n.country || n.number END)";
+
 export function entryKey(e: MemberNumberEntry): string {
   return `${e.country}:${e.number}`;
 }

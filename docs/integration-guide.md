@@ -227,6 +227,7 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - `POST /v1/apps/<app_id>/members/resolve-code`（服務 token），body `{"code":"TW9475831"}`：國碼二碼＋編號，大小寫不拘。回 `{"member_id":"…"}`；已綁定的夫妻共用同一編號時回 `{"member_ids":["…","…"]}`。查不到、格式不對、會員沒登入過這個 App 一律 `404`（不說原因）。每個 App 每分鐘 120 次（`429`）。
 - `members/lookup` 的 `fields` 可含 `public_code`（例如 `TW9475831`），用來把會員轉成網址。
 - 規則與中央公開頁相同（現役會員的第一組編號；公開網址任何人都能看到，沒有另外的同意開關）。中央不寫日誌也不稽核編號；App 不保存編號與代碼對照（只放記憶體、最多 10 分鐘）。檢查清單第 51 項。
+- **舊代碼永久有效（2026-12-09.5，所有 App 一體適用）**：會員改了國碼或會員編號後，舊代碼仍找得到同一位會員（不論改幾次）。`resolve-code` 先找目前代碼的會員；目前沒有人用這個代碼時才找以前用過它的會員，回 `200`、格式不變並多 `"moved": true`。App 收到 `moved: true` 要用 `members/lookup` 的 `public_code` 取得目前代碼，永久轉址（301／308）到新代碼網址；沒有 `moved` 照原樣顯示。舊代碼後來被別人當成目前編號時，以目前的主人為準。以前的會員仍須現役、登入過這個 App，否則 `404`；權限、流量限制、不落地的規定不變，App 不保存新舊對照。中央公開頁的舊網址也會轉到新網址。舊代碼存在 `public_code_history`（等同會員編號資料：不寫日誌與稽核內容、後台不顯示、刪除帳號時一起刪），從 2026-12-08 上線後才開始記錄，更早的變更無法補。檢查清單第 57 項。
 
 ## 6.27 會員職務指派（2026-12-07.1，所有 App 一體適用）
 - `PUT /v1/eligibility/members/{member_id}/profile`，**呼叫者本人的 Token**（`amway.read`，不用服務 token）。body 只送要改的欄位：`rank`（獎銜代碼，見 `GET /v1/amway/field-definitions` 的 `rank.options`）、`job_title`（字串陣列或單一字串）、`education_system`（文字）、`education_center`（必須是中央「地區教育中心」詞庫內的名稱）。`null` 或空值＝清空。

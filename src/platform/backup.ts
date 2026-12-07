@@ -7,6 +7,8 @@ import { taipeiParts } from "./error-digest";
 export const BACKUP_TABLES: Readonly<Record<string, readonly string[]>> = {
   members: ["id", "google_sub", "google_email", "google_email_verified", "display_name", "registration_country", "status", "avatar_source", "number_customized", "search_indexable", "created_at", "updated_at", "last_login_at"],
   member_numbers: ["member_id", "position", "country", "number", "updated_at"],
+  // 舊的公開網址代碼（等同會員編號資料）：還原後舊網址才繼續找得到人。
+  public_code_history: ["code", "member_id", "created_at"],
   member_apps: ["member_id", "app_id", "first_seen_at", "last_seen_at"],
   profile_field_values: ["member_id", "field_key", "value", "updated_at", "updated_by_app"],
   profile_visibility: ["member_id", "field_key", "visibility", "updated_at"],

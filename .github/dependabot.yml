@@ -14,6 +14,14 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # 這兩個大版本升級一定過不了檢查，所以不必每週再開 PR（健康檢查 2026-12-07）：
+      # typescript 留在 6 是給 lint 工具用的（型別檢查已經用 typescript7 這個別名跑 7）；
+      # @types/node 要跟著檢查實際使用的 Node 版本（22）。Node 或 lint 工具升級時再一起調整。
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

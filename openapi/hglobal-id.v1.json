@@ -1581,6 +1581,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "moved": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Present when the code is a former one: forward to the member's current code"
           }
         }
       }
@@ -10857,7 +10864,7 @@
           "platform"
         ],
         "summary": "Find the member behind a public address code such as TW9475831 (service token; the App must be allowed the public_code field)",
-        "description": "`code` is the two-letter country code followed by the member number (any letter case), the same code as the public page address. Returns `{member_id}` for one member or `{member_ids: [a, b]}` when a bound couple shares the number; only members who signed in to this App and are active. Not found is `404` (never says why). Nothing is logged or audited (the code is a member number). Needs `public_code` allowed for the App in 平台設定 (403 field_not_allowed). 120 calls a minute per App (429, `retry-after` 60). Use `members/lookup` with `public_code` to turn a member id back into a code.",
+        "description": "`code` is the two-letter country code followed by the member number (any letter case), the same code as the public page address. Returns `{member_id}` for one member or `{member_ids: [a, b]}` when a bound couple shares the number; only members who signed in to this App and are active. A code nobody uses now but a member used before changing their number (or country) still finds that member, for good, with `moved: true` added: forward to the address of the member's current code (from `members/lookup` with `public_code`), as a permanent redirect; a code that someone else uses now always belongs to its current owner. Old codes are remembered from 2026-12-08 on. Not found is `404` (never says why). Nothing is logged or audited (the code is a member number). Needs `public_code` allowed for the App in 平台設定 (403 field_not_allowed). 120 calls a minute per App (429, `retry-after` 60). Use `members/lookup` with `public_code` to turn a member id back into a code.",
         "security": [
           {
             "bearer": []

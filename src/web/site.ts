@@ -22,6 +22,7 @@ import { AMWAY_FIELDS } from "../amway/fields";
 import { approvedRankLabel, listOptions, readAmwayFields } from "../db/amway";
 import { nameSize, rankBadge, titleSize } from "./nav-text";
 import { readNumbers } from "../db/member-numbers";
+import { formerOwners } from "../db/member-data";
 import { publicId } from "../profile/member-number";
 import { loadLayout } from "../db/layout";
 import { amwayDefault, visibilityOf } from "../profile/visibility";
@@ -272,6 +273,12 @@ export function registerSiteRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     ]);
     let ids = (r.results ?? []).map((x) => x.member_id);
     const base = owner ? "/my" : "";
+    // 舊的公開網址代碼（會員改編號前的網址，杜杜龍 2026-12-07）：目前沒有人用這個代碼時，轉到以前那位會員現在的網址。
+    if (!ids.length) {
+      const former = await formerOwners(db, number);
+      const now = former.length ? (await readNumbers(db, former[0] as string))[0] : undefined;
+      if (now) return c.redirect(`${base}/${encodeURIComponent(publicId(now))}${new URL(c.req.url).search}`, 302);
+    }
     if (owner && !viewer) return c.redirect(`/login?return_to=${encodeURIComponent(`/my/${number}`)}`, 302);
     const [b, nav] = await Promise.all([ids.length === 1 ? getActiveBinding(db, ids[0] as string) : null, owner ? navFor(c, deps, "/my") : undefined]);
     if (b) ids = [b.initiator_id, otherSide(b, b.initiator_id)];
