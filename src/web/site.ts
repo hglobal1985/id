@@ -34,7 +34,7 @@ import { BLOCKS, BLOCK_PREFIX } from "../profile/layout";
 import { fieldDefinitions } from "../profile/definitions";
 import { blobBytes } from "../lib/blob";
 import { avatarKey, loadFile } from "../lib/files";
-import { badgeKey } from "../db/rank-badges";
+import { badgeObject } from "../db/rank-badges";
 
 type C = Context<AppBindings>;
 
@@ -137,7 +137,7 @@ export function registerSiteRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
   // can be cached for a year; a replaced picture gets a new version and with it a new address. Served as an image only.
   app.get("/badges/:file{[a-z0-9_]{1,40}\\.png}", async (c) => {
     const rank = c.req.param("file").slice(0, -4);
-    const o = await c.env.FILES?.get(badgeKey(rank));
+    const o = await badgeObject(c.env.DB, c.env.FILES, rank);
     if (!o) return c.body("Not found", 404);
     c.header("content-type", "image/png");
     c.header("cache-control", "public, max-age=31536000, immutable");
