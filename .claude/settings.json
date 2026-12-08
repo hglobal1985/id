@@ -1,4 +1,7 @@
 {
+  "permissions": {
+    "allow": ["mcp__Cloudflare_API__execute"]
+  },
   "hooks": {
     "SessionStart": [
       {
