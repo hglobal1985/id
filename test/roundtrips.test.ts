@@ -124,4 +124,36 @@ describe("database round trips do not grow with the number of rows", () => {
     expect(r.members[7]?.fields.upline_diamond).toBeNull();
     expect(calls).toBeLessThanOrEqual(4); // one batch per part of the ids (2 parts) + the audit entry, never one query per member
   });
+
+  it("members/lookup with rank, job_title, avatar and join_date: the same number of round trips, sent at once (2026-12-08)", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 100; i++) {
+      const m = await member("f" + i, "學員" + i);
+      db.raw.prepare("INSERT INTO member_apps (member_id, app_id, first_seen_at, last_seen_at) VALUES (?, 'learn', 'x', 'x')").run(m.id);
+      db.raw.prepare("UPDATE members SET amway_enabled = 1 WHERE id = ?").run(m.id);
+      db.raw.prepare("INSERT INTO amway_field_values (member_id, field_key, value, pending_value, status, value_approved, updated_at) VALUES (?, 'rank', ?, NULL, 'approved', 1, 'x')").run(m.id, JSON.stringify("crown"));
+      ids.push(m.id);
+    }
+    // Every database call waits 40 ms, like a database far away; calls sent together wait together.
+    const slow = (inner: D1Database): D1Database => {
+      const wait = <T>(v: T) => new Promise<T>((r) => setTimeout(() => r(v), 40));
+      const wrapSt = (st: ReturnType<D1Database["prepare"]>): ReturnType<D1Database["prepare"]> =>
+        ({ ...st, inner: st, bind: (...a: unknown[]) => wrapSt(st.bind(...a)), first: async (...a: unknown[]) => wait(await (st.first as (...x: unknown[]) => unknown)(...a)), all: async () => wait(await st.all()), run: async () => wait(await st.run()) }) as never;
+      return { prepare: (sql: string) => wrapSt(inner.prepare(sql)), batch: async (l: { inner?: unknown }[]) => wait(await inner.batch(l.map((x) => x.inner ?? x) as never)) } as unknown as D1Database;
+    };
+    const one = ["rank"];
+    const four = ["rank", "job_title", "avatar", "join_date"];
+    calls = 0;
+    await lookupMemberData(counting(db), "learn", "display", ids, one, "req", now);
+    const callsOne = calls;
+    calls = 0;
+    const r = await lookupMemberData(counting(db), "learn", "display", ids, four, "req", now);
+    expect(calls).toBe(callsOne); // more fields add statements inside the same batches, never another call
+    expect(r.members[3]?.fields).toMatchObject({ rank: "crown", job_title: null, join_date: null });
+    expect(r.members[3]?.rank_label).toBe("皇冠");
+    const t0 = Date.now();
+    await lookupMemberData(slow(db), "learn", "display", ids, four, "req", now);
+    // Member data, rank wording and badges together (one wait), then the audit entry (one wait): about 80 ms, not 160+.
+    expect(Date.now() - t0).toBeLessThan(130);
+  });
 });

@@ -287,3 +287,8 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 同一個名字只放在最高的一邊：皇冠大使 ＞ 上手鑽石 ＞ 上手白金。中央在每次記錄、新增、改名、合併關聯詞後自動搬移（次數一起加過去）；較低的欄位仍會建議較高詞庫的名字，較高的欄位不建議較低詞庫的名字。
 - 改名或合併較高詞庫的名字時，較低欄位裡會員填的同一個名字也會一起改。
 - App 照 `suggest` 呼叫 `GET /v1/vocab/suggestions`，不寫死 pool、不自己去重。檢查清單第 60 項。
+
+## 6.38 服務呼叫的速度（2026-12-09.9，所有 App 一體適用）
+- `members/lookup` 的 `fields` 可一次放多個已授權欄位（例如 `rank`、`job_title`、`avatar`、`join_date`）。中央的資料庫查詢次數固定、各部分同時送出（含獎銜名稱與徽章），不隨欄位數變慢。請一次讀齊，不要一個欄位打一次。限制：只要有一個欄位沒授權，整批回 403 `field_not_allowed`。
+- 服務端點（`POST /v1/service/token`、`members/lookup`、`members/resolve-code`、`contacts/lookup`、`POST /v1/vocab/suggestions`）回應帶 `Server-Timing: app;dur=<毫秒>`；新執行個體的第一個請求另加 `, cold`。只有總耗時，不含任何會員資料。
+- 換 Token 維持原本做法（有效 10 分鐘，重複使用到快過期）。中央量測換 Token 在資料庫附近的機房中位數約 60 毫秒，不另開簽章式呼叫（ADR 0046）。檢查清單第 61 項。

@@ -48,4 +48,4 @@ export interface StaffContext {
   stepupEpoch: number;
 }
 
-export type AppBindings = { Bindings: Env; Variables: { requestId: string; auth: AuthContext; staff: StaffContext } };
+export type AppBindings = { Bindings: Env; Variables: { requestId: string; auth: AuthContext; staff: StaffContext; coldInstance: boolean } };

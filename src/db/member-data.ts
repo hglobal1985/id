@@ -35,9 +35,12 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
   const part = Math.max(1, 95 - profileKeys.length);
   const byId = new Map<string, MemberData>();
   // Rank wording and badge picture come along (service tokens cannot read /v1/amway/field-definitions): two small queries per call, not per member.
+  // They are asked at the same time as the member data (one round trip, not two; 2026-12-08 speed request).
   const wantRank = fields.includes("rank");
-  const [rankLabels, rankBadges] = wantRank ? await Promise.all([listOptions(db), listBadges(db)]) : [null, null];
+  const rankInfo = wantRank ? Promise.all([listOptions(db), listBadges(db)]) : Promise.resolve([null, null] as const);
   const rankOf = (v: unknown): string | null => (typeof v === "string" ? v : v && typeof v === "object" && typeof (v as { option?: unknown }).option === "string" ? (v as { option: string }).option : null);
+  // Every chunk's statements are sent at once (the number of round trips does not grow with the fields or the chunks).
+  const chunks: { stmts: D1PreparedStatement[]; at: { profile: number; number: number; amway: number } }[] = [];
   for (let i = 0; i < unique.length; i += part) {
     const chunk = unique.slice(i, i + part);
     const q = chunk.map(() => "?").join(",");
@@ -63,7 +66,12 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
       at.amway = stmts.length;
       stmts.push(db.prepare(`SELECT member_id, ${AMWAY_ROW_COLUMNS} FROM amway_field_values WHERE member_id IN (${q})`).bind(...chunk));
     }
-    const res = await db.batch(stmts);
+    chunks.push({ stmts, at });
+  }
+  const [[rankLabels, rankBadges], ...results] = await Promise.all([rankInfo, ...chunks.map((ch) => db.batch(ch.stmts))]);
+  for (let ci = 0; ci < chunks.length; ci++) {
+    const at = chunks[ci]!.at;
+    const res = results[ci]!;
     const rows = (res[0]?.results ?? []) as unknown as { id: string; dn: string | null; av: string | null; amway: number }[];
     const profile = new Map<string, Map<string, unknown>>();
     for (const v of (at.profile >= 0 ? (res[at.profile]?.results ?? []) : []) as unknown as { member_id: string; field_key: string; value: string }[]) {

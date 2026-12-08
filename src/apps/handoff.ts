@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-09.8";
-export const HANDOFF_UPDATED = "2026-12-09 22:00（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-09.9";
+export const HANDOFF_UPDATED = "2026-12-10 12:00（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -101,6 +101,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 獎銜「無」：獎銜選項（含「無」）一律來自 GET /v1/amway/field-definitions 的 rank.options，不要自己複製或寫死。會員的值在 GET /v1/me/amway 的 fields.rank.value：null（從未填寫）與 \"none\"（選了「無」）兩種都代表「無」，App 要一視同仁；各 App 對「無」要顯示什麼文字由該 App 自己決定，不要回寫中央會員。",
     `   - 會員資料的使用範圍（杜杜龍 2026-11-13 決定）：會員的「公開／隱藏」開關只管對外的公開頁，**不限制寰宇生態系內的 App**。杜杜龍在後台「平台設定」替這款 App 勾選可使用的欄位（含會員設為隱藏的，所有基本資料與 Amway 欄位都可以勾），不必再問會員。App 用 POST ${origin}/v1/apps/<app_id>/members/lookup 讀取（服務 Token；{"member_ids":[最多 100 個，超過回 422],"fields":["欄位代碼"],"use":"process 或 display"}），只能讀在這款 App 登入過的會員、只能讀被勾選的欄位（沒勾回 403 field_not_allowed）；use=process 是只在你們伺服器內處理，use=display 是顯示給生態系內其他會員看。限制：只取功能需要的欄位；只放記憶體或必要的短暫快取，不長期保存、不寫日誌與分析工具；不可轉給寰宇生態系以外的任何人；需要審核的 Amway 欄位（獎銜、中心）只有已審核的才會回傳；對外公開頁（不屬於生態系的訪客）仍然只顯示會員設為公開的欄位。中央每次讀取都有稽核（App、筆數、欄位名稱、用途；不含內容）。會員本人在 App 內看自己的資料，仍用會員自己的 Token 讀 GET /v1/me/profile、GET /v1/me/amway。`,
     `   - 批次查詢與上手欄位（2026-11-20.2 新增，例如課程報名名單顯示學員的上手白金、上手鑽石）：欄位代碼 upline_platinum（上手白金）、upline_diamond（上手鑽石），型態是文字（會員自己填的名字，不是會員 ID，沒有「待審核」狀態），沒填或會員沒開 Amway 專區就是 null。與其他欄位一樣要杜杜龍在後台「平台設定」替這款 App 勾選，沒勾回 403 field_not_allowed。一次最多 100 個 member_id（超過回 422），回傳的 members 依請求順序排列、同一個 id 只出現一次；查不到的（沒在這款 App 登入過、已停用或已刪除）不會讓整批失敗，只列在 not_found。每個 App 每分鐘最多 120 次呼叫（429，retry-after 60），100 筆的呼叫中央只做固定幾次資料庫查詢（不隨人數增加）。名單頁請只讀「目前這一頁」、匯出時分批，結果只放記憶體或短暫快取，不寫資料庫與日誌。`,
+    "   - 【2026-12-09.9 服務呼叫的速度】(1) 一次讀多個欄位：members/lookup 的 fields 可以一次放任意多個已授權的欄位（例如 [\"rank\",\"job_title\",\"avatar\",\"join_date\"]），中央的資料庫查詢次數固定、各部分同時送出，不會因欄位多而變慢；請把同一批會員要用的欄位合成一次呼叫，不要每個欄位各打一次（也省每分鐘 120 次的額度）。唯一限制：只要有一個欄位沒授權，整批回 403 field_not_allowed（details.fields 列出是哪些），不會只回部分欄位。(2) 服務端點（POST service/token、members/lookup、members/resolve-code、contacts/lookup、POST vocab/suggestions）的回應都帶 Server-Timing 標頭：app;dur=<中央處理毫秒>，新的中央執行個體處理的第一個請求另加 , cold。App 可以把它記進自己的伺服器紀錄，用來分辨「中央處理時間」與「網路時間」（只記數字，不記會員資料）。(3) 服務 Token 的做法不變：照舊先換 Token（有效 10 分鐘），在同一個伺服器執行個體裡重複使用到快過期再換；多個查詢同時需要時共用同一次換發。中央量過換 Token 本身只要幾十毫秒，不另外開簽章式呼叫。",
     `   - 獎銜與獎章圖（2026-11-22.1 新增，例如公開清單上的分享者名片）：服務 Token 讀不了 GET /v1/amway/field-definitions（那支要會員的 amway.read），所以 members/lookup 的 fields 含 "rank" 時，每位會員會多回 rank_label（獎銜中文名稱，沒有已審核的獎銜為 null）與 rank_badge（{badge_url, badge:{width,height,art_top,art_bottom}}，該獎銜沒有圖為 null）；fields.rank 仍是選項代碼字串（例如 "r03"、"none"）。要杜杜龍在後台「平台設定」替這款 App 勾選 rank；沒勾回 403 field_not_allowed。獎章圖直接用 badge_url 顯示，不要自己存圖。會員沒開 Amway 專區或獎銜尚未審核通過時 fields.rank、rank_label、rank_badge 都是 null。杜杜龍 2026-11-22 決定：顯示他人名片的獎銜與獎章圖，不需要會員在分享前另外勾選同意，App 不要加這種勾選；是否顯示由 App 自己的畫面決定。`,
     `   - 用公開網址代碼找會員（2026-12-06.1 新增，例如會員個人頁 <你的網址>/TW9475831）：杜杜龍在「平台設定」替這款 App 勾選 public_code 欄位後，(1) POST ${origin}/v1/apps/<app_id>/members/resolve-code，body {"code":"TW9475831"}（國碼二碼＋編號，大小寫不拘），回 {"member_id":"…"}；同一編號是已綁定的夫妻時回 {"member_ids":["…","…"]}；查不到、格式不對、會員沒登入過這個 App 一律 404（不說原因），沒勾 public_code 回 403 field_not_allowed；(2) members/lookup 的 fields 可含 public_code，回傳公開網址代碼（國碼二碼＋編號，例如 TW9475831），用來把會員轉成網址。每個 App 每分鐘 120 次（429）。公開網址任何人都看得到，所以沿用中央公開頁同一套規則（現役會員的第一組編號）；中央不寫日誌也不稽核編號。App 不要保存編號或代碼對照，只放記憶體、最多 10 分鐘。`,
     "     【2026-12-09.5 舊代碼永久有效】會員改了國碼或會員編號之後，舊的公開網址代碼仍然找得到同一位會員（不論改了幾次；已經分享出去的網址與 QR code 不會失效）。resolve-code 先找「目前代碼」的會員，找到就照舊回傳；目前沒有人用這個代碼時，才找以前用過它的會員，回 200、格式不變（member_id 或 member_ids），並多一個欄位 \"moved\": true。App 收到 moved:true 要轉到新代碼的網址：用 members/lookup 的 public_code 取得這位會員目前的代碼，網頁用永久轉址（301／308）到 <你的網址>/<新代碼>，App 內則直接改開新代碼的頁面；沒有 moved 欄位就照原樣顯示。舊代碼後來被別人拿去當目前編號時，一律以目前的主人為準（不會回 moved）。以前的會員仍要是現役、登入過這個 App，否則照舊 404；權限（public_code 勾選）、流量限制、不落地的規定都不變，App 也不要自己保存新舊代碼對照。中央從 2026-12-08 上線後才開始記錄舊代碼，更早的編號變更沒有紀錄可補。",
@@ -291,7 +292,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "58. 全球獎銜（2026-12-09.6，三、6 與三、13）：獎銜變成 43 階，新增 10 個 g_ 開頭的「全球獎銜」，各排在原獎銜上一階、徽章與原獎銜相同（badge_url 照常讀）。檢查：App 沒有寫死獎銜清單、數量或代碼；獎銜下拉、排序、「某獎銜以上」都照 field-definitions 的順序或交給 min_rank；顯示名稱用 label。",
     "59. 會長自動可審核自己中心（2026-12-09.7，三、16）：會長不必另外指派審核員，就能看到並處理自己已審核中心的獎銜、中心申請（範圍與審核員相同，別中心回 403）。檢查：App 顯示「審核」入口的條件不要只看 reviewer，應改成「GET reviews 回 200」或職務含 reviewer／president／secretary／super_admin；403 的提示文字不要寫成「需要審核員」。",
     "60. 上手名字的關聯詞（2026-12-09.8，三、5）：會後會小組白金領導人的建議改照 field-definitions 的 suggest（現在是 upline_platinum），不要寫死 pool=after_meeting_group；同一個名字只放在最高的一邊（皇冠大使 ＞ 上手鑽石 ＞ 上手白金）由中央自動處理，App 不要自己保存或去重關聯詞。後台關聯詞管理若有寫死詞庫清單，拿掉「會後會小組白金領導人」。",
-    "61. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "61. 服務呼叫的速度（2026-12-09.9，三、11）：同一批會員要用的欄位合成一次 members/lookup（例如 rank、job_title、avatar、join_date 一起），不要一個欄位打一次；服務 Token 在同一個執行個體重複使用到快過期、同時的查詢共用一次換發；可選：把回應的 Server-Timing（app;dur=…）記進自己的伺服器紀錄，只記數字。",
+    "62. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }

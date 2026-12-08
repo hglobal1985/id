@@ -23,6 +23,10 @@ import { registerPlatformRoutes } from "./api/platform";
 import { registerPasskeyRoutes } from "./api/passkeys";
 import { registerEcoFeatureRoutes } from "./api/eco-features";
 import { HTTPException } from "hono/http-exception";
+import { serverTimingValue, serviceRoute } from "./lib/server-timing";
+
+/** False until this Worker instance served its first request. */
+let instanceWarm = false;
 
 const HealthSchema = z
   .object({
@@ -61,12 +65,28 @@ export function createApp(overrides: Partial<Deps> = {}) {
     const incoming = c.req.header("x-request-id");
     const requestId = incoming && /^[A-Za-z0-9._-]{1,64}$/.test(incoming) ? incoming : crypto.randomUUID();
     c.set("requestId", requestId);
+    // The first request a new Worker instance serves (for Server-Timing on the service endpoints).
+    c.set("coldInstance", !instanceWarm);
+    instanceWarm = true;
     await next();
     c.header("x-request-id", requestId);
     c.header("x-content-type-options", "nosniff");
     c.header("referrer-policy", "no-referrer");
     c.header("strict-transport-security", "max-age=31536000; includeSubDomains");
     if (!c.res.headers.has("content-security-policy")) c.header("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
+  });
+
+  // Server-Timing on the service-to-service endpoints (ADR 0046). One log line per call with the route name, the time and
+  // whether the Worker instance was new: no member data, no App id, nothing from the request.
+  app.use("/v1/*", async (c, next) => {
+    const route = serviceRoute(c.req.method, c.req.path);
+    if (!route) return next();
+    const cold = c.get("coldInstance");
+    const start = Date.now();
+    await next();
+    const ms = Date.now() - start;
+    c.res.headers.set("server-timing", serverTimingValue(ms, cold));
+    if (c.env?.ENVIRONMENT !== "test") console.log(JSON.stringify({ svc_timing: route, ms, cold, status: c.res.status }));
   });
 
   app.openapi(healthRoute, (c) =>
