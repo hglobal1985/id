@@ -1,6 +1,7 @@
 // Admin APIs for staff (super admin, secretary, reviewer) on the central site itself.
 // Authentication: the central sign-in session cookie (never app tokens). State-changing requests must come
 // from this origin (CSRF protection). Every action is checked against the role matrix and audited.
+import { rankEnglishName } from "../amway/rank-codes";
 import { kickDelivery } from "../webhooks/notify";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context, MiddlewareHandler } from "hono";
@@ -669,7 +670,7 @@ export function registerAdminRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
       listBadges(c.env.DB),
     ]);
     const issuer = resolveIssuer(c.env, c.req.url);
-    return c.json({ ranks: (ranks.results ?? []).map((r) => ({ value: r.value, label: r.label, ...(badges.get(r.value) ? badgeInfo(issuer, badges.get(r.value)!) : { badge_url: null, badge: null }) })), storage: !!c.env.FILES }, 200);
+    return c.json({ ranks: (ranks.results ?? []).map((r) => ({ value: r.value, label: r.label, label_en: rankEnglishName(r.value), ...(badges.get(r.value) ? badgeInfo(issuer, badges.get(r.value)!) : { badge_url: null, badge: null }) })), storage: !!c.env.FILES }, 200);
   });
 
   app.openapi(badgePutRoute, async (c) => {

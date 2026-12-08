@@ -151,6 +151,7 @@ describe("database round trips do not grow with the number of rows", () => {
     expect(calls).toBe(callsOne); // more fields add statements inside the same batches, never another call
     expect(r.members[3]?.fields).toMatchObject({ rank: "Crown", job_title: null, join_date: null });
     expect(r.members[3]?.rank_label).toBe("皇冠");
+    expect((r.members[3] as { rank_label_en?: string })?.rank_label_en).toBe("Crown");
     const t0 = Date.now();
     await lookupMemberData(slow(db), "learn", "display", ids, four, "req", now);
     // Member data, rank wording and badges together (one wait), then the audit entry (one wait): about 80 ms, not 160+.

@@ -184,32 +184,44 @@ describe("Server-Timing on the service endpoints (2026-12-08)", () => {
   });
 });
 
-import { LEGACY_RANK_CODES, currentRankCode } from "../src/amway/rank-codes";
+import { RANK_CODE_HISTORY, currentRankCode, rankEnglishName } from "../src/amway/rank-codes";
 import { evaluate } from "../src/eligibility/rules";
 import { getAmwayField, validateAmwayValue } from "../src/amway/fields";
 
 describe("official rank codes (杜杜龍 2026-12-08)", () => {
-  it("map every old code to a distinct official name; other codes stay as they are", () => {
-    const names = Object.values(LEGACY_RANK_CODES);
-    expect(names).toHaveLength(42);
-    expect(new Set(names).size).toBe(42);
-    for (const n of names) expect(n).toMatch(/^[A-Z][A-Za-z0-9]*$/);
+  it("map every earlier code to a distinct current code; other codes stay as they are", () => {
+    const codes = RANK_CODE_HISTORY.map(([, c]) => c);
+    expect(codes).toHaveLength(42);
+    expect(new Set(codes).size).toBe(42);
+    for (const c of codes) expect(c).toMatch(/^[A-Z][A-Za-z0-9]*(_[A-Za-z0-9]+)*$/);
     expect(currentRankCode("r15b")).toBe("Bronze");
-    expect(currentRankCode("g_f_crown_ambassador")).toBe("GARFoundersCrownAmbassador");
-    expect(currentRankCode("Bronze")).toBe("Bronze");
+    expect(currentRankCode("g_f_crown_ambassador")).toBe("GAR_Founders_Crown_Ambassador");
+    expect(currentRankCode("GARFoundersCrownAmbassador")).toBe("GAR_Founders_Crown_Ambassador"); // handoff 2026-12-09.10
+    expect(currentRankCode("Percent12Basic")).toBe("Percent_12_Basic");
+    expect(currentRankCode("Founders_Platinum")).toBe("Founders_Platinum");
     expect(currentRankCode("none")).toBe("none");
     expect(currentRankCode("toString")).toBe("toString");
   });
 
-  it("an old code sent by an App still works: min_rank and a rank value", () => {
-    const ladder = new Map([["Percent3", 2], ["FoundersPlatinum", 15], ["Diamond", 22]]);
-    const m = { amwayActive: true, hglobalVerified: true, approvedRank: "FoundersPlatinum" };
+  it("the front end name has spaces; the percent ranks read as percentages", () => {
+    expect(rankEnglishName("Founders_Platinum")).toBe("Founders Platinum");
+    expect(rankEnglishName("GAR_Founders_Crown_Ambassador")).toBe("GAR Founders Crown Ambassador");
+    expect(rankEnglishName("Bronze")).toBe("Bronze");
+    expect(rankEnglishName("Percent_3")).toBe("3%");
+    expect(rankEnglishName("Percent_12_Basic")).toBe("12% Basic");
+    expect(rankEnglishName("none")).toBeNull();
+  });
+
+  it("an earlier code sent by an App still works: min_rank and a rank value", () => {
+    const ladder = new Map([["Percent_3", 2], ["Founders_Platinum", 15], ["Diamond", 22]]);
+    const m = { amwayActive: true, hglobalVerified: true, approvedRank: "Founders_Platinum" };
     expect(evaluate({ audience: "hglobal_verified", min_rank: "f_platinum" }, m, ladder).allowed).toBe(true);
+    expect(evaluate({ audience: "hglobal_verified", min_rank: "FoundersPlatinum" }, m, ladder).allowed).toBe(true);
     expect(evaluate({ audience: "hglobal_verified", min_rank: "diamond" }, m, ladder)).toEqual({ allowed: false, reason: "rank_too_low" });
     const def = getAmwayField("rank")!;
-    const options = [{ value: "none", label: "無" }, { value: "Bronze", label: "15%銅章" }];
+    const options = [{ value: "none", label: "無" }, { value: "Bronze", label: "15%銅章" }, { value: "Percent_12_Basic", label: "12%初階" }];
     expect(validateAmwayValue(def, "r15b", options)).toEqual({ ok: true, value: "Bronze" });
-    expect(validateAmwayValue(def, "Bronze", options)).toEqual({ ok: true, value: "Bronze" });
+    expect(validateAmwayValue(def, "Percent12Basic", options)).toEqual({ ok: true, value: "Percent_12_Basic" });
     expect(validateAmwayValue(def, "r99", options)).toMatchObject({ ok: false, reason: "not_an_option" });
   });
 });

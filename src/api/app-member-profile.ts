@@ -73,7 +73,7 @@ const getRoute = createRoute({
   tags: ["eligibility"],
   summary: "Read one member's basic data as a 協助窗口 (same access rule as the PUT). The caller's own member token.",
   description:
-    "Same callers as the PUT: 超級管理員 and 總部秘書 (any active member), or a 協助窗口 for a member inside their scopes (never their own record). Returns member_id, display_name, legal_name, avatar_url, joined_at, education_center, rank, rank_label, education_system, upline_platinum, upline_diamond, after_meeting_group, join_date, job_title. No email, phone or member number. Amway fields are null when the member has the Amway area off. The calling App must have `display_name` ticked in the back office. Audited (caller, App, member).",
+    "Same callers as the PUT: 超級管理員 and 總部秘書 (any active member), or a 協助窗口 for a member inside their scopes (never their own record). Returns member_id, display_name, legal_name, avatar_url, joined_at, education_center, rank, rank_label, rank_label_en (official English name with spaces), education_system, upline_platinum, upline_diamond, after_meeting_group, join_date, job_title. No email, phone or member number. Amway fields are null when the member has the Amway area off. The calling App must have `display_name` ticked in the back office. Audited (caller, App, member).",
   security: [{ bearer: [] }],
   request: { params: z.object({ member_id: z.string().max(64) }) },
   responses: { 200: { description: "Member", content: json(z.record(z.string(), z.unknown())) }, 401: err("unauthenticated"), 403: err("forbidden / field_not_allowed"), 404: err("not_found") },
