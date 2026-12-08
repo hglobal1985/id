@@ -284,7 +284,7 @@ describe("member data for Apps (hidden fields included)", () => {
     expect((await allow(["legal_name", "phone", "education_system", "rank"])).status).toBe(200);
     r = await lookup([m.id], ["legal_name", "phone", "education_system", "rank"], "display");
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ members: [{ member_id: m.id, fields: { legal_name: "王小明", phone: "+886912345678", education_system: "其他體系", rank: null }, rank_label: null, rank_badge: null }], not_found: [] });
+    expect(await r.json()).toEqual({ members: [{ member_id: m.id, fields: { legal_name: "王小明", phone: "+886912345678", education_system: "其他體系", rank: null }, rank_label: null, rank_label_en: null, rank_badge: null }], not_found: [] });
     // a field the owner did not allow is still refused, and unknown fields are invalid
     expect((await lookup([m.id], ["birthday"])).status).toBe(403);
     expect((await lookup([m.id], ["nope"])).status).toBe(422);
@@ -382,12 +382,12 @@ describe("member data for Apps (hidden fields included)", () => {
   it("a reviewed Amway field counts only once approved; a non-Amway member gets null; more than 100 ids are refused", async () => {
     const { m, lookup, allow } = await setup();
     await allow(["rank", "education_center"]);
-    db.raw.prepare("INSERT OR REPLACE INTO amway_field_values (member_id, field_key, value, pending_value, status, value_approved, updated_at) VALUES (?, 'rank', '\"Percent3\"', NULL, 'not_required', 0, 'x')").run(m.id);
+    db.raw.prepare("INSERT OR REPLACE INTO amway_field_values (member_id, field_key, value, pending_value, status, value_approved, updated_at) VALUES (?, 'rank', '\"Percent_3\"', NULL, 'not_required', 0, 'x')").run(m.id);
     let r = (await (await lookup([m.id], ["rank"])).json()) as { members: { fields: { rank: unknown } }[] };
     expect(r.members[0]!.fields.rank).toBeNull(); // not approved
     db.raw.prepare("UPDATE amway_field_values SET value_approved = 1 WHERE member_id = ? AND field_key = 'rank'").run(m.id);
     r = (await (await lookup([m.id], ["rank"])).json()) as typeof r;
-    expect(r.members[0]!.fields.rank).toBe("Percent3");
+    expect(r.members[0]!.fields.rank).toBe("Percent_3");
     db.raw.prepare("UPDATE members SET amway_enabled = 0 WHERE id = ?").run(m.id);
     r = (await (await lookup([m.id], ["rank"])).json()) as typeof r;
     expect(r.members[0]!.fields.rank).toBeNull();

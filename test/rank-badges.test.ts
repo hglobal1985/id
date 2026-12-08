@@ -60,21 +60,23 @@ describe("badge_url in the rank options", () => {
     const rank = fields.find((f) => f.key === "rank")!.options!;
     expect(rank).toHaveLength(43);
     const nulls = rank.filter((o) => o.badge_url === null).map((o) => o.value).sort();
-    expect(nulls).toEqual(["none", "Percent3", "Percent6", "Percent9", "Percent12", "Percent12Basic", "Percent15", "Percent21"].sort());
+    expect(nulls).toEqual(["none", "Percent_3", "Percent_6", "Percent_9", "Percent_12", "Percent_12_Basic", "Percent_15", "Percent_21"].sort());
     expect(rank.filter((o) => o.badge_url).length).toBe(35);
     for (const o of rank.filter((x) => x.badge_url === null)) expect(o.badge).toBeNull();
-    const dd = rank.find((o) => o.value === "FoundersDoubleDiamond")!;
-    expect(dd).toMatchObject({ label: "創辦人雙鑽石", badge_url: `${ISSUER}/badges/FoundersDoubleDiamond.png?v=1`, badge: { width: 380, height: 720, art_top: 138, art_bottom: 594 } });
-    expect(rank.find((o) => o.value === "CrownAmbassador")?.badge).toEqual({ width: 380, height: 720, art_top: 32, art_bottom: 694 });
+    const dd = rank.find((o) => o.value === "Founders_Double_Diamond")!;
+    expect(dd).toMatchObject({ label: "創辦人雙鑽石", label_en: "Founders Double Diamond", badge_url: `${ISSUER}/badges/Founders_Double_Diamond.png?v=1`, badge: { width: 380, height: 720, art_top: 138, art_bottom: 594 } });
+    expect(rank.find((o) => o.value === "Crown_Ambassador")?.badge).toEqual({ width: 380, height: 720, art_top: 32, art_bottom: 694 });
+    expect(rank.find((o) => o.value === "Percent_12_Basic")).toMatchObject({ label: "12%初階", label_en: "12% Basic" });
+    expect(rank.find((o) => o.value === "none")).toMatchObject({ label_en: null });
     // 全球獎銜 (ADR 0044): one step above the original, the same picture and artwork range.
     const at = (v: string) => rank.findIndex((o) => o.value === v);
-    expect(at("GARExecutiveDiamond")).toBe(at("ExecutiveDiamond") + 1);
-    expect(at("FoundersExecutiveDiamond")).toBe(at("GARExecutiveDiamond") + 1);
-    expect(at("GARFoundersCrownAmbassador")).toBe(rank.length - 1);
-    expect(rank.find((o) => o.value === "GARCrownAmbassador")).toMatchObject({ label: "全球獎銜皇冠大使", badge_url: `${ISSUER}/badges/GARCrownAmbassador.png?v=1`, badge: { art_top: 32, art_bottom: 694 } });
+    expect(at("GAR_Executive_Diamond")).toBe(at("Executive_Diamond") + 1);
+    expect(at("Founders_Executive_Diamond")).toBe(at("GAR_Executive_Diamond") + 1);
+    expect(at("GAR_Founders_Crown_Ambassador")).toBe(rank.length - 1);
+    expect(rank.find((o) => o.value === "GAR_Crown_Ambassador")).toMatchObject({ label: "全球獎銜皇冠大使", badge_url: `${ISSUER}/badges/GAR_Crown_Ambassador.png?v=1`, badge: { art_top: 32, art_bottom: 694 } });
     expect(rank.find((o) => o.value === "Bronze")?.badge).toEqual({ width: 380, height: 720, art_top: 257, art_bottom: 463 });
     // Existing fields stay as they were: still value + label, in the same order.
-    expect(rank.slice(0, 2).map((o) => o.value)).toEqual(["none", "Percent3"]);
+    expect(rank.slice(0, 2).map((o) => o.value)).toEqual(["none", "Percent_3"]);
     const system = fields.find((f) => f.key === "education_system")?.options ?? [];
     for (const o of system) expect("badge_url" in o).toBe(false);
   });
@@ -82,8 +84,8 @@ describe("badge_url in the rank options", () => {
 
 describe("the public picture", () => {
   it("is served from R2 to anyone, cacheable for a year, as an image only", async () => {
-    r2.store.set("badges/FoundersDoubleDiamond.png", { bytes: png(380, 720), uploaded: new Date() });
-    const res = await app.request("/badges/FoundersDoubleDiamond.png?v=1", {}, env);
+    r2.store.set("badges/Founders_Double_Diamond.png", { bytes: png(380, 720), uploaded: new Date() });
+    const res = await app.request("/badges/Founders_Double_Diamond.png?v=1", {}, env);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");
     expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
@@ -92,19 +94,20 @@ describe("the public picture", () => {
     expect(new Uint8Array(await res.arrayBuffer()).length).toBe(33);
     // An address saved before the official codes (0047) still shows the picture.
     expect((await app.request("/badges/f_double_diamond.png?v=1", {}, env)).status).toBe(200);
+    expect((await app.request("/badges/FoundersDoubleDiamond.png?v=1", {}, env)).status).toBe(200);
     // A 全球獎銜 rank without its own picture shows its original's.
-    const g = await app.request("/badges/GARFoundersDoubleDiamond.png?v=1", {}, env);
+    const g = await app.request("/badges/GAR_Founders_Double_Diamond.png?v=1", {}, env);
     expect(g.status).toBe(200);
     expect(new Uint8Array(await g.arrayBuffer()).length).toBe(33);
-    expect((await app.request("/badges/GARCrown.png?v=1", {}, env)).status).toBe(404); // the original has no picture in R2 here
+    expect((await app.request("/badges/GAR_Crown.png?v=1", {}, env)).status).toBe(404); // the original has no picture in R2 here
     // 18% shows the 15%銅章 picture (杜杜龍 2026-12-08), even when an older picture of its own is still stored.
     r2.store.set("badges/Bronze.png", { bytes: png(380, 720, 7), uploaded: new Date() });
-    r2.store.set("badges/Percent18.png", { bytes: png(380, 720, 99), uploaded: new Date() });
-    const r18 = await app.request("/badges/Percent18.png?v=1", {}, env);
+    r2.store.set("badges/Percent_18.png", { bytes: png(380, 720, 99), uploaded: new Date() });
+    const r18 = await app.request("/badges/Percent_18.png?v=1", {}, env);
     expect(new Uint8Array(await r18.arrayBuffer()).length).toBe(40);
     expect((await app.request("/badges/nope.png", {}, env)).status).toBe(404);
     expect((await app.request("/badges/..%2Favatars%2Fx.png", {}, env)).status).toBe(404);
-    expect((await app.request("/badges/FoundersDoubleDiamond.png", {}, { ...env, FILES: undefined } as Env)).status).toBe(404);
+    expect((await app.request("/badges/Founders_Double_Diamond.png", {}, { ...env, FILES: undefined } as Env)).status).toBe(404);
   });
 });
 
@@ -113,30 +116,30 @@ describe("back office: upload, replace, remove", () => {
     const sa = await person("sa", ["super_admin"]);
     const sec = await person("sec", ["secretary"]);
     expect((await admin(sec, "GET", "/v1/admin/rank-badges")).status).toBe(403);
-    expect((await admin(sec, "PUT", "/v1/admin/rank-badges/Percent15?art_top=100&art_bottom=500", png(380, 720))).status).toBe(403);
+    expect((await admin(sec, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=100&art_bottom=500", png(380, 720))).status).toBe(403);
     const list = (await (await admin(sa, "GET", "/v1/admin/rank-badges")).json()) as { ranks: Opt[]; storage: boolean };
     expect(list.storage).toBe(true);
     expect(list.ranks.filter((r) => r.badge_url).length).toBe(35);
 
     // The bad ones.
-    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent15?art_top=100&art_bottom=500", png(380, 700))).status).toBe(422);
-    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent15?art_top=100&art_bottom=500", new TextEncoder().encode("<html>not a png at all, but long enough......"))).status).toBe(422);
-    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent15?art_top=500&art_bottom=100", png(380, 720))).status).toBe(422);
-    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent15?art_top=0&art_bottom=721", png(380, 720))).status).toBe(422);
-    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent15?art_top=100&art_bottom=500", png(380, 720, 257 * 1024))).status).toBe(413);
+    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=100&art_bottom=500", png(380, 700))).status).toBe(422);
+    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=100&art_bottom=500", new TextEncoder().encode("<html>not a png at all, but long enough......"))).status).toBe(422);
+    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=500&art_bottom=100", png(380, 720))).status).toBe(422);
+    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=0&art_bottom=721", png(380, 720))).status).toBe(422);
+    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=100&art_bottom=500", png(380, 720, 257 * 1024))).status).toBe(413);
     expect((await admin(sa, "PUT", "/v1/admin/rank-badges/nope?art_top=100&art_bottom=500", png(380, 720))).status).toBe(404);
     expect(r2.store.size).toBe(0);
 
     // A first picture for a rank without one.
-    let res = await admin(sa, "PUT", "/v1/admin/rank-badges/Percent15?art_top=120&art_bottom=600", png(380, 720));
+    let res = await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=120&art_bottom=600", png(380, 720));
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ saved: true, badge_url: `${ISSUER}/badges/Percent15.png?v=1`, badge: { art_top: 120, art_bottom: 600 } });
-    expect(r2.store.has("badges/Percent15.png")).toBe(true);
+    expect(await res.json()).toMatchObject({ saved: true, badge_url: `${ISSUER}/badges/Percent_15.png?v=1`, badge: { art_top: 120, art_bottom: 600 } });
+    expect(r2.store.has("badges/Percent_15.png")).toBe(true);
     // A replacement: same file name, new version, so the address changes and caches cannot serve the old one.
-    res = await admin(sa, "PUT", "/v1/admin/rank-badges/Percent15?art_top=130&art_bottom=610", png(380, 720));
-    expect(((await res.json()) as { badge_url: string }).badge_url).toBe(`${ISSUER}/badges/Percent15.png?v=2`);
+    res = await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=130&art_bottom=610", png(380, 720));
+    expect(((await res.json()) as { badge_url: string }).badge_url).toBe(`${ISSUER}/badges/Percent_15.png?v=2`);
     const m = await person("m");
-    expect((await rankOptions(m)).find((f) => f.key === "rank")!.options!.find((o) => o.value === "Percent15")).toMatchObject({ badge_url: `${ISSUER}/badges/Percent15.png?v=2`, badge: { art_top: 130, art_bottom: 610 } });
+    expect((await rankOptions(m)).find((f) => f.key === "rank")!.options!.find((o) => o.value === "Percent_15")).toMatchObject({ badge_url: `${ISSUER}/badges/Percent_15.png?v=2`, badge: { art_top: 130, art_bottom: 610 } });
 
     // A rank added later (by a migration) is managed the same way.
     db.raw.prepare("INSERT INTO amway_options (field_key, value, label, sort_order, active) VALUES ('rank', 'r27', '27%', 999, 1)").run();
@@ -144,10 +147,10 @@ describe("back office: upload, replace, remove", () => {
     expect((await admin(sa, "PUT", "/v1/admin/rank-badges/r27?art_top=10&art_bottom=700", png(380, 720))).status).toBe(200);
 
     // Remove: back to "no badge", the picture is gone.
-    expect((await admin(sa, "DELETE", "/v1/admin/rank-badges/Percent15")).status).toBe(200);
-    expect((await admin(sa, "DELETE", "/v1/admin/rank-badges/Percent15")).status).toBe(404);
-    expect(r2.store.has("badges/Percent15.png")).toBe(false);
-    expect((await rankOptions(m)).find((f) => f.key === "rank")!.options!.find((o) => o.value === "Percent15")?.badge_url).toBeNull();
+    expect((await admin(sa, "DELETE", "/v1/admin/rank-badges/Percent_15")).status).toBe(200);
+    expect((await admin(sa, "DELETE", "/v1/admin/rank-badges/Percent_15")).status).toBe(404);
+    expect(r2.store.has("badges/Percent_15.png")).toBe(false);
+    expect((await rankOptions(m)).find((f) => f.key === "rank")!.options!.find((o) => o.value === "Percent_15")?.badge_url).toBeNull();
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action IN ('rank_badge.save','rank_badge.remove')").get()?.n).toBe(4); // three saves and one removal
   });
 
@@ -157,24 +160,24 @@ describe("back office: upload, replace, remove", () => {
     const opt = async (v: string) => (await rankOptions(m)).find((f) => f.key === "rank")!.options!.find((o) => o.value === v);
     // Replacing the original gives the shared rank a new address too, with the new artwork range.
     expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Crown?art_top=60&art_bottom=660", png(380, 720))).status).toBe(200);
-    expect(await opt("GARCrown")).toMatchObject({ badge_url: `${ISSUER}/badges/GARCrown.png?v=2`, badge: { art_top: 60, art_bottom: 660 } });
-    expect((await app.request("/badges/GARCrown.png?v=2", {}, env)).status).toBe(200);
+    expect(await opt("GAR_Crown")).toMatchObject({ badge_url: `${ISSUER}/badges/GAR_Crown.png?v=2`, badge: { art_top: 60, art_bottom: 660 } });
+    expect((await app.request("/badges/GAR_Crown.png?v=2", {}, env)).status).toBe(200);
     // Its own picture: from then on it no longer follows.
-    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/GARCrown?art_top=50&art_bottom=670", png(380, 720, 5))).status).toBe(200);
-    expect(r2.store.has("badges/GARCrown.png")).toBe(true);
+    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/GAR_Crown?art_top=50&art_bottom=670", png(380, 720, 5))).status).toBe(200);
+    expect(r2.store.has("badges/GAR_Crown.png")).toBe(true);
     expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Crown?art_top=61&art_bottom=661", png(380, 720))).status).toBe(200);
-    expect(await opt("GARCrown")).toMatchObject({ badge_url: `${ISSUER}/badges/GARCrown.png?v=3`, badge: { art_top: 50, art_bottom: 670 } });
+    expect(await opt("GAR_Crown")).toMatchObject({ badge_url: `${ISSUER}/badges/GAR_Crown.png?v=3`, badge: { art_top: 50, art_bottom: 670 } });
     // Removing an original removes the badge of the rank that still shared it.
-    expect((await admin(sa, "DELETE", "/v1/admin/rank-badges/FoundersCrown")).status).toBe(200);
-    expect((await opt("GARFoundersCrown"))?.badge_url).toBeNull();
-    expect((await opt("GARCrown"))?.badge_url).toBe(`${ISSUER}/badges/GARCrown.png?v=3`);
+    expect((await admin(sa, "DELETE", "/v1/admin/rank-badges/Founders_Crown")).status).toBe(200);
+    expect((await opt("GAR_Founders_Crown"))?.badge_url).toBeNull();
+    expect((await opt("GAR_Crown"))?.badge_url).toBe(`${ISSUER}/badges/GAR_Crown.png?v=3`);
   });
 
   it("without the R2 gallery (local) an upload says so instead of pointing at a missing picture", async () => {
     const sa = await person("sa", ["super_admin"]);
     const noR2 = { ...env, FILES: undefined } as Env;
-    const res = await app.request("/v1/admin/rank-badges/Percent15?art_top=100&art_bottom=500", { method: "PUT", headers: { cookie: `__Host-hgid_session=${sa.cookie}`, origin: ISSUER, "content-type": "image/png" }, body: png(380, 720) }, noR2);
+    const res = await app.request("/v1/admin/rank-badges/Percent_15?art_top=100&art_bottom=500", { method: "PUT", headers: { cookie: `__Host-hgid_session=${sa.cookie}`, origin: ISSUER, "content-type": "image/png" }, body: png(380, 720) }, noR2);
     expect(res.status).toBe(503);
-    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM rank_badges WHERE value = 'Percent15'").get()?.n).toBe(0);
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM rank_badges WHERE value = 'Percent_15'").get()?.n).toBe(0);
   });
 });

@@ -16,6 +16,7 @@ import { loadLayout } from "../db/layout";
 import { badgeInfo, listBadges } from "../db/rank-badges";
 import { resolveIssuer } from "../oidc/config";
 import { AMWAY_FIELDS, HGLOBAL_CENTER_MESSAGE, HGLOBAL_CENTER_WORDS, amwayMissing, getAmwayField, isNone, isNotFixed, validateAmwayValue, type AmwayValue } from "../amway/fields";
+import { rankEnglishName } from "../amway/rank-codes";
 import { bearerAuth, missingScope } from "./auth";
 import { taipeiIso } from "../lib/time";
 
@@ -32,7 +33,7 @@ const definitionsRoute = createRoute({
   method: "get",
   path: "/v1/amway/field-definitions",
   tags: ["amway"],
-  summary: "Amway field definitions and option lists in the order the super admin set (cache up to 5 minutes). Rank options are in ladder order and each carries `badge_url` (the public absolute address of its badge picture, or null when the rank has none) and `badge` ({width, height, art_top, art_bottom}: the 380x720 canvas and where the artwork sits in it, or null). Apps only read these; they keep no badge gallery of their own.",
+  summary: "Amway field definitions and option lists in the order the super admin set (cache up to 5 minutes). Rank options are in ladder order; each `value` is the official English name with `_` (`Founders_Platinum`) and carries `label_en` (the same name with spaces for display, e.g. `Founders Platinum`; `12% Basic` for the percent ranks; null for none), `badge_url` (the public absolute address of its badge picture, or null when the rank has none) and `badge` ({width, height, art_top, art_bottom}: the 380x720 canvas and where the artwork sits in it, or null). Apps only read these; they keep no badge gallery of their own.",
   security,
   responses: { 200: { description: "Definitions", content: json(z.record(z.string(), z.unknown()).openapi("AmwayFieldDefinitions")) }, ...common },
 });
@@ -122,7 +123,7 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
       key === "rank"
         ? (options.get(key) ?? []).map((o) => {
             const b = badges.get(o.value);
-            return { ...o, ...(b ? badgeInfo(issuer, b) : { badge_url: null, badge: null }) };
+            return { ...o, label_en: rankEnglishName(o.value), ...(b ? badgeInfo(issuer, b) : { badge_url: null, badge: null }) };
           })
         : (options.get(key) ?? []);
     c.header("cache-control", "private, max-age=300");

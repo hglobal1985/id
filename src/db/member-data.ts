@@ -1,6 +1,7 @@
 // Members' data for Apps registered in the Hglobal ecosystem (ADR 0022). The member's 公開／隱藏 switch decides what the
 // public page shows; it does not limit the Apps of the ecosystem: an App reads any field the owner allowed it, for
 // members who signed in to that App. Every call is audited (App, count, field NAMES, use; never values).
+import { rankEnglishName } from "../amway/rank-codes";
 import { getAmwayField } from "../amway/fields";
 import { getFieldDefinition } from "../profile/definitions";
 import { AMWAY_ROW_COLUMNS, listOptions, toFieldRow, type FieldRow, type FieldRowRaw } from "./amway";
@@ -13,7 +14,7 @@ export const MEMBER_LOOKUP_MAX = 100;
 
 export type RankBadge = { badge_url: string; badge: { width: number; height: number; art_top: number; art_bottom: number } };
 /** `rank_label` and `rank_badge` are present only when `rank` was asked for (ADR 0034): null when the member has no approved rank or the rank has no picture. */
-export type MemberData = { member_id: string; fields: Record<string, unknown>; rank_label?: string | null; rank_badge?: RankBadge | null };
+export type MemberData = { member_id: string; fields: Record<string, unknown>; rank_label?: string | null; rank_label_en?: string | null; rank_badge?: RankBadge | null };
 
 const parse = (s: string | null): unknown => {
   try {
@@ -113,6 +114,7 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
         const code = rankOf(out.rank);
         const b = code ? rankBadges?.get(code) : undefined;
         entry.rank_label = code ? ((rankLabels?.get("rank") ?? []).find((o) => o.value === code)?.label ?? null) : null;
+        entry.rank_label_en = entry.rank_label ? rankEnglishName(code as string) : null;
         entry.rank_badge = b ? (badgeInfo(issuer, b) as RankBadge) : null;
       }
       byId.set(m.id, entry);

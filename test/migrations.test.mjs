@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LEGACY_RANK_CODES as RANK_CODES } from "../src/amway/rank-codes.ts";
+import { RANK_CODE_HISTORY } from "../src/amway/rank-codes.ts";
 
 // vite strips the "node:" prefix, so load the experimental sqlite module via require.
 const require = createRequire(import.meta.url);
@@ -52,16 +52,16 @@ describe("D1 migrations", () => {
     const shared = db.prepare("SELECT value, image_of, art_top, art_bottom FROM rank_badges WHERE image_of IS NOT NULL ORDER BY value").all();
     expect(shared).toHaveLength(11); // the 10 全球獎銜 ranks, and 18% showing the 15%銅章 picture (0045)
     for (const b of shared) {
-      expect(b.value).toBe(b.value === "Percent18" ? "Percent18" : `GAR${b.image_of}`);
-      if (b.value === "Percent18") expect(b.image_of).toBe("Bronze");
+      expect(b.value).toBe(b.value === "Percent_18" ? "Percent_18" : `GAR_${b.image_of}`);
+      if (b.value === "Percent_18") expect(b.image_of).toBe("Bronze");
       const o = db.prepare("SELECT art_top, art_bottom FROM rank_badges WHERE value = ?").get(b.image_of);
       expect([b.art_top, b.art_bottom]).toEqual([o.art_top, o.art_bottom]);
     }
     // 0047: every code is the official English name (the badge file names), listed in src/amway/rank-codes.ts.
     const codes = db.prepare("SELECT value FROM amway_options WHERE field_key = 'rank' ORDER BY sort_order").all().map((r) => r.value);
-    expect(codes).toEqual(["none", ...Object.values(RANK_CODES)]);
-    expect(codes.slice(7, 24)).toEqual(["Bronze", "Percent18", "Percent21", "SilverProducer", "GoldProducer", "Platinum", "Ruby", "FoundersPlatinum", "FoundersRuby",
-      "Pearl", "Sapphire", "FoundersSapphire", "Emerald", "FoundersEmerald", "Diamond", "FoundersDiamond", "ExecutiveDiamond"]);
+    expect(codes).toEqual(["none", ...RANK_CODE_HISTORY.map(([, code]) => code)]);
+    expect(codes.slice(7, 24)).toEqual(["Bronze", "Percent_18", "Percent_21", "Silver_Producer", "Gold_Producer", "Platinum", "Ruby", "Founders_Platinum", "Founders_Ruby",
+      "Pearl", "Sapphire", "Founders_Sapphire", "Emerald", "Founders_Emerald", "Diamond", "Founders_Diamond", "Executive_Diamond"]);
     expect(db.prepare("SELECT COUNT(*) AS n FROM rank_badges WHERE value NOT IN (SELECT value FROM amway_options WHERE field_key = 'rank')").get().n).toBe(0);
     // 「鑽石級以上」 was withdrawn in 0010.
     expect(db.prepare("SELECT COUNT(*) AS n FROM amway_options WHERE field_key = 'rank' AND value = 'diamond_plus'").get().n).toBe(0);
@@ -69,7 +69,7 @@ describe("D1 migrations", () => {
     db.close();
   });
 
-  it("0047 renames the rank codes members hold, wait for review with, and asked for", () => {
+  it("0047 and 0048 rename the rank codes members hold, wait for review with, and asked for", () => {
     const db = new DatabaseSync(":memory:");
     for (const f of files.filter((x) => Number(x.slice(0, 4)) < 47)) db.exec(readFileSync(join(dir, f), "utf8"));
     db.exec("INSERT INTO members (id, google_sub, status, created_at, updated_at) VALUES ('m1', 's1', 'active', 'x', 'x'), ('m2', 's2', 'active', 'x', 'x')");
@@ -85,6 +85,11 @@ describe("D1 migrations", () => {
       ["m2", "education_center", '"r03"', null],
       ["m2", "rank", '"none"', null],
     ]);
+    expect(db.prepare("SELECT requested_value FROM amway_review_requests").get().requested_value).toBe('"Bronze"');
+    expect(db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'rank_rename'").get().n).toBe(0);
+    // 0048: the words get "_" between them (Founders_Platinum); one-word codes stay.
+    db.exec(readFileSync(join(dir, files.find((x) => x.startsWith("0048"))), "utf8"));
+    expect(db.prepare("SELECT value, pending_value FROM amway_field_values WHERE member_id = 'm1'").get()).toEqual({ value: '"Founders_Platinum"', pending_value: '"GAR_Founders_Crown"' });
     expect(db.prepare("SELECT requested_value FROM amway_review_requests").get().requested_value).toBe('"Bronze"');
     expect(db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'rank_rename'").get().n).toBe(0);
     db.close();

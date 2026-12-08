@@ -380,7 +380,7 @@ export const ADMIN_JS = String.raw`
           file
         ];
         var pic = x.badge_url ? el("img", { class: "adm-badge", src: x.badge_url, alt: x.label + " 徽章" }) : el("div", { class: "adm-badge none", text: "無" });
-        return el("div", { class: "row vocab-row" }, [el("div", { class: "vocab-tools" }, tools), el("div", { class: "vocab-name" }, [el("strong", { text: x.label }), el("div", { class: "help", text: x.badge ? "圖案範圍 " + x.badge.art_top + "–" + x.badge.art_bottom + "（畫布 " + x.badge.width + "×" + x.badge.height + "）" : "沒有徽章" })]), pic]);
+        return el("div", { class: "row vocab-row" }, [el("div", { class: "vocab-tools" }, tools), el("div", { class: "vocab-name" }, [el("strong", { text: x.label }), el("div", { class: "help", text: "編號 " + x.value + (x.label_en ? "｜英文 " + x.label_en : "") }), el("div", { class: "help", text: x.badge ? "圖案範圍 " + x.badge.art_top + "–" + x.badge.art_bottom + "（畫布 " + x.badge.width + "×" + x.badge.height + "）" : "沒有徽章" })]), pic]);
       }
       pane.appendChild(el("h1", { text: "獎銜徽章" }));
       pane.appendChild(el("p", { class: "help", text: "每個獎銜的徽章圖，所有 App 都讀取這裡的圖（App 不自己存圖）。圖片要求：PNG、380×720、透明背景、不超過 256 KB；上傳時會自動量出圖案的上下範圍。沒有徽章的獎銜，App 不顯示徽章。新增獎銜後，請在這裡替它上傳徽章。" }));
