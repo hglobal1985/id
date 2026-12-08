@@ -3,6 +3,7 @@
 import { taipeiIso } from "../lib/time";
 import { auditStatement } from "./audit";
 import { dropFiles } from "../lib/files";
+import { currentRankCode } from "../amway/rank-codes";
 
 /** Every badge is drawn on the same canvas, so one scale fits every rank (a higher rank has a longer artwork). */
 export const BADGE_WIDTH = 380;
@@ -10,7 +11,7 @@ export const BADGE_HEIGHT = 720;
 export const BADGE_MAX_BYTES = 256 * 1024;
 
 export const badgeKey = (rank: string) => `badges/${rank}.png`;
-const CODE = /^[a-z0-9_]{1,40}$/;
+const CODE = /^[A-Za-z0-9_]{1,40}$/;
 export const isRankCode = (v: unknown): v is string => typeof v === "string" && CODE.test(v);
 
 export interface BadgeRow {
@@ -69,8 +70,9 @@ const audit = (db: D1Database, a: Actor, action: string, rank: string) =>
   auditStatement(db, { actorType: "staff", actorId: a.memberId, action, targetType: "rank_badge", targetId: rank, result: "success", requestId: a.requestId, detail: { rank } }, a.now);
 
 /** The R2 picture a rank shows: its own, or (for a rank that shares another rank's picture, ADR 0044) that rank's. */
-export async function badgeObject(db: D1Database, bucket: R2Bucket | undefined, rank: string): Promise<R2ObjectBody | null> {
+export async function badgeObject(db: D1Database, bucket: R2Bucket | undefined, code: string): Promise<R2ObjectBody | null> {
   if (!bucket) return null;
+  const rank = currentRankCode(code); // an address saved before 0047 (/badges/r15b.png) still shows the picture
   // A rank set to share another rank's picture shows that picture even if an older picture of its own is still stored
   // (杜杜龍 2026-12-08: 18% uses the 15%銅章 picture); uploading its own picture clears image_of again.
   const row = await db.prepare("SELECT image_of FROM rank_badges WHERE value = ? AND image_of IS NOT NULL").bind(rank).first<{ image_of: string }>();

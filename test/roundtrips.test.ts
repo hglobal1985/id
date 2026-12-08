@@ -131,7 +131,7 @@ describe("database round trips do not grow with the number of rows", () => {
       const m = await member("f" + i, "學員" + i);
       db.raw.prepare("INSERT INTO member_apps (member_id, app_id, first_seen_at, last_seen_at) VALUES (?, 'learn', 'x', 'x')").run(m.id);
       db.raw.prepare("UPDATE members SET amway_enabled = 1 WHERE id = ?").run(m.id);
-      db.raw.prepare("INSERT INTO amway_field_values (member_id, field_key, value, pending_value, status, value_approved, updated_at) VALUES (?, 'rank', ?, NULL, 'approved', 1, 'x')").run(m.id, JSON.stringify("crown"));
+      db.raw.prepare("INSERT INTO amway_field_values (member_id, field_key, value, pending_value, status, value_approved, updated_at) VALUES (?, 'rank', ?, NULL, 'approved', 1, 'x')").run(m.id, JSON.stringify("Crown"));
       ids.push(m.id);
     }
     // Every database call waits 40 ms, like a database far away; calls sent together wait together.
@@ -149,7 +149,7 @@ describe("database round trips do not grow with the number of rows", () => {
     calls = 0;
     const r = await lookupMemberData(counting(db), "learn", "display", ids, four, "req", now);
     expect(calls).toBe(callsOne); // more fields add statements inside the same batches, never another call
-    expect(r.members[3]?.fields).toMatchObject({ rank: "crown", job_title: null, join_date: null });
+    expect(r.members[3]?.fields).toMatchObject({ rank: "Crown", job_title: null, join_date: null });
     expect(r.members[3]?.rank_label).toBe("皇冠");
     const t0 = Date.now();
     await lookupMemberData(slow(db), "learn", "display", ids, four, "req", now);

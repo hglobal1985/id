@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { LEGACY_RANK_CODES as RANK_CODES } from "../src/amway/rank-codes.ts";
 
 // vite strips the "node:" prefix, so load the experimental sqlite module via require.
 const require = createRequire(import.meta.url);
@@ -51,14 +52,41 @@ describe("D1 migrations", () => {
     const shared = db.prepare("SELECT value, image_of, art_top, art_bottom FROM rank_badges WHERE image_of IS NOT NULL ORDER BY value").all();
     expect(shared).toHaveLength(11); // the 10 全球獎銜 ranks, and 18% showing the 15%銅章 picture (0045)
     for (const b of shared) {
-      expect(b.value).toBe(b.value === "r18" ? "r18" : `g_${b.image_of}`);
-      if (b.value === "r18") expect(b.image_of).toBe("r15b");
+      expect(b.value).toBe(b.value === "Percent18" ? "Percent18" : `GAR${b.image_of}`);
+      if (b.value === "Percent18") expect(b.image_of).toBe("Bronze");
       const o = db.prepare("SELECT art_top, art_bottom FROM rank_badges WHERE value = ?").get(b.image_of);
       expect([b.art_top, b.art_bottom]).toEqual([o.art_top, o.art_bottom]);
     }
+    // 0047: every code is the official English name (the badge file names), listed in src/amway/rank-codes.ts.
+    const codes = db.prepare("SELECT value FROM amway_options WHERE field_key = 'rank' ORDER BY sort_order").all().map((r) => r.value);
+    expect(codes).toEqual(["none", ...Object.values(RANK_CODES)]);
+    expect(codes.slice(7, 24)).toEqual(["Bronze", "Percent18", "Percent21", "SilverProducer", "GoldProducer", "Platinum", "Ruby", "FoundersPlatinum", "FoundersRuby",
+      "Pearl", "Sapphire", "FoundersSapphire", "Emerald", "FoundersEmerald", "Diamond", "FoundersDiamond", "ExecutiveDiamond"]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM rank_badges WHERE value NOT IN (SELECT value FROM amway_options WHERE field_key = 'rank')").get().n).toBe(0);
     // 「鑽石級以上」 was withdrawn in 0010.
     expect(db.prepare("SELECT COUNT(*) AS n FROM amway_options WHERE field_key = 'rank' AND value = 'diamond_plus'").get().n).toBe(0);
     expect(db.prepare("SELECT COUNT(*) AS n FROM members").get().n).toBe(0);
+    db.close();
+  });
+
+  it("0047 renames the rank codes members hold, wait for review with, and asked for", () => {
+    const db = new DatabaseSync(":memory:");
+    for (const f of files.filter((x) => Number(x.slice(0, 4)) < 47)) db.exec(readFileSync(join(dir, f), "utf8"));
+    db.exec("INSERT INTO members (id, google_sub, status, created_at, updated_at) VALUES ('m1', 's1', 'active', 'x', 'x'), ('m2', 's2', 'active', 'x', 'x')");
+    const put = db.prepare("INSERT INTO amway_field_values (member_id, field_key, value, pending_value, status, updated_at) VALUES (?, ?, ?, ?, 'pending', 'x')");
+    put.run("m1", "rank", '"f_platinum"', '"g_f_crown"');
+    put.run("m2", "rank", '"none"', null);
+    put.run("m2", "education_center", '"r03"', null); // not a rank field: left alone
+    db.exec(`INSERT INTO amway_review_requests (id, member_id, field_key, requested_value, status, created_at) VALUES ('q1', 'm1', 'rank', '"r15b"', 'pending', 'x')`);
+    db.exec(readFileSync(join(dir, files.find((x) => x.startsWith("0047"))), "utf8"));
+    const v = db.prepare("SELECT member_id, field_key, value, pending_value FROM amway_field_values ORDER BY member_id, field_key").all();
+    expect(v.map((r) => [r.member_id, r.field_key, r.value, r.pending_value])).toEqual([
+      ["m1", "rank", '"FoundersPlatinum"', '"GARFoundersCrown"'],
+      ["m2", "education_center", '"r03"', null],
+      ["m2", "rank", '"none"', null],
+    ]);
+    expect(db.prepare("SELECT requested_value FROM amway_review_requests").get().requested_value).toBe('"Bronze"');
+    expect(db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'rank_rename'").get().n).toBe(0);
     db.close();
   });
 

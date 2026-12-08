@@ -292,3 +292,10 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - `members/lookup` 的 `fields` 可一次放多個已授權欄位（例如 `rank`、`job_title`、`avatar`、`join_date`）。中央的資料庫查詢次數固定、各部分同時送出（含獎銜名稱與徽章），不隨欄位數變慢。請一次讀齊，不要一個欄位打一次。限制：只要有一個欄位沒授權，整批回 403 `field_not_allowed`。
 - 服務端點（`POST /v1/service/token`、`members/lookup`、`members/resolve-code`、`contacts/lookup`、`POST /v1/vocab/suggestions`）回應帶 `Server-Timing: app;dur=<毫秒>`；新執行個體的第一個請求另加 `, cold`。只有總耗時，不含任何會員資料。
 - 換 Token 維持原本做法（有效 10 分鐘，重複使用到快過期）。中央量測換 Token 在資料庫附近的機房中位數約 60 毫秒，不另開簽章式呼叫（ADR 0046）。檢查清單第 61 項。
+
+## 6.39 獎銜代碼改成官方英文名稱（2026-12-09.10，所有 App 一體適用）
+- 每個獎銜的代碼改成官方英文名稱，寫法與徽章圖檔名相同（ADR 0047）：`Bronze`（15%銅章）、`SilverProducer`、`GoldProducer`、`Platinum`、`Ruby`、`FoundersPlatinum`、`FoundersRuby`、`Pearl`、`Sapphire`、`FoundersSapphire`、`Emerald`、`FoundersEmerald`、`Diamond`、`FoundersDiamond`、`ExecutiveDiamond`、`FoundersExecutiveDiamond`、`DoubleDiamond`、`FoundersDoubleDiamond`、`TripleDiamond`、`FoundersTripleDiamond`、`Crown`、`FoundersCrown`、`CrownAmbassador`、`FoundersCrownAmbassador`。
+- 沒有官方英文的用 `Percent` 開頭：`Percent3`、`Percent6`、`Percent9`、`Percent12`、`Percent12Basic`（12%初階）、`Percent15`、`Percent18`、`Percent21`。全球獎銜在前面加 `GAR`（例如 `GARExecutiveDiamond`、`GARFoundersCrownAmbassador`）。「無」仍是 `none`。
+- 舊代碼對照：`r03`→`Percent3` … `r15b`→`Bronze` … `r21`→`Percent21`；`silver`→`SilverProducer`、`gold`→`GoldProducer`；`f_` 開頭改成 `Founders` 開頭、`g_` 開頭改成 `GAR` 開頭；其他照英文名稱（完整對照在 `src/amway/rank-codes.ts` 與串接指令三、6）。
+- 中央已把會員資料、審核申請、徽章索引都換成新代碼，回應一律是新代碼。過渡期間 App 送舊代碼（`min_rank`、`rank` 的值、審核修改的 `value`），中央仍會自動換成新代碼；舊的徽章網址也仍可顯示。
+- App 要做的事：把自己資料庫存過的獎銜代碼（例如內容的 `min_rank`、快取的會員獎銜）照對照表換掉；程式不寫死任何代碼；代碼有分大小寫，比對時不轉小寫。檢查清單第 62 項。
