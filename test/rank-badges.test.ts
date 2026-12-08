@@ -54,14 +54,14 @@ const rankOptions = async (p: { token: string }) => {
 };
 
 describe("badge_url in the rank options", () => {
-  it("34 of the 43 rank options have a badge, the other 9 are null; other option lists are untouched", async () => {
+  it("35 of the 43 rank options have a badge, the other 8 are null; other option lists are untouched", async () => {
     const m = await person("m");
     const fields = await rankOptions(m);
     const rank = fields.find((f) => f.key === "rank")!.options!;
     expect(rank).toHaveLength(43);
     const nulls = rank.filter((o) => o.badge_url === null).map((o) => o.value).sort();
-    expect(nulls).toEqual(["none", "r03", "r06", "r09", "r12", "r12a", "r15", "r18", "r21"].sort());
-    expect(rank.filter((o) => o.badge_url).length).toBe(34);
+    expect(nulls).toEqual(["none", "r03", "r06", "r09", "r12", "r12a", "r15", "r21"].sort());
+    expect(rank.filter((o) => o.badge_url).length).toBe(35);
     for (const o of rank.filter((x) => x.badge_url === null)) expect(o.badge).toBeNull();
     const dd = rank.find((o) => o.value === "f_double_diamond")!;
     expect(dd).toMatchObject({ label: "創辦人雙鑽石", badge_url: `${ISSUER}/badges/f_double_diamond.png?v=1`, badge: { width: 380, height: 720, art_top: 138, art_bottom: 594 } });
@@ -95,6 +95,11 @@ describe("the public picture", () => {
     expect(g.status).toBe(200);
     expect(new Uint8Array(await g.arrayBuffer()).length).toBe(33);
     expect((await app.request("/badges/g_crown.png?v=1", {}, env)).status).toBe(404); // the original has no picture in R2 here
+    // 18% shows the 15%銅章 picture (杜杜龍 2026-12-08), even when an older picture of its own is still stored.
+    r2.store.set("badges/r15b.png", { bytes: png(380, 720, 7), uploaded: new Date() });
+    r2.store.set("badges/r18.png", { bytes: png(380, 720, 99), uploaded: new Date() });
+    const r18 = await app.request("/badges/r18.png?v=1", {}, env);
+    expect(new Uint8Array(await r18.arrayBuffer()).length).toBe(40);
     expect((await app.request("/badges/nope.png", {}, env)).status).toBe(404);
     expect((await app.request("/badges/..%2Favatars%2Fx.png", {}, env)).status).toBe(404);
     expect((await app.request("/badges/f_double_diamond.png", {}, { ...env, FILES: undefined } as Env)).status).toBe(404);
@@ -109,7 +114,7 @@ describe("back office: upload, replace, remove", () => {
     expect((await admin(sec, "PUT", "/v1/admin/rank-badges/r15?art_top=100&art_bottom=500", png(380, 720))).status).toBe(403);
     const list = (await (await admin(sa, "GET", "/v1/admin/rank-badges")).json()) as { ranks: Opt[]; storage: boolean };
     expect(list.storage).toBe(true);
-    expect(list.ranks.filter((r) => r.badge_url).length).toBe(34);
+    expect(list.ranks.filter((r) => r.badge_url).length).toBe(35);
 
     // The bad ones.
     expect((await admin(sa, "PUT", "/v1/admin/rank-badges/r15?art_top=100&art_bottom=500", png(380, 700))).status).toBe(422);

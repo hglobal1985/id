@@ -49,9 +49,10 @@ describe("D1 migrations", () => {
     expect(orders).toEqual(Array.from({ length: 43 }, (_, i) => (i + 1) * 10));
     // Each 全球獎銜 rank shows its original's badge picture.
     const shared = db.prepare("SELECT value, image_of, art_top, art_bottom FROM rank_badges WHERE image_of IS NOT NULL ORDER BY value").all();
-    expect(shared).toHaveLength(10);
+    expect(shared).toHaveLength(11); // the 10 全球獎銜 ranks, and 18% showing the 15%銅章 picture (0045)
     for (const b of shared) {
-      expect(b.value).toBe(`g_${b.image_of}`);
+      expect(b.value).toBe(b.value === "r18" ? "r18" : `g_${b.image_of}`);
+      if (b.value === "r18") expect(b.image_of).toBe("r15b");
       const o = db.prepare("SELECT art_top, art_bottom FROM rank_badges WHERE value = ?").get(b.image_of);
       expect([b.art_top, b.art_bottom]).toEqual([o.art_top, o.art_bottom]);
     }
