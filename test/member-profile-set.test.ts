@@ -61,15 +61,15 @@ describe("who may change what", () => {
     const m = await person("m", "阿甲", { center: "新竹 122" });
     const far = await person("far", "遠方", { center: "南京" });
     const t = await appToken(rev);
-    const r = await put(t, m, { rank: "diamond", job_title: ["講師", "教練"] });
+    const r = await put(t, m, { rank: "Diamond", job_title: ["講師", "教練"] });
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ member_id: m, fields: { rank: "diamond", job_title: ["講師", "教練"] }, changed: ["rank", "job_title"] });
-    expect(amwayValue(m, "rank")).toEqual({ value: "diamond", approved: true });
+    expect(await r.json()).toEqual({ member_id: m, fields: { rank: "Diamond", job_title: ["講師", "教練"] }, changed: ["rank", "job_title"] });
+    expect(amwayValue(m, "rank")).toEqual({ value: "Diamond", approved: true });
     expect(titles(m)).toEqual(["講師", "教練"]);
-    expect(((await (await put(t, m, { rank: "diamond" })).json()) as { changed: string[] }).changed).toEqual([]); // nothing new
+    expect(((await (await put(t, m, { rank: "Diamond" })).json()) as { changed: string[] }).changed).toEqual([]); // nothing new
     // other center and themselves are refused
-    expect((await put(t, far, { rank: "diamond" })).status).toBe(403);
-    expect((await put(t, rev, { rank: "diamond" })).status).toBe(403);
+    expect((await put(t, far, { rank: "Diamond" })).status).toBe(403);
+    expect((await put(t, rev, { rank: "Diamond" })).status).toBe(403);
     // all eight fields are allowed inside the scope; the center must still be in the vocabulary
     expect((await put(t, m, { education_center: "不存在" })).status).toBe(422);
     expect((await put(t, m, { education_system: "別的", join_date: "2020-05-06", upline_platinum: "王小明" })).status).toBe(200);
@@ -82,7 +82,7 @@ describe("who may change what", () => {
     const nobody = await person("n", "一般會員", { center: "新竹 122" });
     const sound = await person("s", "音控", { roles: ["sound"], center: "新竹 122" });
     const m = await person("m", "阿甲", { center: "新竹 122" });
-    for (const who of [pending, nobody, sound]) expect((await put(await appToken(who), m, { rank: "diamond" })).status).toBe(403);
+    for (const who of [pending, nobody, sound]) expect((await put(await appToken(who), m, { rank: "Diamond" })).status).toBe(403);
     expect(amwayValue(m, "rank")).toBeNull();
     // no token → 401
     expect((await app.request(`/v1/eligibility/members/${m}/profile`, { method: "PUT", headers: { "content-type": "application/json" }, body: "{}" }, env)).status).toBe(401);
@@ -92,9 +92,9 @@ describe("who may change what", () => {
     const sa = await person("sa", "超管", { roles: ["super_admin"] });
     const sec = await person("sec", "秘書", { roles: ["secretary"] });
     const m = await person("m", "阿甲", { center: "新竹 122" });
-    let r = await put(await appToken(sa), m, { rank: "diamond", job_title: "總監", education_system: "其他體系", education_center: "南京" });
+    let r = await put(await appToken(sa), m, { rank: "Diamond", job_title: "總監", education_system: "其他體系", education_center: "南京" });
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ member_id: m, fields: { rank: "diamond", job_title: ["總監"], education_system: "其他體系", education_center: "南京" }, changed: ["education_system", "education_center", "rank", "job_title"].sort((a, b) => ["rank", "education_system", "education_center", "job_title"].indexOf(a) - ["rank", "education_system", "education_center", "job_title"].indexOf(b)) });
+    expect(await r.json()).toEqual({ member_id: m, fields: { rank: "Diamond", job_title: ["總監"], education_system: "其他體系", education_center: "南京" }, changed: ["education_system", "education_center", "rank", "job_title"].sort((a, b) => ["rank", "education_system", "education_center", "job_title"].indexOf(a) - ["rank", "education_system", "education_center", "job_title"].indexOf(b)) });
     expect(amwayValue(m, "education_center")).toEqual({ value: "南京", approved: true });
     r = await put(await appToken(sec), m, { rank: null });
     expect(r.status).toBe(200);
@@ -107,7 +107,7 @@ describe("validation, notification and audit", () => {
     const sa = await person("sa", "超管", { roles: ["super_admin"] });
     const m = await person("m", "阿甲", { center: "新竹 122" });
     const t = await appToken(sa);
-    let r = await put(t, m, { rank: "diamond", education_center: "不存在的中心" });
+    let r = await put(t, m, { rank: "Diamond", education_center: "不存在的中心" });
     expect(r.status).toBe(422);
     expect(((await r.json()) as { error: { details: { reason: string } } }).error.details.reason).toBe("not_in_vocabulary");
     expect(amwayValue(m, "rank")).toBeNull(); // the valid rank was not saved either
@@ -117,15 +117,15 @@ describe("validation, notification and audit", () => {
     expect((await put(t, m, {})).status).toBe(422);
     expect((await put(t, m, { phone: "1" })).status).toBe(422);
     expect((await put(t, m, { job_title: "長".repeat(60) })).status).toBe(422);
-    expect((await put(t, crypto.randomUUID(), { rank: "diamond" })).status).toBe(404);
+    expect((await put(t, crypto.randomUUID(), { rank: "Diamond" })).status).toBe(404);
     const gone = await person("gone", "停用", { status: "disabled" });
-    expect((await put(t, gone, { rank: "diamond" })).status).toBe(404);
+    expect((await put(t, gone, { rank: "Diamond" })).status).toBe(404);
   });
 
   it("is audited without names or emails, notifies the member and queues the webhook event", async () => {
     const sa = await person("sa", "超管", { roles: ["super_admin"] });
     const m = await person("m", "阿甲", { center: "新竹 122" });
-    await put(await appToken(sa), m, { rank: "diamond", job_title: ["講師"] });
+    await put(await appToken(sa), m, { rank: "Diamond", job_title: ["講師"] });
     const rows = db.raw.prepare("SELECT actor_id, app_id, target_id, result, detail, action FROM audit_log WHERE action IN ('member_profile.set','profile.field.update','amway.review.adjust')").all() as { actor_id: string; app_id: string | null; target_id: string; detail: string; action: string }[];
     expect(rows.find((x) => x.action === "member_profile.set")).toMatchObject({ actor_id: sa, app_id: "learn", target_id: m });
     expect(rows.find((x) => x.action === "profile.field.update")).toMatchObject({ actor_id: sa, target_id: m });

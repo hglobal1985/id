@@ -183,3 +183,33 @@ describe("Server-Timing on the service endpoints (2026-12-08)", () => {
     expect(serverTimingValue(3, true)).toBe("app;dur=3, cold");
   });
 });
+
+import { LEGACY_RANK_CODES, currentRankCode } from "../src/amway/rank-codes";
+import { evaluate } from "../src/eligibility/rules";
+import { getAmwayField, validateAmwayValue } from "../src/amway/fields";
+
+describe("official rank codes (杜杜龍 2026-12-08)", () => {
+  it("map every old code to a distinct official name; other codes stay as they are", () => {
+    const names = Object.values(LEGACY_RANK_CODES);
+    expect(names).toHaveLength(42);
+    expect(new Set(names).size).toBe(42);
+    for (const n of names) expect(n).toMatch(/^[A-Z][A-Za-z0-9]*$/);
+    expect(currentRankCode("r15b")).toBe("Bronze");
+    expect(currentRankCode("g_f_crown_ambassador")).toBe("GARFoundersCrownAmbassador");
+    expect(currentRankCode("Bronze")).toBe("Bronze");
+    expect(currentRankCode("none")).toBe("none");
+    expect(currentRankCode("toString")).toBe("toString");
+  });
+
+  it("an old code sent by an App still works: min_rank and a rank value", () => {
+    const ladder = new Map([["Percent3", 2], ["FoundersPlatinum", 15], ["Diamond", 22]]);
+    const m = { amwayActive: true, hglobalVerified: true, approvedRank: "FoundersPlatinum" };
+    expect(evaluate({ audience: "hglobal_verified", min_rank: "f_platinum" }, m, ladder).allowed).toBe(true);
+    expect(evaluate({ audience: "hglobal_verified", min_rank: "diamond" }, m, ladder)).toEqual({ allowed: false, reason: "rank_too_low" });
+    const def = getAmwayField("rank")!;
+    const options = [{ value: "none", label: "無" }, { value: "Bronze", label: "15%銅章" }];
+    expect(validateAmwayValue(def, "r15b", options)).toEqual({ ok: true, value: "Bronze" });
+    expect(validateAmwayValue(def, "Bronze", options)).toEqual({ ok: true, value: "Bronze" });
+    expect(validateAmwayValue(def, "r99", options)).toMatchObject({ ok: false, reason: "not_an_option" });
+  });
+});

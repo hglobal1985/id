@@ -6,6 +6,7 @@
 // fills in a regional center has the center and the rank reviewed, and only for those members does the center field offer
 // its own vocabulary.
 
+import { currentRankCode } from "./rank-codes";
 import { normTerm } from "../vocab/terms";
 import { isValidIsoDate } from "../profile/definitions";
 
@@ -113,8 +114,10 @@ export function validateAmwayValue(def: AmwayFieldDef, raw: unknown, options: Op
     }
     case "select": {
       if (typeof raw !== "string") return { ok: false, reason: "type", message: "格式不正確" };
-      if (!has(raw)) return { ok: false, reason: "not_an_option", message: "請從選項中選擇" };
-      return { ok: true, value: raw };
+      // A rank sent with its old code (before 0047) is stored under its official code.
+      const v = def.key === "rank" ? currentRankCode(raw) : raw;
+      if (!has(v)) return { ok: false, reason: "not_an_option", message: "請從選項中選擇" };
+      return { ok: true, value: v };
     }
     case "select_or_custom": {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, reason: "type", message: "格式不正確" };

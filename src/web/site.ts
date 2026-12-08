@@ -135,7 +135,7 @@ export function registerSiteRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
 
   // Rank badge pictures (ADR 0027): public, the same for every member and App. The address carries ?v=<version>, so the picture
   // can be cached for a year; a replaced picture gets a new version and with it a new address. Served as an image only.
-  app.get("/badges/:file{[a-z0-9_]{1,40}\\.png}", async (c) => {
+  app.get("/badges/:file{[A-Za-z0-9_]{1,40}\\.png}", async (c) => {
     const rank = c.req.param("file").slice(0, -4);
     const o = await badgeObject(c.env.DB, c.env.FILES, rank);
     if (!o) return c.body("Not found", 404);
