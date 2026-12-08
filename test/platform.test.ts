@@ -270,6 +270,8 @@ describe("member data for Apps (hidden fields included)", () => {
     const secret = ((await (await req(sa, "POST", "/v1/admin/apps/learn/service-secret")).json()) as { client_secret: string }).client_secret;
     const t = ((await (await req(null, "POST", "/v1/service/token", { app_id: "learn", client_secret: secret })).json()) as { access_token: string }).access_token;
     const lookup = (ids: string[], fields: string[], useAs = "process") => req(null, "POST", "/v1/apps/learn/members/lookup", { member_ids: ids, fields, use: useAs }, { authorization: `Bearer ${t}` });
+    // Server-Timing: the central time only (2026-12-08); nothing else in it.
+    expect((await lookup([], ["display_name"])).headers.get("server-timing")).toMatch(/^app;dur=[0-9.]+(, cold)?$/);
     const allow = (fields: string[]) => req(sa, "PUT", "/v1/admin/apps/learn", { name: "寰宇行動大學", member_data_fields: fields });
     return { sa, m, lookup, allow };
   }

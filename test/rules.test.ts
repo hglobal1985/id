@@ -168,3 +168,18 @@ describe("upline name ladder (杜杜龍 2026-12-07)", () => {
     expect(resolvePool("nope")).toBeNull();
   });
 });
+
+describe("Server-Timing on the service endpoints (2026-12-08)", () => {
+  it("names the service routes without the App id and only sends the total time", async () => {
+    const { serviceRoute, serverTimingValue } = await import("../src/lib/server-timing");
+    expect(serviceRoute("POST", "/v1/service/token")).toBe("token");
+    expect(serviceRoute("POST", "/v1/apps/learn/members/lookup")).toBe("members.lookup");
+    expect(serviceRoute("POST", "/v1/apps/learn/members/resolve-code")).toBe("members.resolve-code");
+    expect(serviceRoute("POST", "/v1/apps/learn/contacts/lookup")).toBe("contacts.lookup");
+    expect(serviceRoute("POST", "/v1/vocab/suggestions")).toBe("vocab.suggest");
+    expect(serviceRoute("GET", "/v1/vocab/suggestions")).toBeNull();
+    expect(serviceRoute("GET", "/v1/me")).toBeNull();
+    expect(serverTimingValue(12.345, false)).toBe("app;dur=12.3");
+    expect(serverTimingValue(3, true)).toBe("app;dur=3, cold");
+  });
+});
