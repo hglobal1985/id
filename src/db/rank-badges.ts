@@ -71,10 +71,11 @@ const audit = (db: D1Database, a: Actor, action: string, rank: string) =>
 /** The R2 picture a rank shows: its own, or (for a rank that shares another rank's picture, ADR 0044) that rank's. */
 export async function badgeObject(db: D1Database, bucket: R2Bucket | undefined, rank: string): Promise<R2ObjectBody | null> {
   if (!bucket) return null;
-  const own = await bucket.get(badgeKey(rank));
-  if (own) return own;
+  // A rank set to share another rank's picture shows that picture even if an older picture of its own is still stored
+  // (杜杜龍 2026-12-08: 18% uses the 15%銅章 picture); uploading its own picture clears image_of again.
   const row = await db.prepare("SELECT image_of FROM rank_badges WHERE value = ? AND image_of IS NOT NULL").bind(rank).first<{ image_of: string }>();
-  return row && isRankCode(row.image_of) ? bucket.get(badgeKey(row.image_of)) : null;
+  if (row && isRankCode(row.image_of)) return bucket.get(badgeKey(row.image_of));
+  return bucket.get(badgeKey(rank));
 }
 
 /** The rank must be an existing 獎銜 option. */
