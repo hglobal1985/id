@@ -681,7 +681,7 @@ export function registerAdminRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
           // Only this set's own picture; `fallback` marks a rank that shows the default set's picture because this set has none.
           const own = g.rows.get(`${set}\u0000${r.value}`);
           const dflt = own ? null : g.rows.get(`${g.defaultSet}\u0000${r.value}`);
-          return { value: r.value, label: r.label, label_en: rankEnglishName(r.value), ...(own ? badgeInfo(issuer, g, own) : { badge_url: null, badge: null }), fallback: dflt ? badgeInfo(issuer, g, dflt).badge_url : null };
+          return { value: r.value, label: r.label, label_en: rankEnglishName(r.value), ...(own ? badgeInfo(issuer, g, own) : { badge_url: null, badge: null }), fallback: dflt ? badgeInfo(issuer, g, dflt).badge_url : null, fallback_badge: dflt ? badgeInfo(issuer, g, dflt).badge : null };
         }),
         storage: !!c.env.FILES,
       },
