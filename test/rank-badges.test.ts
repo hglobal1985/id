@@ -128,7 +128,7 @@ describe("badge_url in the rank options", () => {
     for (const o of rank.filter((x) => x.badge_url === null)) expect(o.badge).toBeNull();
     const dd = rank.find((o) => o.value === "Founders_Double_Diamond")!;
     expect(dd).toMatchObject({ label: "創辦人雙鑽石", label_en: "Founders Double Diamond", badge_url: `${ISSUER}/badges/${PHOTO}/Founders_Double_Diamond.png?v=1`, badge: { set: PHOTO, width: 1033, height: 1117, art_top: 98, art_bottom: 955, ref_height: 1392 } });
-    expect(rank.find((o) => o.value === "Crown_Ambassador")?.badge).toEqual({ set: PHOTO, width: 801, height: 1001, art_top: 70, art_bottom: 861, art_left: 100, art_right: 679, plate_width: 442, plate_display: 34, ref_height: 1392 });
+    expect(rank.find((o) => o.value === "Crown_Ambassador")?.badge).toEqual({ set: PHOTO, width: 801, height: 1001, art_top: 70, art_bottom: 861, art_left: 100, art_right: 679, plate_width: 442, plate_display: 34, full_left: 72, full_top: 64, full_right: 714, full_bottom: 892, ref_height: 1392 });
     expect(rank.find((o) => o.value === "Percent_12_Basic")).toMatchObject({ label: "12%初階", label_en: "12% Basic" });
     expect(rank.find((o) => o.value === "none")).toMatchObject({ label_en: null });
     // 全球獎銜 (ADR 0044): one step above the original, the same picture and artwork range.
@@ -137,7 +137,7 @@ describe("badge_url in the rank options", () => {
     expect(at("Founders_Executive_Diamond")).toBe(at("GAR_Executive_Diamond") + 1);
     expect(at("GAR_Founders_Crown_Ambassador")).toBe(rank.length - 1);
     expect(rank.find((o) => o.value === "GAR_Crown_Ambassador")).toMatchObject({ label: "全球獎銜皇冠大使", badge_url: `${ISSUER}/badges/${PHOTO}/GAR_Crown_Ambassador.png?v=1`, badge: { art_top: 70, art_bottom: 861 } });
-    expect(rank.find((o) => o.value === "Bronze")?.badge).toEqual({ set: PHOTO, width: 685, height: 685, art_top: 146, art_bottom: 481, art_left: 104, art_right: 569, plate_width: 443, plate_display: 34, ref_height: 1392 });
+    expect(rank.find((o) => o.value === "Bronze")?.badge).toEqual({ set: PHOTO, width: 685, height: 685, art_top: 146, art_bottom: 481, art_left: 104, art_right: 569, plate_width: 443, plate_display: 34, full_left: 58, full_top: 91, full_right: 627, full_bottom: 512, ref_height: 1392 });
     // Existing fields stay as they were: still value + label, in the same order.
     expect(rank.slice(0, 2).map((o) => o.value)).toEqual(["none", "Percent_3"]);
     const system = fields.find((f) => f.key === "education_system")?.options ?? [];
@@ -246,6 +246,11 @@ describe("back office: upload, replace, remove (per set)", () => {
     expect((await rankOpts(m)).find((o) => o.value === "Percent_15")?.badge).toMatchObject({ plate_width: 250 });
     await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=130&art_bottom=610&art_left=20&art_right=350&plate_width=9999", png(380, 720));
     expect((await rankOpts(m)).find((o) => o.value === "Percent_15")?.badge).toMatchObject({ plate_width: 330 });
+    // full_* (the range including the soft shadow): kept when it wraps the artwork inside the picture; otherwise it equals the artwork range.
+    await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=130&art_bottom=610&art_left=20&art_right=350&full_left=10&full_top=125&full_right=362&full_bottom=626", png(380, 720));
+    expect((await rankOpts(m)).find((o) => o.value === "Percent_15")?.badge).toMatchObject({ full_left: 10, full_top: 125, full_right: 362, full_bottom: 626 });
+    await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=130&art_bottom=610&art_left=20&art_right=350&full_left=30&full_top=125&full_right=362&full_bottom=626", png(380, 720));
+    expect((await rankOpts(m)).find((o) => o.value === "Percent_15")?.badge).toMatchObject({ full_left: 20, full_top: 130, full_right: 350, full_bottom: 610 });
 
     // A rank added later (by a migration) is managed the same way.
     db.raw.prepare("INSERT INTO amway_options (field_key, value, label, sort_order, active) VALUES ('rank', 'r27', '27%', 999, 1)").run();
@@ -258,7 +263,7 @@ describe("back office: upload, replace, remove (per set)", () => {
     expect(r2.store.has(`badges/${PHOTO}/Percent_15.png`)).toBe(false);
     expect(r2.store.has(`badges/${FLAT}/Percent_15.png`)).toBe(true);
     expect((await rankOpts(m)).find((o) => o.value === "Percent_15")?.badge_url).toBeNull();
-    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action IN ('rank_badge.save','rank_badge.remove')").get()?.n).toBe(7); // four saves and one removal
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action IN ('rank_badge.save','rank_badge.remove')").get()?.n).toBe(9); // four saves and one removal
   });
 
   it("a 全球獎銜 rank follows its original's picture in the same set until it gets its own", async () => {

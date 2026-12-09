@@ -3363,7 +3363,7 @@
         "tags": [
           "amway"
         ],
-        "summary": "Amway field definitions and option lists in the order the super admin set (cache up to 5 minutes). Rank options are in ladder order; each `value` is the official English name with `_` (`Founders_Platinum`) and carries `label_en` (the same name with spaces for display, e.g. `Founders Platinum`; `12% Basic` for the percent ranks; null for none), `badge_url` (the public absolute address of its badge picture, or null when the rank has none) and `badge` ({set, width, height, art_top, art_bottom, art_left, art_right, plate_width, plate_display, ref_height}: the picture's own size, where the artwork sits in it (top, bottom, left and right edge; Apps show only the artwork, ADR 0049), the badge's own width along its tilted edge and how wide that is shown for its set on the App base width 48 (ADR 0051), and the tallest picture of its badge set, or null) for the calling member's badge set (`badge_set`); `badges` gives the same for every set in set order (`[{set, badge_url, badge}]`, null where that set has no picture). Top level `badge_set` (the member's set) and `badge_sets` (every set, default first marked). Apps only read these; they keep no badge gallery of their own.",
+        "summary": "Amway field definitions and option lists in the order the super admin set (cache up to 5 minutes). Rank options are in ladder order; each `value` is the official English name with `_` (`Founders_Platinum`) and carries `label_en` (the same name with spaces for display, e.g. `Founders Platinum`; `12% Basic` for the percent ranks; null for none), `badge_url` (the public absolute address of its badge picture, or null when the rank has none) and `badge` ({set, width, height, art_top, art_bottom, art_left, art_right, plate_width, plate_display, ref_height}: the picture's own size, where the artwork sits in it (top, bottom, left and right edge; Apps show only the artwork, ADR 0049), the badge's own width along its tilted edge and how wide that is shown for its set on the App base width 48 (ADR 0051), the range including the soft shadow `full_left`/`full_top`/`full_right`/`full_bottom` (alpha > 0; Apps show it whole, never clipped, ADR 0052), and the tallest picture of its badge set, or null) for the calling member's badge set (`badge_set`); `badges` gives the same for every set in set order (`[{set, badge_url, badge}]`, null where that set has no picture). Top level `badge_set` (the member's set) and `badge_sets` (every set, default first marked). Apps only read these; they keep no badge gallery of their own.",
         "security": [
           {
             "bearer": []
@@ -7001,7 +7001,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Upload or replace the badge of a rank in a badge set (`set`, default: the default set): the raw PNG bytes (any size up to 4000 px a side, at most 4 MB; stored exactly as uploaded, never recompressed) with the artwork range `art_top` and `art_bottom` (pixels of the picture's height) and `art_left` and `art_right` (pixels of its width; both left out = the whole width) and `plate_width` (the badge's own width measured along its tilted edge, pixels; left out = art_right − art_left) as query parameters. The public address changes (version), so caches never serve the old picture.",
+        "summary": "Upload or replace the badge of a rank in a badge set (`set`, default: the default set): the raw PNG bytes (any size up to 4000 px a side, at most 4 MB; stored exactly as uploaded, never recompressed) with the artwork range `art_top` and `art_bottom` (pixels of the picture's height) and `art_left` and `art_right` (pixels of its width; both left out = the whole width) `plate_width` (the badge's own width measured along its tilted edge, pixels; left out = art_right − art_left) and `full_left`, `full_top`, `full_right`, `full_bottom` (the range including the soft shadow, alpha > 0; all four or left out = the artwork range) as query parameters. The public address changes (version), so caches never serve the old picture.",
         "security": [
           {
             "session": []
@@ -7079,6 +7079,50 @@
             },
             "required": false,
             "name": "plate_width",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "required": false,
+            "name": "full_left",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "required": false,
+            "name": "full_top",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "required": false,
+            "name": "full_right",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "required": false,
+            "name": "full_bottom",
             "in": "query"
           }
         ],
