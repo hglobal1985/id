@@ -133,20 +133,23 @@ export function registerSiteRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
 
   app.get("/logout", (c) => c.redirect("/oauth/logout", 302));
 
-  // Rank badge pictures (ADR 0027): public, the same for every member and App. The address carries ?v=<version>, so the picture
-  // can be cached for a year; a replaced picture gets a new version and with it a new address. Served as an image only.
-  app.get("/badges/:file{[A-Za-z0-9_]{1,40}\\.png}", async (c) => {
-    const rank = c.req.param("file").slice(0, -4);
-    const o = await badgeObject(c.env.DB, c.env.FILES, rank);
+  // Rank badge pictures (ADR 0027, badge sets ADR 0048): public, no member data. /badges/<set>/<code>.png is the address the API
+  // gives (it carries ?v=<version>, so it is cached for a year; a replaced picture gets a new version and with it a new address).
+  // The old address /badges/<code>.png (before badge sets) shows the default set's picture and is cached for an hour only.
+  // Served exactly as stored (the pictures are never recompressed), as an image only.
+  const sendBadge = async (c: Context<AppBindings>, set: string | null, file: string) => {
+    const o = await badgeObject(c.env.DB, c.env.FILES, set, file.slice(0, -4));
     if (!o) return c.body("Not found", 404);
     c.header("content-type", "image/png");
-    c.header("cache-control", "public, max-age=31536000, immutable");
+    c.header("cache-control", set ? "public, max-age=31536000, immutable" : "public, max-age=3600");
     c.header("access-control-allow-origin", "*");
     c.header("cross-origin-resource-policy", "cross-origin");
     c.header("x-content-type-options", "nosniff");
     c.header("content-security-policy", "default-src 'none'; sandbox");
     return c.body(await o.arrayBuffer(), 200);
-  });
+  };
+  app.get("/badges/:set{[A-Za-z0-9_]{1,40}}/:file{[A-Za-z0-9_]{1,40}\\.png}", (c) => sendBadge(c, c.req.param("set"), c.req.param("file")));
+  app.get("/badges/:file{[A-Za-z0-9_]{1,40}\\.png}", (c) => sendBadge(c, null, c.req.param("file")));
 
   // Uploaded avatars (always public). Served as an image only, never as a page.
   app.get("/avatar/:id{[0-9a-f-]{36}}", async (c) => {

@@ -120,7 +120,7 @@ App 不持有任何密碼或 client secret。iOS、Android、網頁版共用同�
 
 ## 6.12 獎銜徽章（2026-11-15.2，所有 App 一體適用）
 圖庫放在中央，所有 App 讀同一套（ADR 0027）。
-- **資料**：`GET /v1/amway/field-definitions` 的 `rank` 選項每個都有 `badge_url`（公開絕對網址，沒有徽章是 `null`）與 `badge`（`{width, height, art_top, art_bottom}`，畫布 380×720 與圖案上下緣，沒有徽章是 `null`）。43 個獎銜中 34 個有徽章，`none`、`r03`、`r06`、`r09`、`r12`、`r12a`、`r15`、`r18`、`r21` 是 `null`。
+- **資料**（2026-12-09.12 起有多個獎章版本，見 6.40）：`GET /v1/amway/field-definitions` 的 `rank` 選項每個都有 `badge_url`（公開絕對網址，會員選的版本，沒有徽章是 `null`）與 `badge`（`{set, width, height, art_top, art_bottom, ref_height}`，圖片尺寸與圖案上下緣，沒有徽章是 `null`）。43 個獎銜中 34 個有徽章，`none`、`r03`、`r06`、`r09`、`r12`、`r12a`、`r15`、`r18`、`r21` 是 `null`。
 - **圖片網址**：`https://id.hglobal1985.com/badges/<獎銜代碼>.png?v=<版本>`（例如 `/badges/f_double_diamond.png?v=1`）；公開、`image/png`、一年 immutable 快取、`access-control-allow-origin: *`。更新時版本號變、網址變：**一律用 API 給的完整網址**，不要自己拼、不要寫死、不要存副本。
 - **顯示標準**（完整內容在串接指令三、13，檢查清單 25）：會員抬頭裡緊貼獎銜標籤右邊；顯示高度 92、版面只佔頭像高度 48（上下各溢出約 22）；呼吸 1.1 倍／2.6 秒（只改大小）；4 顆星形閃光球（位置依圖案範圍比例，高度 72 為基準等比縮放）；「減少動態效果」時只顯示靜態徽章；無徽章或載入失敗整塊不顯示。
 - App 不自己存圖庫、不自己新增徽章；新增獎銜時由杜杜龍在中央後台「獎銜徽章」上傳。
@@ -300,3 +300,17 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 舊代碼對照：`r03`→`Percent_3` … `r15b`→`Bronze` … `r21`→`Percent_21`；`silver`→`Silver_Producer`、`gold`→`Gold_Producer`；`f_` 開頭改成 `Founders_`、`g_` 開頭改成 `GAR_`；2026-12-09.10 短暫用過的無底線寫法（`FoundersPlatinum`）就是同一個代碼去掉底線。完整對照在 `src/amway/rank-codes.ts` 與串接指令三、6。
 - 中央已把會員資料、審核申請、徽章索引都換成新代碼，回應一律是新代碼。過渡期間 App 送舊代碼或無底線寫法，中央仍會自動換成新代碼；舊的徽章網址也仍可顯示。
 - App 要做的事：把自己資料庫存過的獎銜代碼照對照表換掉；程式不寫死任何代碼；英文名稱用 `label_en`；代碼有分大小寫，比對時不轉小寫。檢查清單第 62 項。
+
+## 6.40 獎章版本（2026-12-09.12，所有 App 一體適用，ADR 0048）
+- 獎章圖有三個版本：`2019_A60_PHOTO`（2019 A60 實拍版，**預設**）、`2019_A60_FLAT`（2019 A60 平面版，原本那一套）、`2016`（2016 版）。圖片是原圖、不壓縮，尺寸各不相同。
+- 會員可以選自己喜歡的版本，選了之後所有 App 都用那個版本（自己看到的、別人看他的都是）。
+  - `GET /v1/badge-sets`：公開、不用 Token，回 `{default, sets:[{id,label,is_default}]}`（依顯示順序）。
+  - `GET /v1/me/badge-set`（amway.read）：回 `{set, chosen, default, sets}`；`chosen:false` 表示用的是預設。
+  - `PUT /v1/me/badge-set`（amway.write）：`{"set":"2019_A60_FLAT"}`，`{"set":null}` 回到預設；沒有這個版本回 422 `invalid_field`（`details.reason: unknown_set`）。
+- `field-definitions` 的 rank 選項：`badge_url`／`badge` 已經是這位會員選的版本的圖；`badge` 多了 `set` 與 `ref_height`；另有 `badges`（每個版本一筆 `{set, badge_url, badge}`，順序同 `sets`，那個版本沒有圖是 null），給選擇畫面當預覽。
+- `members/lookup` 含 `rank`：`rank_badge` 照被查的會員自己選的版本，多回 `badge_set`。
+- 圖片網址改成 `/badges/<版本>/<代碼>.png?v=<版本號>`；舊的 `/badges/<代碼>.png` 仍顯示預設版本但只快取 1 小時。一律用 API 給的網址。
+- 大小：同一版本用同一個比例，顯示高度 = 92 × `height` ÷ `ref_height`，寬度照圖片比例（不拉長、不裁切）；平面版就是原本的 92 高。
+- 某版本沒有某獎銜的圖（2016 沒有 15%銅章、所以 18% 也沒有）時，API 自動給預設版本的圖。
+- 檢查清單第 63 項。
+

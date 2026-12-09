@@ -800,6 +800,25 @@
         "type": "object",
         "additionalProperties": {}
       },
+      "BadgeSet": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "is_default": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "is_default"
+        ]
+      },
       "MyAmway": {
         "type": "object",
         "properties": {
@@ -3344,7 +3363,7 @@
         "tags": [
           "amway"
         ],
-        "summary": "Amway field definitions and option lists in the order the super admin set (cache up to 5 minutes). Rank options are in ladder order; each `value` is the official English name with `_` (`Founders_Platinum`) and carries `label_en` (the same name with spaces for display, e.g. `Founders Platinum`; `12% Basic` for the percent ranks; null for none), `badge_url` (the public absolute address of its badge picture, or null when the rank has none) and `badge` ({width, height, art_top, art_bottom}: the 380x720 canvas and where the artwork sits in it, or null). Apps only read these; they keep no badge gallery of their own.",
+        "summary": "Amway field definitions and option lists in the order the super admin set (cache up to 5 minutes). Rank options are in ladder order; each `value` is the official English name with `_` (`Founders_Platinum`) and carries `label_en` (the same name with spaces for display, e.g. `Founders Platinum`; `12% Basic` for the percent ranks; null for none), `badge_url` (the public absolute address of its badge picture, or null when the rank has none) and `badge` ({set, width, height, art_top, art_bottom, ref_height}: the picture's own size, where the artwork sits in it and the tallest picture of its badge set, or null) for the calling member's badge set (`badge_set`); `badges` gives the same for every set in set order (`[{set, badge_url, badge}]`, null where that set has no picture). Top level `badge_set` (the member's set) and `badge_sets` (every set, default first marked). Apps only read these; they keep no badge gallery of their own.",
         "security": [
           {
             "bearer": []
@@ -3373,6 +3392,207 @@
           },
           "403": {
             "description": "forbidden (scope) or amway_disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/badge-sets": {
+      "get": {
+        "tags": [
+          "amway"
+        ],
+        "summary": "Every badge set (獎章版本) in display order; the default set is the one members see until they choose. Public, no token (cache up to 5 minutes).",
+        "responses": {
+          "200": {
+            "description": "Sets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "default": {
+                      "type": "string"
+                    },
+                    "sets": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/BadgeSet"
+                      }
+                    }
+                  },
+                  "required": [
+                    "default",
+                    "sets"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/badge-set": {
+      "get": {
+        "tags": [
+          "amway"
+        ],
+        "summary": "The badge set the member sees (`set`) and whether it is their own choice (`chosen`: false = the default). Needs amway.read. Do not cache.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Choice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "default": {
+                      "type": "string"
+                    },
+                    "sets": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/BadgeSet"
+                      }
+                    },
+                    "set": {
+                      "type": "string"
+                    },
+                    "chosen": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "default",
+                    "sets",
+                    "set",
+                    "chosen"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden (scope) or amway_disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "amway"
+        ],
+        "summary": "Choose the badge set (獎章版本) the member likes; every App then shows their badge in it (their own and when others see them). `set` null = back to the default. Needs amway.write.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "set": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 40
+                  }
+                },
+                "required": [
+                  "set"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "default": {
+                      "type": "string"
+                    },
+                    "sets": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/BadgeSet"
+                      }
+                    },
+                    "set": {
+                      "type": "string"
+                    },
+                    "chosen": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "default",
+                    "sets",
+                    "set",
+                    "chosen"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden (scope) or amway_disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field (details.reason: unknown_set)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6714,10 +6934,21 @@
         "tags": [
           "admin"
         ],
-        "summary": "Every 獎銜 option with its badge picture (super admin)",
+        "summary": "Every 獎銜 option with its badge picture in one badge set (`set`, default: the default set), and the list of sets (super admin)",
         "security": [
           {
             "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "required": false,
+            "name": "set",
+            "in": "query"
           }
         ],
         "responses": {
@@ -6751,6 +6982,16 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -6760,7 +7001,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Upload or replace the badge of a rank: the raw PNG bytes (380x720, transparent background, at most 256 KB) with the artwork range `art_top` and `art_bottom` (pixels of the 720-high canvas) as query parameters. The public address changes (version), so caches never serve the old picture.",
+        "summary": "Upload or replace the badge of a rank in a badge set (`set`, default: the default set): the raw PNG bytes (any size up to 4000 px a side, at most 4 MB; stored exactly as uploaded, never recompressed) with the artwork range `art_top` and `art_bottom` (pixels of the picture's height) as query parameters. The public address changes (version), so caches never serve the old picture.",
         "security": [
           {
             "session": []
@@ -6775,6 +7016,15 @@
             "required": true,
             "name": "value",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "required": false,
+            "name": "set",
+            "in": "query"
           },
           {
             "schema": {
@@ -6877,7 +7127,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Remove the badge of a rank (the API returns null for it afterwards)",
+        "summary": "Remove the badge of a rank from a badge set (`set`, default: the default set); that set then shows the default set's picture for the rank (or none)",
         "security": [
           {
             "session": []
@@ -6892,6 +7142,15 @@
             "required": true,
             "name": "value",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "required": false,
+            "name": "set",
+            "in": "query"
           }
         ],
         "responses": {

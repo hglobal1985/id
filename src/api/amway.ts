@@ -13,7 +13,7 @@ import { amwayDefault, isForcedPublic, visibilityOf } from "../profile/visibilit
 import { readProfile } from "../db/profile";
 import { isPool } from "../vocab/terms";
 import { loadLayout } from "../db/layout";
-import { badgeInfo, listBadges } from "../db/rank-badges";
+import { badgeFor, badgesOfRank, effectiveSet, isSetId, loadGallery, memberBadgeSet, setMemberBadgeSet, type BadgeGallery } from "../db/rank-badges";
 import { resolveIssuer } from "../oidc/config";
 import { AMWAY_FIELDS, HGLOBAL_CENTER_MESSAGE, HGLOBAL_CENTER_WORDS, amwayMissing, getAmwayField, isNone, isNotFixed, validateAmwayValue, type AmwayValue } from "../amway/fields";
 import { rankEnglishName } from "../amway/rank-codes";
@@ -33,7 +33,7 @@ const definitionsRoute = createRoute({
   method: "get",
   path: "/v1/amway/field-definitions",
   tags: ["amway"],
-  summary: "Amway field definitions and option lists in the order the super admin set (cache up to 5 minutes). Rank options are in ladder order; each `value` is the official English name with `_` (`Founders_Platinum`) and carries `label_en` (the same name with spaces for display, e.g. `Founders Platinum`; `12% Basic` for the percent ranks; null for none), `badge_url` (the public absolute address of its badge picture, or null when the rank has none) and `badge` ({width, height, art_top, art_bottom}: the 380x720 canvas and where the artwork sits in it, or null). Apps only read these; they keep no badge gallery of their own.",
+  summary: "Amway field definitions and option lists in the order the super admin set (cache up to 5 minutes). Rank options are in ladder order; each `value` is the official English name with `_` (`Founders_Platinum`) and carries `label_en` (the same name with spaces for display, e.g. `Founders Platinum`; `12% Basic` for the percent ranks; null for none), `badge_url` (the public absolute address of its badge picture, or null when the rank has none) and `badge` ({set, width, height, art_top, art_bottom, ref_height}: the picture's own size, where the artwork sits in it and the tallest picture of its badge set, or null) for the calling member's badge set (`badge_set`); `badges` gives the same for every set in set order (`[{set, badge_url, badge}]`, null where that set has no picture). Top level `badge_set` (the member's set) and `badge_sets` (every set, default first marked). Apps only read these; they keep no badge gallery of their own.",
   security,
   responses: { 200: { description: "Definitions", content: json(z.record(z.string(), z.unknown()).openapi("AmwayFieldDefinitions")) }, ...common },
 });
@@ -110,26 +110,55 @@ const readAllRoute = createRoute({
   responses: { 200: { description: "Marked", content: json(z.object({ read: z.literal(true) })) }, ...common },
 });
 
+const BadgeSetSchema = z.object({ id: z.string(), label: z.string(), is_default: z.boolean() }).openapi("BadgeSet");
+const BadgeSetsSchema = z.object({ default: z.string(), sets: z.array(BadgeSetSchema) });
+const badgeSetsRoute = createRoute({
+  method: "get",
+  path: "/v1/badge-sets",
+  tags: ["amway"],
+  summary: "Every badge set (獎章版本) in display order; the default set is the one members see until they choose. Public, no token (cache up to 5 minutes).",
+  responses: { 200: { description: "Sets", content: json(BadgeSetsSchema) } },
+});
+const myBadgeSetRoute = createRoute({
+  method: "get",
+  path: "/v1/me/badge-set",
+  tags: ["amway"],
+  summary: "The badge set the member sees (`set`) and whether it is their own choice (`chosen`: false = the default). Needs amway.read. Do not cache.",
+  security,
+  responses: { 200: { description: "Choice", content: json(BadgeSetsSchema.extend({ set: z.string(), chosen: z.boolean() })) }, ...common },
+});
+const putBadgeSetRoute = createRoute({
+  method: "put",
+  path: "/v1/me/badge-set",
+  tags: ["amway"],
+  summary: "Choose the badge set (獎章版本) the member likes; every App then shows their badge in it (their own and when others see them). `set` null = back to the default. Needs amway.write.",
+  security,
+  request: { body: { required: true, content: json(z.object({ set: z.string().max(40).nullable() })) } },
+  responses: { 200: { description: "Saved", content: json(BadgeSetsSchema.extend({ set: z.string(), chosen: z.boolean() })) }, ...common, 422: err("invalid_field (details.reason: unknown_set)") },
+});
+
+const setsOut = (g: BadgeGallery) => g.sets.map((s) => ({ id: s.id, label: s.label, is_default: s.is_default }));
+
 export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
   app.use("/v1/amway/*", bearerAuth(deps));
 
   app.openapi(definitionsRoute, async (c) => {
     const denied = missingScope(c, ["amway.read"]);
     if (denied) return denied as never;
-    const [options, layout, badges] = await Promise.all([listOptions(c.env.DB), loadLayout(c.env.DB), listBadges(c.env.DB)]);
+    const [options, layout, gallery, chosen] = await Promise.all([listOptions(c.env.DB), loadLayout(c.env.DB), loadGallery(c.env.DB), memberBadgeSet(c.env.DB, c.get("auth").memberId)]);
     const issuer = resolveIssuer(c.env, c.req.url);
-    // Rank options also carry their badge (null when the rank has none); the other lists are unchanged.
+    const set = effectiveSet(gallery, chosen);
+    // Rank options also carry their badge in the member's badge set (null when the rank has none) and in every set; the other lists are unchanged.
     const optionsOf = (key: string) =>
       key === "rank"
-        ? (options.get(key) ?? []).map((o) => {
-            const b = badges.get(o.value);
-            return { ...o, label_en: rankEnglishName(o.value), ...(b ? badgeInfo(issuer, b) : { badge_url: null, badge: null }) };
-          })
+        ? (options.get(key) ?? []).map((o) => ({ ...o, label_en: rankEnglishName(o.value), ...badgeFor(issuer, gallery, set, o.value), badges: badgesOfRank(issuer, gallery, o.value) }))
         : (options.get(key) ?? []);
     c.header("cache-control", "private, max-age=300");
     return c.json(
       {
         enabled_label: "我是Amway會員",
+        badge_set: set,
+        badge_sets: setsOut(gallery),
         non_amway_label: "非Amway會員",
         fields: AMWAY_FIELDS.map((f) => ({
           key: f.key,
@@ -151,6 +180,36 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
       },
       200,
     );
+  });
+
+  app.openapi(badgeSetsRoute, async (c) => {
+    const g = await loadGallery(c.env.DB);
+    c.header("cache-control", "public, max-age=300");
+    c.header("access-control-allow-origin", "*");
+    return c.json({ default: g.defaultSet, sets: setsOut(g) }, 200);
+  });
+
+  app.openapi(myBadgeSetRoute, async (c) => {
+    const denied = missingScope(c, ["amway.read"]);
+    if (denied) return denied as never;
+    const [g, chosen] = await Promise.all([loadGallery(c.env.DB), memberBadgeSet(c.env.DB, c.get("auth").memberId)]);
+    const set = effectiveSet(g, chosen);
+    c.header("cache-control", "no-store");
+    return c.json({ set, chosen: !!chosen && chosen === set, default: g.defaultSet, sets: setsOut(g) }, 200);
+  });
+
+  app.openapi(putBadgeSetRoute, async (c) => {
+    const denied = missingScope(c, ["amway.write"]);
+    if (denied) return denied as never;
+    const { memberId, clientId } = c.get("auth");
+    const want = c.req.valid("json").set;
+    const g = await loadGallery(c.env.DB);
+    const set = want ?? g.defaultSet;
+    if (!isSetId(set) || !g.sets.some((s) => s.id === set))
+      return c.json(errorBody("invalid_field", "沒有這個獎章版本", c.get("requestId"), { field_key: "set", reason: "unknown_set" }), 422) as never;
+    const isDefault = want === null;
+    await setMemberBadgeSet(c.env.DB, memberId, set, isDefault, { memberId, requestId: c.get("requestId"), now: new Date(), appId: clientId });
+    return c.json({ set, chosen: !isDefault, default: g.defaultSet, sets: setsOut(g) }, 200);
   });
 
   app.openapi(meRoute, async (c) => {
