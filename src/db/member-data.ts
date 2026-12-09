@@ -5,16 +5,16 @@ import { rankEnglishName } from "../amway/rank-codes";
 import { getAmwayField } from "../amway/fields";
 import { getFieldDefinition } from "../profile/definitions";
 import { AMWAY_ROW_COLUMNS, listOptions, toFieldRow, type FieldRow, type FieldRowRaw } from "./amway";
-import { badgeInfo, listBadges } from "./rank-badges";
+import { badgeFor, effectiveSet, loadGallery, memberBadgeSetsStatement } from "./rank-badges";
 import { auditStatement } from "./audit";
 import { publicId } from "../profile/member-number";
 import { getActiveBinding, otherSide } from "./spouse";
 
 export const MEMBER_LOOKUP_MAX = 100;
 
-export type RankBadge = { badge_url: string; badge: { width: number; height: number; art_top: number; art_bottom: number } };
-/** `rank_label` and `rank_badge` are present only when `rank` was asked for (ADR 0034): null when the member has no approved rank or the rank has no picture. */
-export type MemberData = { member_id: string; fields: Record<string, unknown>; rank_label?: string | null; rank_label_en?: string | null; rank_badge?: RankBadge | null };
+export type RankBadge = { badge_url: string; badge: { set: string; width: number; height: number; art_top: number; art_bottom: number; ref_height: number } };
+/** `rank_label`, `rank_badge` and `badge_set` are present only when `rank` was asked for (ADR 0034): null when the member has no approved rank or the rank has no picture. `rank_badge` is in the member's own badge set (ADR 0048). */
+export type MemberData = { member_id: string; fields: Record<string, unknown>; rank_label?: string | null; rank_label_en?: string | null; rank_badge?: RankBadge | null; badge_set?: string | null };
 
 const parse = (s: string | null): unknown => {
   try {
@@ -38,10 +38,10 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
   // Rank wording and badge picture come along (service tokens cannot read /v1/amway/field-definitions): two small queries per call, not per member.
   // They are asked at the same time as the member data (one round trip, not two; 2026-12-08 speed request).
   const wantRank = fields.includes("rank");
-  const rankInfo = wantRank ? Promise.all([listOptions(db), listBadges(db)]) : Promise.resolve([null, null] as const);
+  const rankInfo = wantRank ? Promise.all([listOptions(db), loadGallery(db)]) : Promise.resolve([null, null] as const);
   const rankOf = (v: unknown): string | null => (typeof v === "string" ? v : v && typeof v === "object" && typeof (v as { option?: unknown }).option === "string" ? (v as { option: string }).option : null);
   // Every chunk's statements are sent at once (the number of round trips does not grow with the fields or the chunks).
-  const chunks: { stmts: D1PreparedStatement[]; at: { profile: number; number: number; amway: number } }[] = [];
+  const chunks: { stmts: D1PreparedStatement[]; at: { profile: number; number: number; amway: number; badgeSet: number } }[] = [];
   for (let i = 0; i < unique.length; i += part) {
     const chunk = unique.slice(i, i + part);
     const q = chunk.map(() => "?").join(",");
@@ -54,7 +54,7 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
         )
         .bind(appId, ...chunk),
     ];
-    const at = { profile: -1, number: -1, amway: -1 };
+    const at = { profile: -1, number: -1, amway: -1, badgeSet: -1 };
     if (profileKeys.length) {
       at.profile = stmts.length;
       stmts.push(db.prepare(`SELECT member_id, field_key, value FROM profile_field_values WHERE field_key IN (${pk}) AND member_id IN (${q})`).bind(...profileKeys, ...chunk));
@@ -66,6 +66,11 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
     if (amwayKeys.length) {
       at.amway = stmts.length;
       stmts.push(db.prepare(`SELECT member_id, ${AMWAY_ROW_COLUMNS} FROM amway_field_values WHERE member_id IN (${q})`).bind(...chunk));
+    }
+    if (wantRank) {
+      // Each member's chosen badge set (獎章版本): others see their badge in the set they picked.
+      at.badgeSet = stmts.length;
+      stmts.push(memberBadgeSetsStatement(db, chunk));
     }
     chunks.push({ stmts, at });
   }
@@ -88,6 +93,8 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
       if (!amwayRows.has(a.member_id)) amwayRows.set(a.member_id, new Map());
       amwayRows.get(a.member_id)!.set(a.field_key, toFieldRow(a));
     }
+    const chosenSet = new Map<string, string>();
+    for (const x of (at.badgeSet >= 0 ? (res[at.badgeSet]?.results ?? []) : []) as unknown as { member_id: string; set_id: string }[]) chosenSet.set(x.member_id, x.set_id);
     for (const m of rows) {
       const out: Record<string, unknown> = {};
       const mine = profile.get(m.id);
@@ -112,10 +119,12 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
       const entry: MemberData = { member_id: m.id, fields: out };
       if (wantRank) {
         const code = rankOf(out.rank);
-        const b = code ? rankBadges?.get(code) : undefined;
         entry.rank_label = code ? ((rankLabels?.get("rank") ?? []).find((o) => o.value === code)?.label ?? null) : null;
         entry.rank_label_en = entry.rank_label ? rankEnglishName(code as string) : null;
-        entry.rank_badge = b ? (badgeInfo(issuer, b) as RankBadge) : null;
+        const set = rankBadges ? effectiveSet(rankBadges, chosenSet.get(m.id)) : "";
+        const b = rankBadges && code ? badgeFor(issuer, rankBadges, set, code) : null;
+        entry.rank_badge = b && b.badge_url ? (b as RankBadge) : null;
+        entry.badge_set = set || null;
       }
       byId.set(m.id, entry);
     }

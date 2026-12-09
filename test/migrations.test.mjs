@@ -49,14 +49,23 @@ describe("D1 migrations", () => {
     const orders = db.prepare("SELECT sort_order FROM amway_options WHERE field_key = 'rank' ORDER BY sort_order").all().map((r) => r.sort_order);
     expect(orders).toEqual(Array.from({ length: 43 }, (_, i) => (i + 1) * 10));
     // Each 全球獎銜 rank shows its original's badge picture.
-    const shared = db.prepare("SELECT value, image_of, art_top, art_bottom FROM rank_badges WHERE image_of IS NOT NULL ORDER BY value").all();
-    expect(shared).toHaveLength(11); // the 10 全球獎銜 ranks, and 18% showing the 15%銅章 picture (0045)
+    // 0049 (badge sets): the same in every set; 2016 has no 15%銅章, so its 18% is missing too (the default set's shows).
+    const shared = db.prepare("SELECT set_id, value, image_of, width, height, art_top, art_bottom FROM rank_badges WHERE image_of IS NOT NULL ORDER BY set_id, value").all();
+    expect(shared.filter((b) => b.set_id === "2019_A60_FLAT")).toHaveLength(11); // the 10 全球獎銜 ranks, and 18% showing the 15%銅章 picture (0045)
+    expect(shared.filter((b) => b.set_id === "2019_A60_PHOTO")).toHaveLength(11);
+    expect(shared.filter((b) => b.set_id === "2016")).toHaveLength(10);
     for (const b of shared) {
       expect(b.value).toBe(b.value === "Percent_18" ? "Percent_18" : `GAR_${b.image_of}`);
       if (b.value === "Percent_18") expect(b.image_of).toBe("Bronze");
-      const o = db.prepare("SELECT art_top, art_bottom FROM rank_badges WHERE value = ?").get(b.image_of);
-      expect([b.art_top, b.art_bottom]).toEqual([o.art_top, o.art_bottom]);
+      const o = db.prepare("SELECT width, height, art_top, art_bottom FROM rank_badges WHERE set_id = ? AND value = ?").get(b.set_id, b.image_of);
+      expect([b.width, b.height, b.art_top, b.art_bottom]).toEqual([o.width, o.height, o.art_top, o.art_bottom]);
     }
+    expect(db.prepare("SELECT id FROM badge_sets WHERE is_default = 1").all().map((r) => r.id)).toEqual(["2019_A60_PHOTO"]);
+    expect(db.prepare("SELECT set_id, COUNT(*) AS n FROM rank_badges GROUP BY set_id ORDER BY set_id").all()).toEqual([
+      { set_id: "2016", n: 33 },
+      { set_id: "2019_A60_FLAT", n: 35 },
+      { set_id: "2019_A60_PHOTO", n: 35 },
+    ]);
     // 0047: every code is the official English name (the badge file names), listed in src/amway/rank-codes.ts.
     const codes = db.prepare("SELECT value FROM amway_options WHERE field_key = 'rank' ORDER BY sort_order").all().map((r) => r.value);
     expect(codes).toEqual(["none", ...RANK_CODE_HISTORY.map(([, code]) => code)]);

@@ -332,25 +332,29 @@ export const ADMIN_JS = String.raw`
   }
 
   // 社群平台: the platforms a member can pick for a social link (name, order, icon). Icons are shrunk in the page first.
-  // 獎銜徽章: the badge picture of each rank, shared by every App (they read badge_url from the API). Uploading a picture
-  // measures where its artwork sits (the transparent top and bottom are ignored) and sends that range along, so the Apps
-  // can place their sparkle effect on the artwork. A new rank added later shows up here and gets its picture uploaded here.
+  // 獎銜徽章: the badge picture of each rank in every badge set (獎章版本, ADR 0048), shared by every App (they read badge_url
+  // from the API; each member sees the set they chose, the default otherwise). Pictures are stored exactly as uploaded (never
+  // recompressed). Uploading measures where the artwork sits (the transparent top and bottom are ignored) and sends that range
+  // along, so the Apps can place their sparkle effect on the artwork. A new rank added later shows up here to get its pictures.
+  var badgeSet = null;
   function badgesAdmin(keepY) {
-    api("GET", "/v1/admin/rank-badges").then(function (r) {
+    api("GET", "/v1/admin/rank-badges" + (badgeSet ? "?set=" + encodeURIComponent(badgeSet) : "")).then(function (r) {
       if (r.status !== 200) { pane.appendChild(card("獎銜徽章", [el("p", { class: "msg bad", text: errText(r) })])); return; }
-      var ranks = r.body.ranks, box = m(), have = ranks.filter(function (x) { return x.badge_url; }).length;
+      var set = r.body.set, ranks = r.body.ranks, box = m(), have = ranks.filter(function (x) { return x.badge_url; }).length;
+      badgeSet = set;
       function reload() { var y = window.scrollY; pane.textContent = ""; badgesAdmin(y); }
       function measure(file, cb) {
         var img = new Image(), url = URL.createObjectURL(file);
         img.onload = function () {
           URL.revokeObjectURL(url);
-          if (img.naturalWidth !== 380 || img.naturalHeight !== 720) { cb(null, "圖片尺寸必須是 380×720（透明背景），這張是 " + img.naturalWidth + "×" + img.naturalHeight); return; }
-          var c = document.createElement("canvas"); c.width = 380; c.height = 720;
+          var w = img.naturalWidth, h = img.naturalHeight;
+          if (!w || !h || w > 4000 || h > 4000) { cb(null, "圖片尺寸不正確（每邊 1～4000），這張是 " + w + "×" + h); return; }
+          var c = document.createElement("canvas"); c.width = w; c.height = h;
           var g = c.getContext("2d"); g.drawImage(img, 0, 0);
-          var px = g.getImageData(0, 0, 380, 720).data, top = -1, bottom = -1;
-          for (var y = 0; y < 720; y++) {
+          var px = g.getImageData(0, 0, w, h).data, top = -1, bottom = -1;
+          for (var y = 0; y < h; y++) {
             var any = false;
-            for (var x = 0; x < 380; x++) { if (px[(y * 380 + x) * 4 + 3] > 8) { any = true; break; } }
+            for (var x = 0; x < w; x++) { if (px[(y * w + x) * 4 + 3] > 8) { any = true; break; } }
             if (any) { if (top < 0) top = y; bottom = y + 1; }
           }
           if (top < 0) { cb(null, "這張圖片全部是透明的"); return; }
@@ -363,9 +367,10 @@ export const ADMIN_JS = String.raw`
         var file = el("input", { type: "file", accept: "image/png", hidden: true, "aria-label": "選擇 " + x.label + " 的徽章圖" });
         file.addEventListener("change", function () {
           var f = file.files && file.files[0]; if (!f) return;
+          if (f.size > 4 * 1024 * 1024) { say(box, false, "圖片太大（上限 4 MB）"); return; }
           measure(f, function (art, why) {
             if (!art) { say(box, false, why); return; }
-            fetch("/v1/admin/rank-badges/" + encodeURIComponent(x.value) + "?art_top=" + art.top + "&art_bottom=" + art.bottom, { method: "PUT", credentials: "same-origin", headers: { "content-type": "image/png" }, body: f })
+            fetch("/v1/admin/rank-badges/" + encodeURIComponent(x.value) + "?set=" + encodeURIComponent(set) + "&art_top=" + art.top + "&art_bottom=" + art.bottom, { method: "PUT", credentials: "same-origin", headers: { "content-type": "image/png" }, body: f })
               .then(function (res) { return res.json().catch(function () { return null; }).then(function (body) { return { status: res.status, body: body }; }); })
               .then(function (res) { if (res.status === 200) reload(); else say(box, false, errText(res)); });
           });
@@ -373,19 +378,23 @@ export const ADMIN_JS = String.raw`
         var tools = [
           el("button", { type: "button", class: "small", text: x.badge_url ? "更換圖片" : "上傳圖片", onclick: function () { file.click(); } }),
           x.badge_url ? el("button", { type: "button", class: "small danger", text: "移除", onclick: function () {
-            HG.confirmDanger("移除「" + x.label + "」的徽章？圖片會刪除，所有 App 都不再顯示它。", function () {
-              api("DELETE", "/v1/admin/rank-badges/" + encodeURIComponent(x.value)).then(function (res) { if (res.status === 200) reload(); else say(box, false, errText(res)); });
+            HG.confirmDanger("移除「" + x.label + "」在這個版本的徽章？圖片會刪除，選這個版本的會員改看預設版本的圖。", function () {
+              api("DELETE", "/v1/admin/rank-badges/" + encodeURIComponent(x.value) + "?set=" + encodeURIComponent(set)).then(function (res) { if (res.status === 200) reload(); else say(box, false, errText(res)); });
             }, "移除");
           } }) : null,
           file
         ];
-        var pic = x.badge_url ? el("img", { class: "adm-badge", src: x.badge_url, alt: x.label + " 徽章" }) : el("div", { class: "adm-badge none", text: "無" });
-        return el("div", { class: "row vocab-row" }, [el("div", { class: "vocab-tools" }, tools), el("div", { class: "vocab-name" }, [el("strong", { text: x.label }), el("div", { class: "help", text: "編號 " + x.value + (x.label_en ? "｜英文 " + x.label_en : "") }), el("div", { class: "help", text: x.badge ? "圖案範圍 " + x.badge.art_top + "–" + x.badge.art_bottom + "（畫布 " + x.badge.width + "×" + x.badge.height + "）" : "沒有徽章" })]), pic]);
+        var pic = x.badge_url ? el("img", { class: "adm-badge", src: x.badge_url, alt: x.label + " 徽章" }) : x.fallback ? el("img", { class: "adm-badge", src: x.fallback, alt: x.label + " 徽章（預設版本）" }) : el("div", { class: "adm-badge none", text: "無" });
+        var info = x.badge ? "圖片 " + x.badge.width + "×" + x.badge.height + "｜圖案範圍 " + x.badge.art_top + "–" + x.badge.art_bottom : x.fallback ? "這個版本沒有圖，顯示預設版本的圖" : "沒有徽章";
+        return el("div", { class: "row vocab-row" }, [el("div", { class: "vocab-tools" }, tools), el("div", { class: "vocab-name" }, [el("strong", { text: x.label }), el("div", { class: "help", text: "編號 " + x.value + (x.label_en ? "｜英文 " + x.label_en : "") }), el("div", { class: "help", text: info })]), pic]);
       }
       pane.appendChild(el("h1", { text: "獎銜徽章" }));
-      pane.appendChild(el("p", { class: "help", text: "每個獎銜的徽章圖，所有 App 都讀取這裡的圖（App 不自己存圖）。圖片要求：PNG、380×720、透明背景、不超過 256 KB；上傳時會自動量出圖案的上下範圍。沒有徽章的獎銜，App 不顯示徽章。新增獎銜後，請在這裡替它上傳徽章。" }));
+      pane.appendChild(el("p", { class: "help", text: "每個獎銜的徽章圖有好幾個版本，所有 App 都讀取這裡的圖（App 不自己存圖）。會員可以在 App 裡選自己喜歡的版本，沒選就看「預設」那一版。圖片要求：PNG、透明背景、每邊不超過 4000、不超過 4 MB；圖片照原檔保存、不壓縮，上傳時會自動量出圖案的上下範圍。某個版本沒有某個獎銜的圖時，會顯示預設版本的圖。新增獎銜後，請在這裡替它上傳徽章。" }));
       if (!r.body.storage) pane.appendChild(el("p", { class: "msg bad", text: "圖庫（R2）尚未啟用，無法上傳。" }));
-      pane.appendChild(card("獎銜（" + have + " 個有徽章，共 " + ranks.length + " 個）", [box].concat(ranks.map(rowFor))));
+      pane.appendChild(el("div", { class: "inline" }, r.body.sets.map(function (s2) {
+        return el("button", { type: "button", class: "small" + (s2.id === set ? " primary" : ""), "aria-pressed": s2.id === set ? "true" : "false", text: s2.label + (s2.is_default ? "（預設）" : ""), onclick: function () { badgeSet = s2.id; reload(); } });
+      })));
+      pane.appendChild(card("獎銜（這個版本 " + have + " 個有徽章，共 " + ranks.length + " 個）", [box].concat(ranks.map(rowFor))));
       if (keepY) window.scrollTo(0, keepY);
     });
   }
