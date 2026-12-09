@@ -334,7 +334,7 @@ export const ADMIN_JS = String.raw`
   // 社群平台: the platforms a member can pick for a social link (name, order, icon). Icons are shrunk in the page first.
   // 獎銜徽章: the badge picture of each rank in every badge set (獎章版本, ADR 0048), shared by every App (they read badge_url
   // from the API; each member sees the set they chose, the default otherwise). Pictures are stored exactly as uploaded (never
-  // recompressed). Uploading measures where the artwork sits (the transparent top and bottom are ignored) and sends that range
+  // recompressed). Uploading measures where the artwork sits (the transparent top, bottom, left and right are ignored) and sends that range
   // along, so the Apps can place their sparkle effect on the artwork. A new rank added later shows up here to get its pictures.
   var badgeSet = null;
   function badgesAdmin(keepY) {
@@ -351,14 +351,14 @@ export const ADMIN_JS = String.raw`
           if (!w || !h || w > 4000 || h > 4000) { cb(null, "圖片尺寸不正確（每邊 1～4000），這張是 " + w + "×" + h); return; }
           var c = document.createElement("canvas"); c.width = w; c.height = h;
           var g = c.getContext("2d"); g.drawImage(img, 0, 0);
-          var px = g.getImageData(0, 0, w, h).data, top = -1, bottom = -1;
+          var px = g.getImageData(0, 0, w, h).data, top = -1, bottom = -1, left = w, right = 0;
           for (var y = 0; y < h; y++) {
-            var any = false;
-            for (var x = 0; x < w; x++) { if (px[(y * w + x) * 4 + 3] > 8) { any = true; break; } }
-            if (any) { if (top < 0) top = y; bottom = y + 1; }
+            for (var x = 0; x < w; x++) {
+              if (px[(y * w + x) * 4 + 3] > 8) { if (top < 0) top = y; bottom = y + 1; if (x < left) left = x; if (x + 1 > right) right = x + 1; }
+            }
           }
           if (top < 0) { cb(null, "這張圖片全部是透明的"); return; }
-          cb({ top: top, bottom: bottom });
+          cb({ top: top, bottom: bottom, left: left, right: right });
         };
         img.onerror = function () { URL.revokeObjectURL(url); cb(null, "這個檔案無法讀取，請用 PNG"); };
         img.src = url;
@@ -370,7 +370,7 @@ export const ADMIN_JS = String.raw`
           if (f.size > 4 * 1024 * 1024) { say(box, false, "圖片太大（上限 4 MB）"); return; }
           measure(f, function (art, why) {
             if (!art) { say(box, false, why); return; }
-            fetch("/v1/admin/rank-badges/" + encodeURIComponent(x.value) + "?set=" + encodeURIComponent(set) + "&art_top=" + art.top + "&art_bottom=" + art.bottom, { method: "PUT", credentials: "same-origin", headers: { "content-type": "image/png" }, body: f })
+            fetch("/v1/admin/rank-badges/" + encodeURIComponent(x.value) + "?set=" + encodeURIComponent(set) + "&art_top=" + art.top + "&art_bottom=" + art.bottom + "&art_left=" + art.left + "&art_right=" + art.right, { method: "PUT", credentials: "same-origin", headers: { "content-type": "image/png" }, body: f })
               .then(function (res) { return res.json().catch(function () { return null; }).then(function (body) { return { status: res.status, body: body }; }); })
               .then(function (res) { if (res.status === 200) reload(); else say(box, false, errText(res)); });
           });
@@ -385,7 +385,7 @@ export const ADMIN_JS = String.raw`
           file
         ];
         var pic = x.badge_url ? el("img", { class: "adm-badge", src: x.badge_url, alt: x.label + " 徽章" }) : x.fallback ? el("img", { class: "adm-badge", src: x.fallback, alt: x.label + " 徽章（預設版本）" }) : el("div", { class: "adm-badge none", text: "無" });
-        var info = x.badge ? "圖片 " + x.badge.width + "×" + x.badge.height + "｜圖案範圍 " + x.badge.art_top + "–" + x.badge.art_bottom : x.fallback ? "這個版本沒有圖，顯示預設版本的圖" : "沒有徽章";
+        var info = x.badge ? "圖片 " + x.badge.width + "×" + x.badge.height + "｜圖案範圍 上下 " + x.badge.art_top + "–" + x.badge.art_bottom + "、左右 " + x.badge.art_left + "–" + x.badge.art_right : x.fallback ? "這個版本沒有圖，顯示預設版本的圖" : "沒有徽章";
         return el("div", { class: "row vocab-row" }, [el("div", { class: "vocab-tools" }, tools), el("div", { class: "vocab-name" }, [el("strong", { text: x.label }), el("div", { class: "help", text: "編號 " + x.value + (x.label_en ? "｜英文 " + x.label_en : "") }), el("div", { class: "help", text: info })]), pic]);
       }
       pane.appendChild(el("h1", { text: "獎銜徽章" }));

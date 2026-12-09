@@ -31,11 +31,13 @@ export interface BadgeRow {
   height: number;
   art_top: number;
   art_bottom: number;
+  art_left: number;
+  art_right: number;
 }
 
 export interface BadgeInfo {
   badge_url: string;
-  badge: { set: string; width: number; height: number; art_top: number; art_bottom: number; ref_height: number };
+  badge: { set: string; width: number; height: number; art_top: number; art_bottom: number; art_left: number; art_right: number; ref_height: number };
 }
 
 /** Every badge set with its pictures: the lookup for "this rank in this set" (falling back to the default set). */
@@ -54,7 +56,7 @@ export const badgeUrl = (issuer: string, set: string, rank: string, version: num
 export async function loadGallery(db: D1Database): Promise<BadgeGallery> {
   const [s, r] = await db.batch([
     db.prepare("SELECT id, label, is_default FROM badge_sets ORDER BY sort_order, id"),
-    db.prepare("SELECT set_id, value, version, width, height, art_top, art_bottom FROM rank_badges"),
+    db.prepare("SELECT set_id, value, version, width, height, art_top, art_bottom, art_left, art_right FROM rank_badges"),
   ]);
   const sets = ((s?.results ?? []) as unknown as { id: string; label: string; is_default: number }[]).map((x) => ({ id: x.id, label: x.label, is_default: x.is_default === 1 }));
   const defaultSet = sets.find((x) => x.is_default)?.id ?? sets[0]?.id ?? "";
@@ -80,7 +82,7 @@ export function badgeRow(g: BadgeGallery, set: string, rank: string): BadgeRow |
 export function badgeInfo(issuer: string, g: BadgeGallery, b: BadgeRow): BadgeInfo {
   return {
     badge_url: badgeUrl(issuer, b.set_id, b.value, b.version),
-    badge: { set: b.set_id, width: b.width, height: b.height, art_top: b.art_top, art_bottom: b.art_bottom, ref_height: g.refHeight.get(b.set_id) ?? b.height },
+    badge: { set: b.set_id, width: b.width, height: b.height, art_top: b.art_top, art_bottom: b.art_bottom, art_left: b.art_left, art_right: b.art_right, ref_height: g.refHeight.get(b.set_id) ?? b.height },
   };
 }
 
@@ -103,11 +105,6 @@ export function badgesOfRank(issuer: string, g: BadgeGallery, rank: string): ({ 
 export async function memberBadgeSet(db: D1Database, memberId: string): Promise<string | null> {
   const r = await db.prepare("SELECT set_id FROM member_badge_sets WHERE member_id = ?").bind(memberId).first<{ set_id: string }>();
   return r?.set_id ?? null;
-}
-
-/** The chosen sets of many members in one query (members/lookup: never one query per member). */
-export function memberBadgeSetsStatement(db: D1Database, ids: string[]): D1PreparedStatement {
-  return db.prepare(`SELECT member_id, set_id FROM member_badge_sets WHERE member_id IN (${ids.map(() => "?").join(",")})`).bind(...ids);
 }
 
 export interface Actor {
@@ -152,6 +149,15 @@ export function checkArtRange(top: unknown, bottom: unknown, height: number): { 
   return t >= 0 && b > t && b <= height ? { ok: true, top: t, bottom: b } : { ok: false };
 }
 
+/** 左右緣（art_left／art_right）：沒給就是整張寬（舊的上傳方式）。 */
+export function checkArtSides(left: unknown, right: unknown, width: number): { ok: true; left: number; right: number } | { ok: false } {
+  if (left === undefined && right === undefined) return { ok: true, left: 0, right: width };
+  if (!Number.isInteger(left) || !Number.isInteger(right)) return { ok: false };
+  const l = left as number;
+  const r = right as number;
+  return l >= 0 && r > l && r <= width ? { ok: true, left: l, right: r } : { ok: false };
+}
+
 const audit = (db: D1Database, a: Actor, action: string, set: string, rank: string) =>
   auditStatement(db, { actorType: "staff", actorId: a.memberId, action, targetType: "rank_badge", targetId: `${set}/${rank}`, result: "success", requestId: a.requestId, detail: { set, rank } }, a.now);
 
@@ -190,7 +196,7 @@ export async function saveBadge(
   set: string,
   rank: string,
   bytes: Uint8Array,
-  size: { width: number; height: number; artTop: number; artBottom: number },
+  size: { width: number; height: number; artTop: number; artBottom: number; artLeft: number; artRight: number },
   a: Actor,
 ): Promise<boolean> {
   try {
@@ -199,17 +205,17 @@ export async function saveBadge(
     return false;
   }
   const ts = taipeiIso(a.now);
-  const { width, height, artTop, artBottom } = size;
+  const { width, height, artTop, artBottom, artLeft, artRight } = size;
   await db.batch([
     db
       .prepare(
-        `INSERT INTO rank_badges (set_id, value, version, width, height, art_top, art_bottom, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?, ?)
+        `INSERT INTO rank_badges (set_id, value, version, width, height, art_top, art_bottom, art_left, art_right, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (set_id, value) DO UPDATE SET version = rank_badges.version + 1, width = excluded.width, height = excluded.height,
-           art_top = excluded.art_top, art_bottom = excluded.art_bottom, updated_at = excluded.updated_at, image_of = NULL`,
+           art_top = excluded.art_top, art_bottom = excluded.art_bottom, art_left = excluded.art_left, art_right = excluded.art_right, updated_at = excluded.updated_at, image_of = NULL`,
       )
-      .bind(set, rank, width, height, artTop, artBottom, ts),
+      .bind(set, rank, width, height, artTop, artBottom, artLeft, artRight, ts),
     // Ranks of the same set that show this rank's picture follow it: a new version (new address), the new size and artwork range.
-    db.prepare("UPDATE rank_badges SET version = version + 1, width = ?, height = ?, art_top = ?, art_bottom = ?, updated_at = ? WHERE set_id = ? AND image_of = ?").bind(width, height, artTop, artBottom, ts, set, rank),
+    db.prepare("UPDATE rank_badges SET version = version + 1, width = ?, height = ?, art_top = ?, art_bottom = ?, art_left = ?, art_right = ?, updated_at = ? WHERE set_id = ? AND image_of = ?").bind(width, height, artTop, artBottom, artLeft, artRight, ts, set, rank),
     audit(db, a, "rank_badge.save", set, rank),
   ]);
   return true;
