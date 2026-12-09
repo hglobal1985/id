@@ -370,23 +370,26 @@ export const ADMIN_JS = String.raw`
           if (!w || !h || w > 4000 || h > 4000) { cb(null, "圖片尺寸不正確（每邊 1～4000），這張是 " + w + "×" + h); return; }
           var c = document.createElement("canvas"); c.width = w; c.height = h;
           var g = c.getContext("2d"); g.drawImage(img, 0, 0);
-          var px = g.getImageData(0, 0, w, h).data, top = -1, bottom = -1, left = w, right = 0, edge = [];
+          var px = g.getImageData(0, 0, w, h).data, top = -1, bottom = -1, left = w, right = 0, edge = [], ft = -1, fb = -1, fl = w, fr = 0;
           for (var y = 0; y < h; y++) {
             var a = -1, z = -1;
             for (var x = 0; x < w; x++) {
-              if (px[(y * w + x) * 4 + 3] > 64) { if (top < 0) top = y; bottom = y + 1; if (x < left) left = x; if (x + 1 > right) right = x + 1; if (a < 0) a = x; z = x; }
+              var al = px[(y * w + x) * 4 + 3];
+              if (al > 0) { if (ft < 0) ft = y; fb = y + 1; if (x < fl) fl = x; if (x + 1 > fr) fr = x + 1; }
+              if (al > 64) { if (top < 0) top = y; bottom = y + 1; if (x < left) left = x; if (x + 1 > right) right = x + 1; if (a < 0) a = x; z = x; }
             }
             if (a >= 0) { edge.push([a, y]); edge.push([z, y]); }
           }
           if (top < 0) { cb(null, "這張圖片全部是透明的"); return; }
-          cb({ top: top, bottom: bottom, left: left, right: right, plate: plateWidth(edge) || right - left });
+          cb({ top: top, bottom: bottom, left: left, right: right, plate: plateWidth(edge) || right - left, full: { left: fl, top: ft, right: fr, bottom: fb } });
         };
         img.onerror = function () { URL.revokeObjectURL(url); cb(null, "這個檔案無法讀取，請用 PNG"); };
         img.src = url;
       }
       // 獎章顯示標準（串接指令 2026-12-09.15，和各 App 相同）：只露出本體（陰影與透明空白不算）；獎章本身沿斜邊的真實寬度
       // （plate_width）顯示成這套樣式的 plate_display（實拍版 34、平面版 40、2016 版 54），高度照比例，最高 80（超過就等比例縮小）；
-      // 放在寬 56 的固定欄位裡左右、上下置中，不溢出、不被切掉。圖檔本身不裁切。
+      // 放在寬 60 的固定欄位裡左右、上下置中，不溢出、不被切掉。圖檔本身不裁切。
+      // 2026-12-09.16 起完整顯示含陰影：外框是本體大小（排版用），但不隱藏超出部分，本體外的半透明陰影畫在外框外；不擋點擊。
       function badgePic(url, b, alt) {
         var MAXH = 80, box = el("div", { class: "adm-badge", role: "img", "aria-label": alt });
         var img = el("img", { src: url, alt: "" });
@@ -407,7 +410,7 @@ export const ADMIN_JS = String.raw`
           if (f.size > 4 * 1024 * 1024) { say(box, false, "圖片太大（上限 4 MB）"); return; }
           measure(f, function (art, why) {
             if (!art) { say(box, false, why); return; }
-            fetch("/v1/admin/rank-badges/" + encodeURIComponent(x.value) + "?set=" + encodeURIComponent(set) + "&art_top=" + art.top + "&art_bottom=" + art.bottom + "&art_left=" + art.left + "&art_right=" + art.right + "&plate_width=" + art.plate, { method: "PUT", credentials: "same-origin", headers: { "content-type": "image/png" }, body: f })
+            fetch("/v1/admin/rank-badges/" + encodeURIComponent(x.value) + "?set=" + encodeURIComponent(set) + "&art_top=" + art.top + "&art_bottom=" + art.bottom + "&art_left=" + art.left + "&art_right=" + art.right + "&plate_width=" + art.plate + "&full_left=" + art.full.left + "&full_top=" + art.full.top + "&full_right=" + art.full.right + "&full_bottom=" + art.full.bottom, { method: "PUT", credentials: "same-origin", headers: { "content-type": "image/png" }, body: f })
               .then(function (res) { return res.json().catch(function () { return null; }).then(function (body) { return { status: res.status, body: body }; }); })
               .then(function (res) { if (res.status === 200) reload(); else say(box, false, errText(res)); });
           });
