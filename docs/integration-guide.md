@@ -303,14 +303,25 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 
 ## 6.40 獎章版本（2026-12-09.12，所有 App 一體適用，ADR 0048）
 - 獎章圖有三個版本：`2019_A60_PHOTO`（2019 A60 實拍版，**預設**）、`2019_A60_FLAT`（2019 A60 平面版，原本那一套）、`2016`（2016 版）。圖片是原圖、不壓縮，尺寸各不相同。
-- 會員可以選自己喜歡的版本，選了之後所有 App 都用那個版本（自己看到的、別人看他的都是）。
+- 會員可以選自己喜歡的版本，所有 App 通用（2026-12-09.13 起只改變他自己看到的，見 6.41）。
   - `GET /v1/badge-sets`：公開、不用 Token，回 `{default, sets:[{id,label,is_default}]}`（依顯示順序）。
   - `GET /v1/me/badge-set`（amway.read）：回 `{set, chosen, default, sets}`；`chosen:false` 表示用的是預設。
   - `PUT /v1/me/badge-set`（amway.write）：`{"set":"2019_A60_FLAT"}`，`{"set":null}` 回到預設；沒有這個版本回 422 `invalid_field`（`details.reason: unknown_set`）。
 - `field-definitions` 的 rank 選項：`badge_url`／`badge` 已經是這位會員選的版本的圖；`badge` 多了 `set` 與 `ref_height`；另有 `badges`（每個版本一筆 `{set, badge_url, badge}`，順序同 `sets`，那個版本沒有圖是 null），給選擇畫面當預覽。
-- `members/lookup` 含 `rank`：`rank_badge` 照被查的會員自己選的版本，多回 `badge_set`。
+- `members/lookup` 含 `rank`：多回 `badge_set`（2026-12-09.13 起 `rank_badge` 一律是預設版本，見 6.41）。
 - 圖片網址改成 `/badges/<版本>/<代碼>.png?v=<版本號>`；舊的 `/badges/<代碼>.png` 仍顯示預設版本但只快取 1 小時。一律用 API 給的網址。
-- 大小：同一版本用同一個比例，顯示高度 = 92 × `height` ÷ `ref_height`，寬度照圖片比例（不拉長、不裁切）；平面版就是原本的 92 高。
+- 大小：（2026-12-09.13 起改成只顯示本體、每個一樣大，見 6.41。）
 - 某版本沒有某獎銜的圖（2016 沒有 15%銅章、所以 18% 也沒有）時，API 自動給預設版本的圖。
 - 檢查清單第 63 項。
+
+## 6.41 獎章只顯示本體、樣式只有自己看得到（2026-12-09.13，所有 App 一體適用，ADR 0049）
+- 杜杜龍 2026-12-09：各張獎章圖四周的透明空白不一樣多，照 6.40 的比例顯示會忽大忽小（例如實拍版 18% 銅章小到快看不見）。改成**只顯示獎章本體、每個一樣大**。
+  - `badge` 多了 `art_left`、`art_right`（圖案本體的左緣、右緣像素，和 `art_top`、`art_bottom` 同一種量法；三套 71 張原圖已逐張量好，後台上傳新圖時自動量）。
+  - 顯示：外框＝本體大小、超出隱藏；圖片照原比例縮放 `s = 92 ÷ (art_bottom − art_top)`，往左上移 `art_left × s`、`art_top × s`。本體一樣高，寬度照本體比例。圖檔不要裁切或重存。`ref_height` 不再用來決定大小。
+  - 閃光球的 x 改用 `art_left`～`art_right` 的比例。
+- **獎章樣式只有自己看得到**：會員選的版本只改變他自己看到的（他看所有人的獎章都用他選的版本），別人看他用的是別人自己選的版本。
+  - `members/lookup` 的 `rank_badge` 一律是預設版本（`badge_set` 就是預設版本），只給沒有登入的訪客畫面用。
+  - App 有登入會員時，顯示別人的獎章要拿那個人的 `fields.rank` 代碼，對照看的人自己的 `field-definitions`。
+  - 「我的獎章樣式」的說明要寫「只有你自己看得到」。
+- 檢查清單第 64 項。
 

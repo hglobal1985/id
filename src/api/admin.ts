@@ -24,7 +24,7 @@ import { FEATURES, PERMISSION_INFO, PERMISSIONS, ROLE_GRANTS, ROLES, ROLE_LABELS
 import { isSameOriginWrite } from "../auth/csrf";
 import { epochSeconds, taipeiIso } from "../lib/time";
 import { addTerm, approveTerm, deleteTerm, listTerms, mergeTerms, moveTerm, renameTerm, setHglobalTerm } from "../db/vocab";
-import { BADGE_MAX_BYTES, badgeInfo, checkArtRange, checkBadgePng, isRankCode, isSetId, loadGallery, rankExists, removeBadge, saveBadge } from "../db/rank-badges";
+import { BADGE_MAX_BYTES, badgeInfo, checkArtRange, checkArtSides, checkBadgePng, isRankCode, isSetId, loadGallery, rankExists, removeBadge, saveBadge } from "../db/rank-badges";
 import { resolveIssuer } from "../oidc/config";
 import { CLOSED_POOLS, ORDERED_POOLS, POOLS, POOL_KEYS, isPool } from "../vocab/terms";
 import { loadOverview } from "../db/overview";
@@ -218,9 +218,9 @@ const badgePutRoute = createRoute({
   method: "put",
   path: "/v1/admin/rank-badges/{value}",
   tags: ["admin"],
-  summary: "Upload or replace the badge of a rank in a badge set (`set`, default: the default set): the raw PNG bytes (any size up to 4000 px a side, at most 4 MB; stored exactly as uploaded, never recompressed) with the artwork range `art_top` and `art_bottom` (pixels of the picture's height) as query parameters. The public address changes (version), so caches never serve the old picture.",
+  summary: "Upload or replace the badge of a rank in a badge set (`set`, default: the default set): the raw PNG bytes (any size up to 4000 px a side, at most 4 MB; stored exactly as uploaded, never recompressed) with the artwork range `art_top` and `art_bottom` (pixels of the picture's height) and `art_left` and `art_right` (pixels of its width; both left out = the whole width) as query parameters. The public address changes (version), so caches never serve the old picture.",
   security,
-  request: { params: BadgeParam, query: SetQuery.extend({ art_top: z.coerce.number().int(), art_bottom: z.coerce.number().int() }) },
+  request: { params: BadgeParam, query: SetQuery.extend({ art_top: z.coerce.number().int(), art_bottom: z.coerce.number().int(), art_left: z.coerce.number().int().optional(), art_right: z.coerce.number().int().optional() }) },
   responses: { 200: { description: "Saved", content: json(Any) }, ...common, 404: err("not_found"), 413: err("too_large"), 422: err("invalid_field"), 503: err("storage unavailable") },
 });
 const badgeDeleteRoute = createRoute({
@@ -711,7 +711,9 @@ export function registerAdminRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     if (!png.ok) return c.json(errorBody(bytes.length > BADGE_MAX_BYTES ? "too_large" : "invalid_field", png.message, c.get("requestId"), { field_key: "badge", reason: "not_a_badge" }), bytes.length > BADGE_MAX_BYTES ? 413 : 422) as never;
     const art = checkArtRange(q.art_top, q.art_bottom, png.height);
     if (!art.ok) return c.json(errorBody("invalid_field", `圖案上下緣不正確（需 0 ≤ 上緣 < 下緣 ≤ ${png.height}）`, c.get("requestId"), { field_key: "art_top", reason: "range" }), 422) as never;
-    if (!(await saveBadge(c.env.DB, c.env.FILES, set, value, bytes, { width: png.width, height: png.height, artTop: art.top, artBottom: art.bottom }, actor(c))))
+    const sides = checkArtSides(q.art_left, q.art_right, png.width);
+    if (!sides.ok) return c.json(errorBody("invalid_field", `圖案左右緣不正確（需 0 ≤ 左緣 < 右緣 ≤ ${png.width}）`, c.get("requestId"), { field_key: "art_left", reason: "range" }), 422) as never;
+    if (!(await saveBadge(c.env.DB, c.env.FILES, set, value, bytes, { width: png.width, height: png.height, artTop: art.top, artBottom: art.bottom, artLeft: sides.left, artRight: sides.right }, actor(c))))
       return c.json(errorBody("server_error", "圖庫暫時無法寫入，請稍後再試", c.get("requestId")), 503) as never;
     const g = await loadGallery(c.env.DB);
     return c.json({ saved: true, ...badgeInfo(resolveIssuer(c.env, c.req.url), g, g.rows.get(`${set}\u0000${value}`)!) }, 200);

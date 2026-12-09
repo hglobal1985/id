@@ -47,7 +47,7 @@ beforeEach(() => {
 });
 const admin = (p: { cookie: string }, method: string, path: string, body?: Uint8Array) =>
   app.request(path, { method, headers: { cookie: `__Host-hgid_session=${p.cookie}`, ...(method !== "GET" ? { origin: ISSUER } : {}), ...(body ? { "content-type": "image/png" } : {}) }, body }, env);
-type Badge = { set: string; width: number; height: number; art_top: number; art_bottom: number; ref_height: number };
+type Badge = { set: string; width: number; height: number; art_top: number; art_bottom: number; art_left: number; art_right: number; ref_height: number };
 type Opt = { value: string; label: string; badge_url?: string | null; badge?: Badge | null; badges?: { set: string; badge_url: string | null; badge: Badge | null }[] };
 const rankOptions = async (p: { token: string }) => {
   const r = await app.request("/v1/amway/field-definitions", { headers: { authorization: `Bearer ${p.token}` } }, env);
@@ -128,7 +128,7 @@ describe("badge_url in the rank options", () => {
     for (const o of rank.filter((x) => x.badge_url === null)) expect(o.badge).toBeNull();
     const dd = rank.find((o) => o.value === "Founders_Double_Diamond")!;
     expect(dd).toMatchObject({ label: "創辦人雙鑽石", label_en: "Founders Double Diamond", badge_url: `${ISSUER}/badges/${PHOTO}/Founders_Double_Diamond.png?v=1`, badge: { set: PHOTO, width: 1033, height: 1117, art_top: 98, art_bottom: 967, ref_height: 1392 } });
-    expect(rank.find((o) => o.value === "Crown_Ambassador")?.badge).toEqual({ set: PHOTO, width: 801, height: 1001, art_top: 69, art_bottom: 879, ref_height: 1392 });
+    expect(rank.find((o) => o.value === "Crown_Ambassador")?.badge).toEqual({ set: PHOTO, width: 801, height: 1001, art_top: 69, art_bottom: 879, art_left: 85, art_right: 696, ref_height: 1392 });
     expect(rank.find((o) => o.value === "Percent_12_Basic")).toMatchObject({ label: "12%初階", label_en: "12% Basic" });
     expect(rank.find((o) => o.value === "none")).toMatchObject({ label_en: null });
     // 全球獎銜 (ADR 0044): one step above the original, the same picture and artwork range.
@@ -137,7 +137,7 @@ describe("badge_url in the rank options", () => {
     expect(at("Founders_Executive_Diamond")).toBe(at("GAR_Executive_Diamond") + 1);
     expect(at("GAR_Founders_Crown_Ambassador")).toBe(rank.length - 1);
     expect(rank.find((o) => o.value === "GAR_Crown_Ambassador")).toMatchObject({ label: "全球獎銜皇冠大使", badge_url: `${ISSUER}/badges/${PHOTO}/GAR_Crown_Ambassador.png?v=1`, badge: { art_top: 69, art_bottom: 879 } });
-    expect(rank.find((o) => o.value === "Bronze")?.badge).toEqual({ set: PHOTO, width: 685, height: 685, art_top: 142, art_bottom: 490, ref_height: 1392 });
+    expect(rank.find((o) => o.value === "Bronze")?.badge).toEqual({ set: PHOTO, width: 685, height: 685, art_top: 142, art_bottom: 490, art_left: 95, art_right: 577, ref_height: 1392 });
     // Existing fields stay as they were: still value + label, in the same order.
     expect(rank.slice(0, 2).map((o) => o.value)).toEqual(["none", "Percent_3"]);
     const system = fields.find((f) => f.key === "education_system")?.options ?? [];
@@ -178,8 +178,8 @@ describe("the public picture", () => {
   });
 });
 
-describe("members/lookup shows each member's badge in the set they chose", () => {
-  it("rank_badge follows the looked-up member's set", async () => {
+describe("members/lookup: a member's badge set only changes what that member sees (ADR 0049)", () => {
+  it("rank_badge is always in the default set, whatever the looked-up member chose", async () => {
     const { lookupMemberData } = await import("../src/db/member-data");
     const ids: string[] = [];
     for (const [sub, set] of [["a", null], ["b", FLAT]] as const) {
@@ -193,7 +193,7 @@ describe("members/lookup shows each member's badge in the set they chose", () =>
     const out = await lookupMemberData(db, "app", "test", ids, ["rank"], "r", new Date(), ISSUER);
     expect(out.members.map((x) => [x.badge_set, x.rank_badge?.badge_url])).toEqual([
       [PHOTO, `${ISSUER}/badges/${PHOTO}/Crown.png?v=1`],
-      [FLAT, `${ISSUER}/badges/${FLAT}/Crown.png?v=1`],
+      [PHOTO, `${ISSUER}/badges/${PHOTO}/Crown.png?v=1`],
     ]);
   });
 });
@@ -218,6 +218,10 @@ describe("back office: upload, replace, remove (per set)", () => {
     expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=100&art_bottom=500", new TextEncoder().encode("<html>not a png at all, but long enough......"))).status).toBe(422);
     expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=500&art_bottom=100", png(380, 720))).status).toBe(422);
     expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=0&art_bottom=721", png(380, 720))).status).toBe(422);
+    // 左右緣（ADR 0049）：要一起給、在圖寬範圍內、左 < 右
+    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=100&art_bottom=500&art_left=300&art_right=200", png(380, 720))).status).toBe(422);
+    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=100&art_bottom=500&art_left=0&art_right=381", png(380, 720))).status).toBe(422);
+    expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=100&art_bottom=500&art_left=10", png(380, 720))).status).toBe(422);
     expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=0&art_bottom=10", png(5000, 720))).status).toBe(422);
     expect((await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=100&art_bottom=500", png(380, 720, 4 * 1024 * 1024))).status).toBe(413);
     expect((await admin(sa, "PUT", "/v1/admin/rank-badges/nope?art_top=100&art_bottom=500", png(380, 720))).status).toBe(404);
@@ -228,15 +232,15 @@ describe("back office: upload, replace, remove (per set)", () => {
     const big = png(1200, 1400, 1024 * 1024);
     let res = await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=120&art_bottom=1300", big);
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ saved: true, badge_url: `${ISSUER}/badges/${PHOTO}/Percent_15.png?v=1`, badge: { set: PHOTO, width: 1200, height: 1400, art_top: 120, art_bottom: 1300, ref_height: 1400 } });
+    expect(await res.json()).toMatchObject({ saved: true, badge_url: `${ISSUER}/badges/${PHOTO}/Percent_15.png?v=1`, badge: { set: PHOTO, width: 1200, height: 1400, art_top: 120, art_bottom: 1300, art_left: 0, art_right: 1200, ref_height: 1400 } });
     expect(r2.store.get(`badges/${PHOTO}/Percent_15.png`)?.bytes.length).toBe(big.length);
     // A replacement: same file name, new version, so the address changes and caches cannot serve the old one.
-    res = await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=130&art_bottom=610", png(380, 720));
+    res = await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=130&art_bottom=610&art_left=20&art_right=350", png(380, 720));
     expect(((await res.json()) as { badge_url: string }).badge_url).toBe(`${ISSUER}/badges/${PHOTO}/Percent_15.png?v=2`);
     // Another set.
     expect((await admin(sa, "PUT", `/v1/admin/rank-badges/Percent_15?set=${FLAT}&art_top=1&art_bottom=700`, png(380, 720))).status).toBe(200);
     const m = await person("m");
-    expect((await rankOpts(m)).find((o) => o.value === "Percent_15")).toMatchObject({ badge_url: `${ISSUER}/badges/${PHOTO}/Percent_15.png?v=2`, badge: { art_top: 130, art_bottom: 610 } });
+    expect((await rankOpts(m)).find((o) => o.value === "Percent_15")).toMatchObject({ badge_url: `${ISSUER}/badges/${PHOTO}/Percent_15.png?v=2`, badge: { art_top: 130, art_bottom: 610, art_left: 20, art_right: 350 } });
 
     // A rank added later (by a migration) is managed the same way.
     db.raw.prepare("INSERT INTO amway_options (field_key, value, label, sort_order, active) VALUES ('rank', 'r27', '27%', 999, 1)").run();

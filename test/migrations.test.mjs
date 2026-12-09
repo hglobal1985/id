@@ -50,16 +50,25 @@ describe("D1 migrations", () => {
     expect(orders).toEqual(Array.from({ length: 43 }, (_, i) => (i + 1) * 10));
     // Each 全球獎銜 rank shows its original's badge picture.
     // 0049 (badge sets): the same in every set; 2016 has no 15%銅章, so its 18% is missing too (the default set's shows).
-    const shared = db.prepare("SELECT set_id, value, image_of, width, height, art_top, art_bottom FROM rank_badges WHERE image_of IS NOT NULL ORDER BY set_id, value").all();
+    const shared = db.prepare("SELECT set_id, value, image_of, width, height, art_top, art_bottom, art_left, art_right FROM rank_badges WHERE image_of IS NOT NULL ORDER BY set_id, value").all();
     expect(shared.filter((b) => b.set_id === "2019_A60_FLAT")).toHaveLength(11); // the 10 全球獎銜 ranks, and 18% showing the 15%銅章 picture (0045)
     expect(shared.filter((b) => b.set_id === "2019_A60_PHOTO")).toHaveLength(11);
     expect(shared.filter((b) => b.set_id === "2016")).toHaveLength(10);
     for (const b of shared) {
       expect(b.value).toBe(b.value === "Percent_18" ? "Percent_18" : `GAR_${b.image_of}`);
       if (b.value === "Percent_18") expect(b.image_of).toBe("Bronze");
-      const o = db.prepare("SELECT width, height, art_top, art_bottom FROM rank_badges WHERE set_id = ? AND value = ?").get(b.set_id, b.image_of);
-      expect([b.width, b.height, b.art_top, b.art_bottom]).toEqual([o.width, o.height, o.art_top, o.art_bottom]);
+      const o = db.prepare("SELECT width, height, art_top, art_bottom, art_left, art_right FROM rank_badges WHERE set_id = ? AND value = ?").get(b.set_id, b.image_of);
+      expect([b.width, b.height, b.art_top, b.art_bottom, b.art_left, b.art_right]).toEqual([o.width, o.height, o.art_top, o.art_bottom, o.art_left, o.art_right]);
     }
+    // 0050: every picture has its measured left and right edge inside the picture (the 2016 pictures have no side margin).
+    const sides = db.prepare("SELECT set_id, value, width, art_left, art_right FROM rank_badges").all();
+    for (const b of sides) {
+      expect(b.art_left).toBeGreaterThanOrEqual(0);
+      expect(b.art_right).toBeGreaterThan(b.art_left);
+      expect(b.art_right).toBeLessThanOrEqual(b.width);
+    }
+    expect(sides.filter((b) => b.set_id !== "2016" && b.art_left === 0)).toEqual([]); // the photo and flat sets all have a margin, so none was left unmeasured
+    expect(db.prepare("SELECT art_left, art_right FROM rank_badges WHERE set_id = '2019_A60_PHOTO' AND value = 'Bronze'").get()).toEqual({ art_left: 95, art_right: 577 });
     expect(db.prepare("SELECT id FROM badge_sets WHERE is_default = 1").all().map((r) => r.id)).toEqual(["2019_A60_PHOTO"]);
     expect(db.prepare("SELECT set_id, COUNT(*) AS n FROM rank_badges GROUP BY set_id ORDER BY set_id").all()).toEqual([
       { set_id: "2016", n: 33 },
