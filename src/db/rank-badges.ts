@@ -21,6 +21,8 @@ export interface BadgeSet {
   id: string;
   label: string;
   is_default: boolean;
+  /** 這套樣式的獎章「真實寬度」要顯示多寬（以 App 獎章基準寬 48 換算；實拍版 34、平面版 40、2016 版 54，杜杜龍 2026-12-09）。 */
+  plate_display: number;
 }
 
 export interface BadgeRow {
@@ -33,11 +35,13 @@ export interface BadgeRow {
   art_bottom: number;
   art_left: number;
   art_right: number;
+  /** 獎章本身沿著斜邊的真實寬度（圖片像素；0 = 沒量過，當作 art_right − art_left）。 */
+  plate_width: number;
 }
 
 export interface BadgeInfo {
   badge_url: string;
-  badge: { set: string; width: number; height: number; art_top: number; art_bottom: number; art_left: number; art_right: number; ref_height: number };
+  badge: { set: string; width: number; height: number; art_top: number; art_bottom: number; art_left: number; art_right: number; plate_width: number; plate_display: number; ref_height: number };
 }
 
 /** Every badge set with its pictures: the lookup for "this rank in this set" (falling back to the default set). */
@@ -46,6 +50,7 @@ export interface BadgeGallery {
   defaultSet: string;
   rows: Map<string, BadgeRow>; // key `${set}\u0000${rank}`
   refHeight: Map<string, number>; // per set: the tallest picture, so one scale fits every rank of the set
+  plateDisplay: Map<string, number>; // per set: how wide the plate is shown (on the App base width 48)
 }
 
 const rowKey = (set: string, rank: string) => `${set}\u0000${rank}`;
@@ -55,10 +60,10 @@ export const badgeUrl = (issuer: string, set: string, rank: string, version: num
 
 export async function loadGallery(db: D1Database): Promise<BadgeGallery> {
   const [s, r] = await db.batch([
-    db.prepare("SELECT id, label, is_default FROM badge_sets ORDER BY sort_order, id"),
-    db.prepare("SELECT set_id, value, version, width, height, art_top, art_bottom, art_left, art_right FROM rank_badges"),
+    db.prepare("SELECT id, label, is_default, plate_display FROM badge_sets ORDER BY sort_order, id"),
+    db.prepare("SELECT set_id, value, version, width, height, art_top, art_bottom, art_left, art_right, plate_width FROM rank_badges"),
   ]);
-  const sets = ((s?.results ?? []) as unknown as { id: string; label: string; is_default: number }[]).map((x) => ({ id: x.id, label: x.label, is_default: x.is_default === 1 }));
+  const sets = ((s?.results ?? []) as unknown as { id: string; label: string; is_default: number; plate_display: number }[]).map((x) => ({ id: x.id, label: x.label, is_default: x.is_default === 1, plate_display: x.plate_display }));
   const defaultSet = sets.find((x) => x.is_default)?.id ?? sets[0]?.id ?? "";
   const rows = new Map<string, BadgeRow>();
   const refHeight = new Map<string, number>();
@@ -66,7 +71,7 @@ export async function loadGallery(db: D1Database): Promise<BadgeGallery> {
     rows.set(rowKey(b.set_id, b.value), b);
     refHeight.set(b.set_id, Math.max(refHeight.get(b.set_id) ?? 0, b.height));
   }
-  return { sets, defaultSet, rows, refHeight };
+  return { sets, defaultSet, rows, refHeight, plateDisplay: new Map(sets.map((x) => [x.id, x.plate_display])) };
 }
 
 /** The set a member sees: their own choice when it still exists, otherwise the default. */
@@ -82,7 +87,12 @@ export function badgeRow(g: BadgeGallery, set: string, rank: string): BadgeRow |
 export function badgeInfo(issuer: string, g: BadgeGallery, b: BadgeRow): BadgeInfo {
   return {
     badge_url: badgeUrl(issuer, b.set_id, b.value, b.version),
-    badge: { set: b.set_id, width: b.width, height: b.height, art_top: b.art_top, art_bottom: b.art_bottom, art_left: b.art_left, art_right: b.art_right, ref_height: g.refHeight.get(b.set_id) ?? b.height },
+    badge: {
+      set: b.set_id, width: b.width, height: b.height, art_top: b.art_top, art_bottom: b.art_bottom, art_left: b.art_left, art_right: b.art_right,
+      plate_width: b.plate_width > 0 ? b.plate_width : b.art_right - b.art_left,
+      plate_display: g.plateDisplay.get(b.set_id) ?? 48,
+      ref_height: g.refHeight.get(b.set_id) ?? b.height,
+    },
   };
 }
 
@@ -158,6 +168,12 @@ export function checkArtSides(left: unknown, right: unknown, width: number): { o
   return l >= 0 && r > l && r <= width ? { ok: true, left: l, right: r } : { ok: false };
 }
 
+/** 真實寬度（沿著斜邊量的獎章本身寬度）：沒給或不合理（小於 1、超過本體寬的 1.5 倍）就用本體寬 art_right − art_left。 */
+export function plateWidthOf(plate: unknown, sides: { left: number; right: number }): number {
+  const w = sides.right - sides.left;
+  return Number.isInteger(plate) && (plate as number) >= 1 && (plate as number) <= Math.ceil(w * 1.5) ? (plate as number) : w;
+}
+
 const audit = (db: D1Database, a: Actor, action: string, set: string, rank: string) =>
   auditStatement(db, { actorType: "staff", actorId: a.memberId, action, targetType: "rank_badge", targetId: `${set}/${rank}`, result: "success", requestId: a.requestId, detail: { set, rank } }, a.now);
 
@@ -196,7 +212,7 @@ export async function saveBadge(
   set: string,
   rank: string,
   bytes: Uint8Array,
-  size: { width: number; height: number; artTop: number; artBottom: number; artLeft: number; artRight: number },
+  size: { width: number; height: number; artTop: number; artBottom: number; artLeft: number; artRight: number; plateWidth: number },
   a: Actor,
 ): Promise<boolean> {
   try {
@@ -205,17 +221,17 @@ export async function saveBadge(
     return false;
   }
   const ts = taipeiIso(a.now);
-  const { width, height, artTop, artBottom, artLeft, artRight } = size;
+  const { width, height, artTop, artBottom, artLeft, artRight, plateWidth } = size;
   await db.batch([
     db
       .prepare(
-        `INSERT INTO rank_badges (set_id, value, version, width, height, art_top, art_bottom, art_left, art_right, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO rank_badges (set_id, value, version, width, height, art_top, art_bottom, art_left, art_right, plate_width, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (set_id, value) DO UPDATE SET version = rank_badges.version + 1, width = excluded.width, height = excluded.height,
-           art_top = excluded.art_top, art_bottom = excluded.art_bottom, art_left = excluded.art_left, art_right = excluded.art_right, updated_at = excluded.updated_at, image_of = NULL`,
+           art_top = excluded.art_top, art_bottom = excluded.art_bottom, art_left = excluded.art_left, art_right = excluded.art_right, plate_width = excluded.plate_width, updated_at = excluded.updated_at, image_of = NULL`,
       )
-      .bind(set, rank, width, height, artTop, artBottom, artLeft, artRight, ts),
+      .bind(set, rank, width, height, artTop, artBottom, artLeft, artRight, plateWidth, ts),
     // Ranks of the same set that show this rank's picture follow it: a new version (new address), the new size and artwork range.
-    db.prepare("UPDATE rank_badges SET version = version + 1, width = ?, height = ?, art_top = ?, art_bottom = ?, art_left = ?, art_right = ?, updated_at = ? WHERE set_id = ? AND image_of = ?").bind(width, height, artTop, artBottom, artLeft, artRight, ts, set, rank),
+    db.prepare("UPDATE rank_badges SET version = version + 1, width = ?, height = ?, art_top = ?, art_bottom = ?, art_left = ?, art_right = ?, plate_width = ?, updated_at = ? WHERE set_id = ? AND image_of = ?").bind(width, height, artTop, artBottom, artLeft, artRight, plateWidth, ts, set, rank),
     audit(db, a, "rank_badge.save", set, rank),
   ]);
   return true;

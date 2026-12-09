@@ -128,7 +128,7 @@ describe("badge_url in the rank options", () => {
     for (const o of rank.filter((x) => x.badge_url === null)) expect(o.badge).toBeNull();
     const dd = rank.find((o) => o.value === "Founders_Double_Diamond")!;
     expect(dd).toMatchObject({ label: "創辦人雙鑽石", label_en: "Founders Double Diamond", badge_url: `${ISSUER}/badges/${PHOTO}/Founders_Double_Diamond.png?v=1`, badge: { set: PHOTO, width: 1033, height: 1117, art_top: 98, art_bottom: 955, ref_height: 1392 } });
-    expect(rank.find((o) => o.value === "Crown_Ambassador")?.badge).toEqual({ set: PHOTO, width: 801, height: 1001, art_top: 70, art_bottom: 861, art_left: 100, art_right: 679, ref_height: 1392 });
+    expect(rank.find((o) => o.value === "Crown_Ambassador")?.badge).toEqual({ set: PHOTO, width: 801, height: 1001, art_top: 70, art_bottom: 861, art_left: 100, art_right: 679, plate_width: 442, plate_display: 34, ref_height: 1392 });
     expect(rank.find((o) => o.value === "Percent_12_Basic")).toMatchObject({ label: "12%初階", label_en: "12% Basic" });
     expect(rank.find((o) => o.value === "none")).toMatchObject({ label_en: null });
     // 全球獎銜 (ADR 0044): one step above the original, the same picture and artwork range.
@@ -137,7 +137,7 @@ describe("badge_url in the rank options", () => {
     expect(at("Founders_Executive_Diamond")).toBe(at("GAR_Executive_Diamond") + 1);
     expect(at("GAR_Founders_Crown_Ambassador")).toBe(rank.length - 1);
     expect(rank.find((o) => o.value === "GAR_Crown_Ambassador")).toMatchObject({ label: "全球獎銜皇冠大使", badge_url: `${ISSUER}/badges/${PHOTO}/GAR_Crown_Ambassador.png?v=1`, badge: { art_top: 70, art_bottom: 861 } });
-    expect(rank.find((o) => o.value === "Bronze")?.badge).toEqual({ set: PHOTO, width: 685, height: 685, art_top: 146, art_bottom: 481, art_left: 104, art_right: 569, ref_height: 1392 });
+    expect(rank.find((o) => o.value === "Bronze")?.badge).toEqual({ set: PHOTO, width: 685, height: 685, art_top: 146, art_bottom: 481, art_left: 104, art_right: 569, plate_width: 443, plate_display: 34, ref_height: 1392 });
     // Existing fields stay as they were: still value + label, in the same order.
     expect(rank.slice(0, 2).map((o) => o.value)).toEqual(["none", "Percent_3"]);
     const system = fields.find((f) => f.key === "education_system")?.options ?? [];
@@ -240,7 +240,12 @@ describe("back office: upload, replace, remove (per set)", () => {
     // Another set.
     expect((await admin(sa, "PUT", `/v1/admin/rank-badges/Percent_15?set=${FLAT}&art_top=1&art_bottom=700`, png(380, 720))).status).toBe(200);
     const m = await person("m");
-    expect((await rankOpts(m)).find((o) => o.value === "Percent_15")).toMatchObject({ badge_url: `${ISSUER}/badges/${PHOTO}/Percent_15.png?v=2`, badge: { art_top: 130, art_bottom: 610, art_left: 20, art_right: 350 } });
+    expect((await rankOpts(m)).find((o) => o.value === "Percent_15")).toMatchObject({ badge_url: `${ISSUER}/badges/${PHOTO}/Percent_15.png?v=2`, badge: { art_top: 130, art_bottom: 610, art_left: 20, art_right: 350, plate_width: 330, plate_display: 34 } });
+    // plate_width (the badge's own width along its tilted edge) is stored when given; nonsense falls back to the artwork width.
+    await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=130&art_bottom=610&art_left=20&art_right=350&plate_width=250", png(380, 720));
+    expect((await rankOpts(m)).find((o) => o.value === "Percent_15")?.badge).toMatchObject({ plate_width: 250 });
+    await admin(sa, "PUT", "/v1/admin/rank-badges/Percent_15?art_top=130&art_bottom=610&art_left=20&art_right=350&plate_width=9999", png(380, 720));
+    expect((await rankOpts(m)).find((o) => o.value === "Percent_15")?.badge).toMatchObject({ plate_width: 330 });
 
     // A rank added later (by a migration) is managed the same way.
     db.raw.prepare("INSERT INTO amway_options (field_key, value, label, sort_order, active) VALUES ('rank', 'r27', '27%', 999, 1)").run();
@@ -253,7 +258,7 @@ describe("back office: upload, replace, remove (per set)", () => {
     expect(r2.store.has(`badges/${PHOTO}/Percent_15.png`)).toBe(false);
     expect(r2.store.has(`badges/${FLAT}/Percent_15.png`)).toBe(true);
     expect((await rankOpts(m)).find((o) => o.value === "Percent_15")?.badge_url).toBeNull();
-    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action IN ('rank_badge.save','rank_badge.remove')").get()?.n).toBe(5); // four saves and one removal
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action IN ('rank_badge.save','rank_badge.remove')").get()?.n).toBe(7); // four saves and one removal
   });
 
   it("a 全球獎銜 rank follows its original's picture in the same set until it gets its own", async () => {
