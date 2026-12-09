@@ -86,7 +86,7 @@ describe("badge sets (獎章版本)", () => {
     expect(await (await bearer(m, "GET", "/v1/me/badge-set")).json()).toMatchObject({ set: FLAT, chosen: true });
     // The rank options now carry the member's set.
     const opts = await rankOpts(m);
-    expect(opts.find((o) => o.value === "Crown")).toMatchObject({ badge_url: `${ISSUER}/badges/${FLAT}/Crown.png?v=1`, badge: { set: FLAT, width: 380, height: 720, art_top: 70, art_bottom: 659, ref_height: 720 } });
+    expect(opts.find((o) => o.value === "Crown")).toMatchObject({ badge_url: `${ISSUER}/badges/${FLAT}/Crown.png?v=1`, badge: { set: FLAT, width: 380, height: 720, art_top: 71, art_bottom: 642, ref_height: 720 } });
     r = await bearer(m, "PUT", "/v1/me/badge-set", { set: null });
     expect(await r.json()).toMatchObject({ set: PHOTO, chosen: false });
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM member_badge_sets").get()?.n).toBe(0);
@@ -127,8 +127,8 @@ describe("badge_url in the rank options", () => {
     expect(rank.filter((o) => o.badge_url).length).toBe(35);
     for (const o of rank.filter((x) => x.badge_url === null)) expect(o.badge).toBeNull();
     const dd = rank.find((o) => o.value === "Founders_Double_Diamond")!;
-    expect(dd).toMatchObject({ label: "創辦人雙鑽石", label_en: "Founders Double Diamond", badge_url: `${ISSUER}/badges/${PHOTO}/Founders_Double_Diamond.png?v=1`, badge: { set: PHOTO, width: 1033, height: 1117, art_top: 98, art_bottom: 967, ref_height: 1392 } });
-    expect(rank.find((o) => o.value === "Crown_Ambassador")?.badge).toEqual({ set: PHOTO, width: 801, height: 1001, art_top: 69, art_bottom: 879, art_left: 85, art_right: 696, ref_height: 1392 });
+    expect(dd).toMatchObject({ label: "創辦人雙鑽石", label_en: "Founders Double Diamond", badge_url: `${ISSUER}/badges/${PHOTO}/Founders_Double_Diamond.png?v=1`, badge: { set: PHOTO, width: 1033, height: 1117, art_top: 98, art_bottom: 955, ref_height: 1392 } });
+    expect(rank.find((o) => o.value === "Crown_Ambassador")?.badge).toEqual({ set: PHOTO, width: 801, height: 1001, art_top: 70, art_bottom: 861, art_left: 100, art_right: 679, ref_height: 1392 });
     expect(rank.find((o) => o.value === "Percent_12_Basic")).toMatchObject({ label: "12%初階", label_en: "12% Basic" });
     expect(rank.find((o) => o.value === "none")).toMatchObject({ label_en: null });
     // 全球獎銜 (ADR 0044): one step above the original, the same picture and artwork range.
@@ -136,8 +136,8 @@ describe("badge_url in the rank options", () => {
     expect(at("GAR_Executive_Diamond")).toBe(at("Executive_Diamond") + 1);
     expect(at("Founders_Executive_Diamond")).toBe(at("GAR_Executive_Diamond") + 1);
     expect(at("GAR_Founders_Crown_Ambassador")).toBe(rank.length - 1);
-    expect(rank.find((o) => o.value === "GAR_Crown_Ambassador")).toMatchObject({ label: "全球獎銜皇冠大使", badge_url: `${ISSUER}/badges/${PHOTO}/GAR_Crown_Ambassador.png?v=1`, badge: { art_top: 69, art_bottom: 879 } });
-    expect(rank.find((o) => o.value === "Bronze")?.badge).toEqual({ set: PHOTO, width: 685, height: 685, art_top: 142, art_bottom: 490, art_left: 95, art_right: 577, ref_height: 1392 });
+    expect(rank.find((o) => o.value === "GAR_Crown_Ambassador")).toMatchObject({ label: "全球獎銜皇冠大使", badge_url: `${ISSUER}/badges/${PHOTO}/GAR_Crown_Ambassador.png?v=1`, badge: { art_top: 70, art_bottom: 861 } });
+    expect(rank.find((o) => o.value === "Bronze")?.badge).toEqual({ set: PHOTO, width: 685, height: 685, art_top: 146, art_bottom: 481, art_left: 104, art_right: 569, ref_height: 1392 });
     // Existing fields stay as they were: still value + label, in the same order.
     expect(rank.slice(0, 2).map((o) => o.value)).toEqual(["none", "Percent_3"]);
     const system = fields.find((f) => f.key === "education_system")?.options ?? [];

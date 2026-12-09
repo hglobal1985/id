@@ -354,7 +354,7 @@ export const ADMIN_JS = String.raw`
           var px = g.getImageData(0, 0, w, h).data, top = -1, bottom = -1, left = w, right = 0;
           for (var y = 0; y < h; y++) {
             for (var x = 0; x < w; x++) {
-              if (px[(y * w + x) * 4 + 3] > 8) { if (top < 0) top = y; bottom = y + 1; if (x < left) left = x; if (x + 1 > right) right = x + 1; }
+              if (px[(y * w + x) * 4 + 3] > 64) { if (top < 0) top = y; bottom = y + 1; if (x < left) left = x; if (x + 1 > right) right = x + 1; }
             }
           }
           if (top < 0) { cb(null, "這張圖片全部是透明的"); return; }
@@ -362,6 +362,21 @@ export const ADMIN_JS = String.raw`
         };
         img.onerror = function () { URL.revokeObjectURL(url); cb(null, "這個檔案無法讀取，請用 PNG"); };
         img.src = url;
+      }
+      // 獎章顯示標準（串接指令 2026-12-09.14，和各 App 相同）：只露出本體（陰影與透明空白不算），寬度一律 BADGE_W、高度照本體比例，
+      // 最高 BADGE_W × 1.67（超過就等比例縮小）；放在固定寬度的欄位裡左右、上下置中，不溢出、不被切掉。圖檔本身不裁切。
+      function badgePic(url, b, alt) {
+        var W = 48, MAXH = Math.round(W * 1.67), box = el("div", { class: "adm-badge", role: "img", "aria-label": alt });
+        var img = el("img", { src: url, alt: "" });
+        if (b && b.width > 0 && b.height > 0 && b.art_right > b.art_left && b.art_bottom > b.art_top) {
+          var bw = b.art_right - b.art_left, bh = b.art_bottom - b.art_top, k = W / bw;
+          if (bh * k > MAXH) k = MAXH / bh;
+          var clip = el("div", { class: "adm-badge-body" });
+          clip.style.width = Math.round(bw * k) + "px"; clip.style.height = Math.round(bh * k) + "px";
+          img.style.width = b.width * k + "px"; img.style.height = b.height * k + "px"; img.style.left = -b.art_left * k + "px"; img.style.top = -b.art_top * k + "px";
+          clip.appendChild(img); box.appendChild(clip);
+        } else { img.className = "adm-badge-whole"; box.appendChild(img); }
+        return box;
       }
       function rowFor(x) {
         var file = el("input", { type: "file", accept: "image/png", hidden: true, "aria-label": "選擇 " + x.label + " 的徽章圖" });
@@ -384,7 +399,7 @@ export const ADMIN_JS = String.raw`
           } }) : null,
           file
         ];
-        var pic = x.badge_url ? el("img", { class: "adm-badge", src: x.badge_url, alt: x.label + " 徽章" }) : x.fallback ? el("img", { class: "adm-badge", src: x.fallback, alt: x.label + " 徽章（預設版本）" }) : el("div", { class: "adm-badge none", text: "無" });
+        var pic = x.badge_url ? badgePic(x.badge_url, x.badge, x.label + " 徽章") : x.fallback ? badgePic(x.fallback, x.fallback_badge, x.label + " 徽章（預設版本）") : el("div", { class: "adm-badge none", text: "無" });
         var info = x.badge ? "圖片 " + x.badge.width + "×" + x.badge.height + "｜圖案範圍 上下 " + x.badge.art_top + "–" + x.badge.art_bottom + "、左右 " + x.badge.art_left + "–" + x.badge.art_right : x.fallback ? "這個版本沒有圖，顯示預設版本的圖" : "沒有徽章";
         return el("div", { class: "row vocab-row" }, [el("div", { class: "vocab-tools" }, tools), el("div", { class: "vocab-name" }, [el("strong", { text: x.label }), el("div", { class: "help", text: "編號 " + x.value + (x.label_en ? "｜英文 " + x.label_en : "") }), el("div", { class: "help", text: info })]), pic]);
       }

@@ -68,7 +68,7 @@ describe("D1 migrations", () => {
       expect(b.art_right).toBeLessThanOrEqual(b.width);
     }
     expect(sides.filter((b) => b.set_id !== "2016" && b.art_left === 0)).toEqual([]); // the photo and flat sets all have a margin, so none was left unmeasured
-    expect(db.prepare("SELECT art_left, art_right FROM rank_badges WHERE set_id = '2019_A60_PHOTO' AND value = 'Bronze'").get()).toEqual({ art_left: 95, art_right: 577 });
+    expect(db.prepare("SELECT art_left, art_right FROM rank_badges WHERE set_id = '2019_A60_PHOTO' AND value = 'Bronze'").get()).toEqual({ art_left: 104, art_right: 569 });
     expect(db.prepare("SELECT id FROM badge_sets WHERE is_default = 1").all().map((r) => r.id)).toEqual(["2019_A60_PHOTO"]);
     expect(db.prepare("SELECT set_id, COUNT(*) AS n FROM rank_badges GROUP BY set_id ORDER BY set_id").all()).toEqual([
       { set_id: "2016", n: 33 },
