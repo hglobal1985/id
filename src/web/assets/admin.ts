@@ -343,6 +343,25 @@ export const ADMIN_JS = String.raw`
       var set = r.body.set, ranks = r.body.ranks, box = m(), have = ranks.filter(function (x) { return x.badge_url; }).length;
       badgeSet = set;
       function reload() { var y = window.scrollY; pane.textContent = ""; badgesAdmin(y); }
+      // 獎章「真實寬度」（串接指令 2026-12-09.15）：實拍版的獎章是斜放的，取本體（透明度 > 64）的最小外接斜矩形，
+      // 比較接近水平的那一邊就是獎章本身從左到右的寬度。
+      function plateWidth(pts) {
+        pts.sort(function (p, q) { return p[0] - q[0] || p[1] - q[1]; });
+        function cr(o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }
+        var lo = [], up = [], i;
+        for (i = 0; i < pts.length; i++) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], pts[i]) <= 0) lo.pop(); lo.push(pts[i]); }
+        for (i = pts.length - 1; i >= 0; i--) { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], pts[i]) <= 0) up.pop(); up.push(pts[i]); }
+        var H = lo.slice(0, -1).concat(up.slice(0, -1)), best = 0, area = Infinity;
+        for (i = 0; i < H.length; i++) {
+          var p = H[i], q = H[(i + 1) % H.length], ex = q[0] - p[0], ey = q[1] - p[1], n = Math.sqrt(ex * ex + ey * ey);
+          if (!n) continue;
+          var ux = ex / n, uy = ey / n, a1 = Infinity, a2 = -Infinity, b1 = Infinity, b2 = -Infinity;
+          for (var j = 0; j < H.length; j++) { var u = H[j][0] * ux + H[j][1] * uy, v = -H[j][0] * uy + H[j][1] * ux; if (u < a1) a1 = u; if (u > a2) a2 = u; if (v < b1) b1 = v; if (v > b2) b2 = v; }
+          var wu = a2 - a1, wv = b2 - b1;
+          if (wu * wv < area) { area = wu * wv; best = Math.abs(ux) >= Math.abs(uy) ? wu : wv; }
+        }
+        return Math.round(best) + 1;
+      }
       function measure(file, cb) {
         var img = new Image(), url = URL.createObjectURL(file);
         img.onload = function () {
@@ -351,25 +370,28 @@ export const ADMIN_JS = String.raw`
           if (!w || !h || w > 4000 || h > 4000) { cb(null, "圖片尺寸不正確（每邊 1～4000），這張是 " + w + "×" + h); return; }
           var c = document.createElement("canvas"); c.width = w; c.height = h;
           var g = c.getContext("2d"); g.drawImage(img, 0, 0);
-          var px = g.getImageData(0, 0, w, h).data, top = -1, bottom = -1, left = w, right = 0;
+          var px = g.getImageData(0, 0, w, h).data, top = -1, bottom = -1, left = w, right = 0, edge = [];
           for (var y = 0; y < h; y++) {
+            var a = -1, z = -1;
             for (var x = 0; x < w; x++) {
-              if (px[(y * w + x) * 4 + 3] > 64) { if (top < 0) top = y; bottom = y + 1; if (x < left) left = x; if (x + 1 > right) right = x + 1; }
+              if (px[(y * w + x) * 4 + 3] > 64) { if (top < 0) top = y; bottom = y + 1; if (x < left) left = x; if (x + 1 > right) right = x + 1; if (a < 0) a = x; z = x; }
             }
+            if (a >= 0) { edge.push([a, y]); edge.push([z, y]); }
           }
           if (top < 0) { cb(null, "這張圖片全部是透明的"); return; }
-          cb({ top: top, bottom: bottom, left: left, right: right });
+          cb({ top: top, bottom: bottom, left: left, right: right, plate: plateWidth(edge) || right - left });
         };
         img.onerror = function () { URL.revokeObjectURL(url); cb(null, "這個檔案無法讀取，請用 PNG"); };
         img.src = url;
       }
-      // 獎章顯示標準（串接指令 2026-12-09.14，和各 App 相同）：只露出本體（陰影與透明空白不算），寬度一律 BADGE_W、高度照本體比例，
-      // 最高 BADGE_W × 1.67（超過就等比例縮小）；放在固定寬度的欄位裡左右、上下置中，不溢出、不被切掉。圖檔本身不裁切。
+      // 獎章顯示標準（串接指令 2026-12-09.15，和各 App 相同）：只露出本體（陰影與透明空白不算）；獎章本身沿斜邊的真實寬度
+      // （plate_width）顯示成這套樣式的 plate_display（實拍版 34、平面版 40、2016 版 54），高度照比例，最高 80（超過就等比例縮小）；
+      // 放在寬 56 的固定欄位裡左右、上下置中，不溢出、不被切掉。圖檔本身不裁切。
       function badgePic(url, b, alt) {
-        var W = 48, MAXH = Math.round(W * 1.67), box = el("div", { class: "adm-badge", role: "img", "aria-label": alt });
+        var MAXH = 80, box = el("div", { class: "adm-badge", role: "img", "aria-label": alt });
         var img = el("img", { src: url, alt: "" });
         if (b && b.width > 0 && b.height > 0 && b.art_right > b.art_left && b.art_bottom > b.art_top) {
-          var bw = b.art_right - b.art_left, bh = b.art_bottom - b.art_top, k = W / bw;
+          var bw = b.art_right - b.art_left, bh = b.art_bottom - b.art_top, k = (b.plate_display || 48) / (b.plate_width || bw);
           if (bh * k > MAXH) k = MAXH / bh;
           var clip = el("div", { class: "adm-badge-body" });
           clip.style.width = Math.round(bw * k) + "px"; clip.style.height = Math.round(bh * k) + "px";
@@ -385,7 +407,7 @@ export const ADMIN_JS = String.raw`
           if (f.size > 4 * 1024 * 1024) { say(box, false, "圖片太大（上限 4 MB）"); return; }
           measure(f, function (art, why) {
             if (!art) { say(box, false, why); return; }
-            fetch("/v1/admin/rank-badges/" + encodeURIComponent(x.value) + "?set=" + encodeURIComponent(set) + "&art_top=" + art.top + "&art_bottom=" + art.bottom + "&art_left=" + art.left + "&art_right=" + art.right, { method: "PUT", credentials: "same-origin", headers: { "content-type": "image/png" }, body: f })
+            fetch("/v1/admin/rank-badges/" + encodeURIComponent(x.value) + "?set=" + encodeURIComponent(set) + "&art_top=" + art.top + "&art_bottom=" + art.bottom + "&art_left=" + art.left + "&art_right=" + art.right + "&plate_width=" + art.plate, { method: "PUT", credentials: "same-origin", headers: { "content-type": "image/png" }, body: f })
               .then(function (res) { return res.json().catch(function () { return null; }).then(function (body) { return { status: res.status, body: body }; }); })
               .then(function (res) { if (res.status === 200) reload(); else say(box, false, errText(res)); });
           });
@@ -400,7 +422,7 @@ export const ADMIN_JS = String.raw`
           file
         ];
         var pic = x.badge_url ? badgePic(x.badge_url, x.badge, x.label + " 徽章") : x.fallback ? badgePic(x.fallback, x.fallback_badge, x.label + " 徽章（預設版本）") : el("div", { class: "adm-badge none", text: "無" });
-        var info = x.badge ? "圖片 " + x.badge.width + "×" + x.badge.height + "｜圖案範圍 上下 " + x.badge.art_top + "–" + x.badge.art_bottom + "、左右 " + x.badge.art_left + "–" + x.badge.art_right : x.fallback ? "這個版本沒有圖，顯示預設版本的圖" : "沒有徽章";
+        var info = x.badge ? "圖片 " + x.badge.width + "×" + x.badge.height + "｜圖案範圍 上下 " + x.badge.art_top + "–" + x.badge.art_bottom + "、左右 " + x.badge.art_left + "–" + x.badge.art_right + "｜真實寬度 " + x.badge.plate_width : x.fallback ? "這個版本沒有圖，顯示預設版本的圖" : "沒有徽章";
         return el("div", { class: "row vocab-row" }, [el("div", { class: "vocab-tools" }, tools), el("div", { class: "vocab-name" }, [el("strong", { text: x.label }), el("div", { class: "help", text: "編號 " + x.value + (x.label_en ? "｜英文 " + x.label_en : "") }), el("div", { class: "help", text: info })]), pic]);
       }
       pane.appendChild(el("h1", { text: "獎銜徽章" }));
