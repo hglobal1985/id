@@ -95,7 +95,7 @@ function coupleRoutes(base: string, sec: { [k: string]: string[] }[], who: strin
     "Body `{a: {name, member_id?}, b: {name, member_id?}, first?: \"a\"|\"b\" (default a), short_name?}`. With a member_id the name defaults to that member's display name; someone not registered has only a name. Right after, saved 上手白金 and 上手鑽石 values equal to either name become the couple's display (會後會小組 is left alone), and the members' Apps get member.profile_changed." +
     RULES,
   security: sec,
-  request: { body: { required: true, content: json(z.object({ a: PersonSchema, b: PersonSchema, first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), award: z.string().max(60).optional().openapi({ description: "Only after 409 award_mismatch: the rank both get, a rank code of field-definitions rank.options, or \"higher\" (the higher of the two)." }) }).strict()) } },
+  request: { body: { required: true, content: json(z.object({ a: PersonSchema, b: PersonSchema, first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), award: z.string().max(60).optional().openapi({ description: "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch." }) }).strict()) } },
   responses: { 201: { description: "Added", content: json(CoupleSchema) }, 401: err("unauthenticated"), 403: err("forbidden"), 404: err("not_found (member)"), 409: err("already_in_couple / duplicate_display"), 422: err("invalid_field") },
 });
   const patchRoute = createRoute({
@@ -107,7 +107,7 @@ function coupleRoutes(base: string, sec: { [k: string]: string[] }[], who: strin
     "Body (any of) `{first, short_name (null = remove, back to 甲&乙), a: {name}, b: {name}}`. When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later." +
     RULES,
   security: sec,
-  request: { params: IdParam, body: { required: true, content: json(z.object({ first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), a: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional() }).strict().optional(), b: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional() }).strict().optional(), award: z.string().max(60).optional().openapi({ description: "Only after 409 award_mismatch: the rank both get, a rank code of field-definitions rank.options, or \"higher\" (the higher of the two)." }) }).strict()) } },
+  request: { params: IdParam, body: { required: true, content: json(z.object({ first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), a: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional() }).strict().optional(), b: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional() }).strict().optional(), award: z.string().max(60).optional().openapi({ description: "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch." }) }).strict()) } },
   responses: { 200: { description: "Saved", content: json(CoupleSchema) }, 401: err("unauthenticated"), 403: err("forbidden"), 404: err("not_found"), 409: err("already_in_couple / duplicate_display"), 422: err("invalid_field") },
 });
   const deleteRoute = createRoute({
@@ -296,7 +296,7 @@ function registerCoupleSet(app: OpenAPIHono<AppBindings>, deps: Deps, R: ReturnT
       if (next.short_name && [...next.short_name].length > DISPLAY_MAX) return bad(c, "short_name", "too_long", `簡稱最多 ${DISPLAY_MAX} 字`) as never;
       if ([...displayOf(next)].length > DISPLAY_MAX) return bad(c, "short_name", "display_too_long", `兩人名字合起來超過 ${DISPLAY_MAX} 字，請填寫簡稱`) as never;
       const linking = next.a_member_id !== row.a_member_id || next.b_member_id !== row.b_member_id;
-      const plan = linking ? await planRank(w.db, [next.a_member_id, next.b_member_id], row.rank, b.award) : null;
+      const plan = linking || b.award !== undefined ? await planRank(w.db, [next.a_member_id, next.b_member_id], row.rank, b.award) : null;
       if (plan && "res" in plan) return plan.res(c) as never;
       const r = await updateCouple(w.db, row, next, w.actor, now);
       if (!r.ok) return conflict(c, r.conflict) as never;

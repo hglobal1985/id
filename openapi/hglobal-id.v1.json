@@ -5614,7 +5614,7 @@
                   "award": {
                     "type": "string",
                     "maxLength": 60,
-                    "description": "Only after 409 award_mismatch: the rank both get, a rank code of field-definitions rank.options, or \"higher\" (the higher of the two)."
+                    "description": "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch."
                   }
                 },
                 "required": [
@@ -5765,7 +5765,7 @@
                   "award": {
                     "type": "string",
                     "maxLength": 60,
-                    "description": "Only after 409 award_mismatch: the rank both get, a rank code of field-definitions rank.options, or \"higher\" (the higher of the two)."
+                    "description": "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch."
                   }
                 },
                 "additionalProperties": false
@@ -9011,7 +9011,7 @@
                   "award": {
                     "type": "string",
                     "maxLength": 60,
-                    "description": "Only after 409 award_mismatch: the rank both get, a rank code of field-definitions rank.options, or \"higher\" (the higher of the two)."
+                    "description": "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch."
                   }
                 },
                 "required": [
@@ -9162,7 +9162,7 @@
                   "award": {
                     "type": "string",
                     "maxLength": 60,
-                    "description": "Only after 409 award_mismatch: the rank both get, a rank code of field-definitions rank.options, or \"higher\" (the higher of the two)."
+                    "description": "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch."
                   }
                 },
                 "additionalProperties": false

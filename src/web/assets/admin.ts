@@ -226,14 +226,27 @@ export const ADMIN_JS = String.raw`
   // 詞庫：each suggestion vocabulary is curated on its own (edit, merge, delete); members' saved values follow.
   // 夫妻名單（杜杜龍 2026-12-11，ADR 0054–0056）：綁定、修改、連結會員、解除。名字欄一打字就列出已註冊會員、
   // 夫妻名單上的未註冊者、各 App 的未註冊人名（例如行動大學的上台者）；選會員＝連到他的帳號。
-  var rankLabels = null;
+  var rankLabels = null, rankOptions = [];
   function rankLabelsReady() {
     if (rankLabels) return Promise.resolve(rankLabels);
     return api("GET", "/v1/amway/field-definitions").then(function (r) {
-      rankLabels = {};
-      ((r.body && r.body.fields) || []).forEach(function (f) { if (f.key === "rank") (f.options || []).forEach(function (o) { rankLabels[o.value] = o.label; }); });
+      rankLabels = {}; rankOptions = [];
+      ((r.body && r.body.fields) || []).forEach(function (f) { if (f.key === "rank") (f.options || []).forEach(function (o) { rankLabels[o.value] = o.label; if (o.value !== "none") rankOptions.push({ value: o.value, label: o.label }); }); });
       return rankLabels;
     });
+  }
+  // 會員／未註冊的小圖示（杜杜龍 2026-12-11）：會員＝實心綠色人像加勾；未註冊＝灰色空心人像。
+  function personIcon(member) {
+    var ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("class", "pi " + (member ? "pi-mem" : "pi-guest")); svg.setAttribute("aria-hidden", "true");
+    function add(tag, at) { var n = document.createElementNS(ns, tag); for (var k in at) n.setAttribute(k, at[k]); svg.appendChild(n); }
+    add("circle", { cx: "10", cy: "8", r: "4" });
+    add("path", { d: "M2.5 20.5c0-4.1 3.4-7 7.5-7s7.5 2.9 7.5 7" });
+    if (member) add("path", { d: "M16 9.5l2.2 2.2L22.5 7.4", class: "pi-check" });
+    return svg;
+  }
+  function personLine(p) {
+    return el("div", { class: "cp-person" }, [personIcon(!!p.member_id), el("span", { class: "cp-name", text: p.name }), el("span", { class: "cp-tag " + (p.member_id ? "mem" : "guest"), text: p.member_id ? "會員" : "未註冊" })]);
   }
   // One name field with person suggestions. o.get() = {name, member_id}; o.exclude() = the other field's person (not offered).
   function personField(label, init, opts) {
@@ -244,8 +257,8 @@ export const ADMIN_JS = String.raw`
     var picked = el("div", { class: "help" }), seq = 0, timer = null;
     function paintPicked() {
       picked.textContent = "";
-      if (cur.member_id) picked.appendChild(el("span", { class: "chip" }, [el("span", { text: "已連到會員帳號" + (cur.note ? "：" + cur.note : "") })]));
-      else if (cur.name) picked.appendChild(el("span", { text: "未註冊（只存名字）" }));
+      if (cur.member_id) picked.appendChild(el("div", { class: "cp-person" }, [personIcon(true), el("span", { class: "cp-tag mem", text: "會員" }), el("span", { text: "已連到會員帳號" + (cur.note ? "：" + cur.note : "") })]));
+      else if (cur.name) picked.appendChild(el("div", { class: "cp-person" }, [personIcon(false), el("span", { class: "cp-tag guest", text: "未註冊" }), el("span", { text: "只存名字" })]));
     }
     function meta(p) {
       var bits = [p.kind === "member" ? "會員" : (p.source_label + "｜未註冊")];
@@ -265,7 +278,7 @@ export const ADMIN_JS = String.raw`
           if (taken) { HG.ask("「" + p.name + "」已經和別人綁定為「" + p.couple.display + "」，一個人只能在一對夫妻裡。要改的話請先到那一對解除。", function () {}, { ok: "知道了" }); return; }
           cur = { name: p.name, member_id: p.member_id, note: p.member_id ? [p.rank_label, p.center].filter(Boolean).join("｜") : "" };
           input.value = p.name; list.hidden = true; paintPicked(); if (opts.onchange) opts.onchange();
-        } }, [HG.bubble("sm", p.avatar_url, p.name), el("span", { class: "pp-main" }, [el("b", { text: p.name }), el("span", { class: "pp-meta", text: taken ? "已和「" + p.couple.display + "」綁定" : meta(p) })])]));
+        } }, [HG.bubble("sm", p.avatar_url, p.name), el("span", { class: "pp-main" }, [el("span", { class: "cp-person" }, [personIcon(!!p.member_id), el("b", { text: p.name })]), el("span", { class: "pp-meta", text: taken ? "已和「" + p.couple.display + "」綁定" : meta(p) })])]));
       });
       list.hidden = false;
     }
@@ -294,15 +307,17 @@ export const ADMIN_JS = String.raw`
     pane.textContent = "";
     var search = el("input", { type: "search", placeholder: "搜尋名字或簡稱", value: q || "", "aria-label": "搜尋夫妻" });
     var list = el("div"), box = m(), more = el("div", { class: "inline" }), cursor = null;
-    function sideText(x, side) { var p = x[side]; return p.name + (p.member_id ? "（會員）" : "（未註冊）"); }
     function row(x) {
       var other = x.first === "a" ? "b" : "a";
-      return el("div", { class: "row" }, [
-        el("div", { class: "row-head" }, [el("strong", { text: x.display }), el("div", { class: "row-tools" }, [
+      return el("div", { class: "row cp-row" }, [
+        el("div", { class: "cp-title", text: x.display }),
+        personLine(x[x.first]), personLine(x[other]),
+        el("div", { class: "cp-rank" + (x.rank ? "" : " none"), text: "共同獎銜：" + (x.rank ? (rankLabels[x.rank] || x.rank) : "未設定") }),
+        x.source === "member_number" ? el("div", { class: "help", text: "相同會員編號綁定" }) : null,
+        el("div", { class: "cp-tools" }, [
           el("button", { type: "button", class: "btn-edit", text: "編輯", onclick: function () { editCouple(x); } }),
           el("button", { type: "button", class: "danger", text: "解除", onclick: function () { unbind(x); } })
-        ])]),
-        el("div", { class: "help", text: sideText(x, x.first) + " & " + sideText(x, other) + (x.rank ? "｜共同獎銜：" + (rankLabels[x.rank] || x.rank) : "") + (x.source === "member_number" ? "｜相同會員編號綁定" : "") })
+        ])
       ]);
     }
     function load(reset) {
@@ -333,6 +348,7 @@ export const ADMIN_JS = String.raw`
 
   // 綁定／修改一對夫妻。兩人獎銜不同時中央回 409 award_mismatch：在這裡選共同獎銜後重送。
   function editCouple(x) {
+    if (!rankLabels) { rankLabelsReady().then(function () { editCouple(x); }); return; }
     pane.textContent = "";
     var isNew = !x, first = x ? x.first : "a", box = m(), dirty = false;
     function touch() { dirty = true; preview(); }
@@ -340,6 +356,8 @@ export const ADMIN_JS = String.raw`
     var B = personField("第二位名字", x ? x.b : {}, { locked: !!(x && x.b.member_id), selfCouple: x && x.couple_id, exclude: function () { return A.get(); }, onchange: touch });
     var short = el("input", { type: "text", maxlength: 50, value: x && x.short_name ? x.short_name : "", placeholder: "不填就顯示兩人名字用 & 相連", "aria-label": "簡稱" });
     var order = el("div", { class: "tabs" }), pv = el("p", { class: "help" });
+    // 共同獎銜（杜杜龍 2026-12-11）：可新增或變更；儲存時兩位已註冊的配偶一起改成這個獎銜並收到通知。
+    var rankStart = x && x.rank ? x.rank : "", rankDd = HG.dropdown({ options: [{ value: "", label: x && x.rank ? "不變更" : "不設定（依兩人目前的獎銜）" }].concat(rankOptions), value: rankStart, block: true, searchable: rankOptions.length > 8, onchange: function () { touch(); } });
     function preview() {
       var a = A.get().name || "第一位", b = B.get().name || "第二位";
       order.textContent = "";
@@ -359,7 +377,9 @@ export const ADMIN_JS = String.raw`
         if (!x.a.member_id) out.a = a.member_id ? { name: a.name, member_id: a.member_id } : { name: a.name };
         if (!x.b.member_id) out.b = b.member_id ? { name: b.name, member_id: b.member_id } : { name: b.name };
       }
+      var picked = rankDd.get();
       if (award) out.award = award;
+      else if (picked && picked !== rankStart) out.award = picked;
       return out;
     }
     function chooseAward(d) {
@@ -385,6 +405,7 @@ export const ADMIN_JS = String.raw`
       A.node, B.node,
       el("div", { class: "row" }, [el("label", { text: "誰的名字在前面" }), order]),
       el("div", { class: "row" }, [el("label", { text: "簡稱（可不填）" }), short, pv]),
+      el("div", { class: "row" }, [el("label", { text: "共同獎銜" }), rankDd.el, el("div", { class: "help", text: "夫妻的獎銜永遠相同：儲存後兩位已註冊的配偶都改成這個獎銜，並收到通知；還沒註冊的一方之後連上帳號時自動套用。" })]),
       box,
       el("div", { class: "inline pair" }, [el("button", { type: "button", class: "danger", text: "取消", onclick: back }), el("button", { type: "button", class: "btn-save", text: "儲存", onclick: function () { save(null); } })])
     ]));
