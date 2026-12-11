@@ -356,11 +356,8 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 中央後台獎銜清單的預覽照同一標準（不裁切陰影、欄位寬 60）。
 - 檢查清單第 67 項。
 
-## 6.45 非會員人物資料（2026-12-11.1，有「上台者／講師」等人物且其中有非會員的 App，ADR 0053）
-- 杜杜龍 2026-12-11：上台者等還不是會員的人，資料改放中央，App 只存 `guest_profile_id`，不在 App 另存本名、獎銜、中心等資料；這個人加入會員後由超級管理員「綁定」，之後改讀會員資料。
-- 網址都在 `/v1/apps/{app_id}/guest-profiles` 底下：`POST`（新增）、`GET /{id}`、`GET ?q=&limit=&cursor=`、`POST /lookup`（`{ids?, display_names?}` 合計 ≤200，帶 `rank_label`／`rank_badge`，格式同 members/lookup）、`PUT /{id}`（只改有送的欄位）、`DELETE /{id}`（真刪除）、`POST /{id}/merge`（`{member_id, take_from_guest}`，一個交易）、`POST /import`（≤500 筆，名字重複就更新）。
-- 欄位：`display_name`（必填、同 App 不重複，忽略前後空白／全半形／大小寫）、`legal_name`、`job_title`（陣列）、`rank`（field-definitions 選項代碼）、`education_system`、`education_center`（詞庫或「無」）、`upline_platinum`、`upline_diamond`（可「同上」）、`after_meeting_group`（可「無」「不固定」）、`join_date`（年份或 YYYY-MM-DD）、`non_amway`（布林）；回傳另有 `guest_profile_id`、`merged_into`、`created_at`、`updated_at`。
-- 權限：寫入只限這款 App 的超級管理員（他在這款 App 登入後的會員 Token）；讀取（一筆、清單、lookup）也可以用服務 Token。錯誤：422 `invalid_field`（`details.field_key`、`details.reason`，例如 rank / not_an_option）、409 `duplicate_name`／`already_merged`、404 `not_found`。
-- 稽核：新增、修改、刪除、綁定、匯入（不記內容）。會員刪除帳號時，綁定到他的那筆一起刪除。
-- 檢查清單第 68 項（回報改為第 69 項）。
+## 6.45 非會員人物資料：已取消（2026-12-11.1，ADR 0053）
+- 2026-12-11.1 原本新增 `/v1/apps/{app_id}/guest-profiles`；同一天杜杜龍更正：還沒註冊會員的上台者等資料只存在各 App 自己這邊，不存進中央。網址已移除、資料表已刪除（migration 0055；上線期間沒有任何資料）。
+- 檢查清單第 68 項改成「已取消，各 App 不需處理」；版本號維持 2026-12-11.1，沒有其他變動。
+- 綁定成會員時照現有做法：App 用協助窗口代填（assist/member）寫入會員的中央資料；獎銜、中心照舊只讀中央清單來檢查。
 
