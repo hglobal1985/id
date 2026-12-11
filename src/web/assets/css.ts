@@ -156,6 +156,8 @@ button.btn-edit:hover,.button.btn-edit:hover{filter:brightness(.97)}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
 .tabs a,.tabs button{padding:6px 14px;border:1.5px solid var(--line);border-radius:999px;text-decoration:none;color:var(--fg);background:var(--card)}
 .tabs .on{background:var(--green);color:var(--on);border-color:var(--green)}
+/* 夫妻名單：名字關聯詞的一列（頭像、名字、會員或未註冊與來源）；已在別對夫妻裡的變灰 */
+.sg-list button.pp{align-items:center;gap:8px;padding:6px 8px}.pp-main{display:flex;flex-direction:column;min-width:0;text-align:left}.pp-meta{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sg-list button.pp.taken{opacity:.55}
 details.fold>summary{cursor:pointer;list-style:none;font-weight:700;padding:6px 0;min-height:36px}
 details.fold>summary::-webkit-details-marker{display:none}
 details.fold>summary::after{content:"＋";float:right;color:var(--orange)}

@@ -23,6 +23,7 @@ export type Permission =
   | "layout.manage" // order of the profile fields on every member page
   | "badges.manage" // rank badge pictures (獎銜徽章)
   | "vocab.manage" // suggestion vocabularies (關聯詞): edit, merge, delete
+  | "couples.manage" // the couple list (夫妻名單): bind, change, unbind (ADR 0054, 0056)
   | "audit.read"
   | "staff.manage" // give positions and permissions
   | "apps.operate" // App list, statistics, integration instructions, pause / kill switch
@@ -47,6 +48,7 @@ export const PERMISSION_INFO: Record<Permission, { label: string; scopes: Scope[
   "apps.operate": { label: "App 清單、統計、暫停與停用", scopes: ["all"] },
   "apps.manage": { label: "登記新 App、編輯 App 登記", scopes: ["all"] },
   "vocab.manage": { label: "管理關聯詞", scopes: ["all"] },
+  "couples.manage": { label: "管理夫妻名單", scopes: ["all"] },
   "layout.manage": { label: "基本資料欄位順序與區塊", scopes: ["all"] },
   "badges.manage": { label: "管理獎銜徽章", scopes: ["all"] },
   "social.manage": { label: "管理社群平台", scopes: ["all"] },
@@ -135,6 +137,7 @@ export const FEATURES: FeatureRow[] = [
   { label: "App 清單、統計、暫停與停用", roles: rolesWithAny("apps.operate") },
   { label: "登記新 App、編輯 App 登記", roles: rolesWithAny("apps.manage") },
   { label: "管理關聯詞", roles: rolesWithAny("vocab.manage") },
+  { label: "管理夫妻名單", roles: rolesWithAny("couples.manage") },
   { label: "基本資料欄位順序與區塊", roles: rolesWithAny("layout.manage") },
   { label: "管理獎銜徽章", roles: rolesWithAny("badges.manage") },
   { label: "管理社群平台", roles: rolesWithAny("social.manage") },

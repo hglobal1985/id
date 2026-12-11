@@ -16,6 +16,7 @@ import { decideReview, listOptions } from "../db/amway";
 import { normTerm } from "../vocab/terms";
 import { getApp } from "../db/apps";
 import { auditOnce, auditStatement } from "../db/audit";
+import { kickDelivery } from "../webhooks/notify";
 
 const Any = z.record(z.string(), z.unknown());
 
@@ -145,6 +146,7 @@ export function registerAppReviewRoutes(app: OpenAPIHono<AppBindings>, deps: Dep
     }
     const ok = await decideReview(st.db, id, decision, st.auth.memberId, { appId: st.auth.appId!, requestId: st.rid, now: deps.now() }, corrected);
     if (!ok) return c.json(errorBody("not_found", "No pending request", st.rid), 404) as never;
+    if (ok.updated_members.length > 1) kickDelivery(c, deps);
     return c.json({ id, member_id: req.member_id, field_key: req.field_key, decided: decision, modified: ok.modified, updated_members: ok.updated_members }, 200);
   });
 }

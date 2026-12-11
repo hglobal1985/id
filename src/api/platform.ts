@@ -13,10 +13,11 @@ import { epochSeconds } from "../lib/time";
 import { resolveIssuer } from "../oidc/config";
 import { getApp } from "../db/apps";
 import { LOOKUP_MAX, checkServiceToken, hasServiceCredential, issueServiceToken, lookupContacts, revokeServiceSecret, rotateServiceSecret } from "../db/service";
-import { bridgeSecret, currentWebhookSecret, deliverDue, getWebhook, isWebhookUrl, recentEvents, rotateWebhookSecret, setWebhook } from "../db/webhooks";
+import { askApp, getPeopleSource, setPeopleSource } from "../db/couple-people";
+import { bridgeSecret, bridgeVersion, currentWebhookSecret, deliverDue, getWebhook, isWebhookUrl, recentEvents, rotateWebhookSecret, setWebhook } from "../db/webhooks";
 import { uuidv7 } from "../lib/crypto";
 import { passkeyCount } from "../db/passkeys";
-import { EVENT_RETENTION_SECONDS } from "../webhooks/events";
+import { EVENT_RETENTION_SECONDS, deriveBridgeSecret } from "../webhooks/events";
 import { taipeiIso } from "../lib/time";
 import { allowed } from "../lib/ratelimit";
 import { submitTerm } from "../db/vocab";
@@ -123,6 +124,8 @@ const platformRoute = createRoute({ method: "get", path: "/v1/admin/apps/{app_id
 const webhookPutRoute = createRoute({ method: "put", path: "/v1/admin/apps/{app_id}/webhook", tags: ["admin"], summary: "Set (or remove with url null) the App's webhook endpoint (https only; needs a sign-in within 10 minutes)", security, request: { params: AppIdParam, body: { required: true, content: json(z.object({ url: z.string().max(300).nullable(), enabled: z.boolean().optional() })) } }, responses: { 200: { description: "Saved", content: json(Any) }, ...common, 404: err("app_not_found"), 422: err("invalid_field") } });
 const webhookSecretRoute = createRoute({ method: "post", path: "/v1/admin/apps/{app_id}/webhook/secret", tags: ["admin"], summary: "Show the webhook signing secret once (rotate true = new secret; the old one stops working). Needs a sign-in within 10 minutes and WEBHOOK_SIGNING_KEY.", security, request: { params: AppIdParam, body: { required: true, content: json(z.object({ rotate: z.boolean() })) } }, responses: { 200: { description: "Secret", content: json(Any) }, ...common, 404: err("app_not_found"), 503: err("not_configured") } });
 const bridgeSecretRoute = createRoute({ method: "post", path: "/v1/admin/platform/bridge-secret", tags: ["admin"], summary: "Show the platform-wide shared key for App-to-App bridges (same for every App, shown once; rotate true = new key for all Apps). Needs a sign-in within 10 minutes and WEBHOOK_SIGNING_KEY.", security, request: { body: { required: true, content: json(z.object({ rotate: z.boolean() })) } }, responses: { 200: { description: "Key", content: json(Any) }, ...common, 503: err("not_configured") } });
+const peopleSourcePutRoute = createRoute({ method: "put", path: "/v1/admin/apps/{app_id}/people-source", tags: ["admin"], summary: "Set (or remove with url null) the App's people URL: names it keeps of people not registered (e.g. 行動大學's speakers), offered when binding a couple (ADR 0056; https only; needs a sign-in within 10 minutes)", security, request: { params: AppIdParam, body: { required: true, content: json(z.object({ url: z.string().max(300).nullable() })) } }, responses: { 200: { description: "Saved", content: json(Any) }, ...common, 404: err("app_not_found"), 422: err("invalid_field") } });
+const peopleSourceTestRoute = createRoute({ method: "post", path: "/v1/admin/apps/{app_id}/people-source/test", tags: ["admin"], summary: "Ask the App's people URL now (empty q) and report how many names came back", security, request: { params: AppIdParam }, responses: { 200: { description: "Result", content: json(Any) }, ...common, 404: err("app_not_found"), 409: err("no_people_source"), 503: err("not_configured") } });
 const webhookTestRoute = createRoute({ method: "post", path: "/v1/admin/apps/{app_id}/webhook/test", tags: ["admin"], summary: "Send a webhook.test event to the App now and report the result", security, request: { params: AppIdParam }, responses: { 200: { description: "Result", content: json(Any) }, ...common, 404: err("app_not_found"), 409: err("no_webhook"), 503: err("not_configured") } });
 const serviceSecretRoute = createRoute({ method: "post", path: "/v1/admin/apps/{app_id}/service-secret", tags: ["admin"], summary: "Create or replace the App's service secret (shown once; needs a sign-in within 10 minutes)", security, request: { params: AppIdParam }, responses: { 200: { description: "Secret", content: json(Any) }, ...common, 404: err("app_not_found") } });
 const serviceRevokeRoute = createRoute({ method: "delete", path: "/v1/admin/apps/{app_id}/service-secret", tags: ["admin"], summary: "Revoke the App's service secret", security, request: { params: AppIdParam }, responses: { 200: { description: "Revoked", content: json(Any) }, ...common, 404: err("app_not_found") } });
@@ -248,7 +251,7 @@ export function registerPlatformRoutes(app: OpenAPIHono<AppBindings>, deps: Deps
     if (d) return d as never;
     const a = await getApp(c.env.DB, c.req.valid("param").app_id, deps.now());
     if (!a) return notFound(c);
-    const [w, log, service] = await Promise.all([getWebhook(c.env.DB, a.app_id), recentEvents(c.env.DB, a.app_id), hasServiceCredential(c.env.DB, a.app_id)]);
+    const [w, log, service, people] = await Promise.all([getWebhook(c.env.DB, a.app_id), recentEvents(c.env.DB, a.app_id), hasServiceCredential(c.env.DB, a.app_id), getPeopleSource(c.env.DB, a.app_id)]);
     return c.json(
       {
         app_id: a.app_id,
@@ -263,6 +266,7 @@ export function registerPlatformRoutes(app: OpenAPIHono<AppBindings>, deps: Deps
         signing_configured: !!c.env.WEBHOOK_SIGNING_KEY,
         webhook_log: log,
         service_credential: service,
+        people_source: people ? { url: people.url, updated_at: people.updated_at } : null,
       },
       200,
     ) as never; // 回傳內容含唯讀清單，型別比宣告的寬鬆；實際內容與宣告一致（zod 4 型別較嚴，杜杜龍 2026-11-27）
@@ -306,6 +310,32 @@ export function registerPlatformRoutes(app: OpenAPIHono<AppBindings>, deps: Deps
     if (!k) return c.json(errorBody("not_configured", "尚未設定 WEBHOOK_SIGNING_KEY（Workers Secret）", c.get("requestId")), 503) as never;
     c.header("cache-control", "no-store");
     return c.json({ secret: k.secret, version: k.version, env_name: "APP_BRIDGE_SECRET", note: "全體平台共用，所有 App 都是同一組；請由杜杜龍放進每款 App 的伺服器環境變數 APP_BRIDGE_SECRET；不要貼到對話、Issue 或 PR。" }, 200);
+  });
+
+  app.openapi(peopleSourcePutRoute, async (c) => {
+    const d = deny(c, "apps.manage");
+    if (d) return d as never;
+    const r = await reauth(c, deps);
+    if (r) return r as never;
+    const a = await getApp(c.env.DB, c.req.valid("param").app_id, deps.now());
+    if (!a) return notFound(c);
+    const { url } = c.req.valid("json");
+    if (url !== null && !isWebhookUrl(url)) return c.json(errorBody("invalid_field", "網址必須是 https 的網域（不能是 IP 位址或 localhost）", c.get("requestId")), 422) as never;
+    await setPeopleSource(c.env.DB, a.app_id, url, c.get("staff").memberId, c.get("requestId"), deps.now());
+    return c.json({ people_source: url === null ? null : { url } }, 200);
+  });
+
+  app.openapi(peopleSourceTestRoute, async (c) => {
+    const d = deny(c, "apps.manage");
+    if (d) return d as never;
+    const a = await getApp(c.env.DB, c.req.valid("param").app_id, deps.now());
+    if (!a) return notFound(c);
+    if (!c.env.WEBHOOK_SIGNING_KEY) return c.json(errorBody("not_configured", "尚未設定 WEBHOOK_SIGNING_KEY", c.get("requestId")), 503) as never;
+    const src = await getPeopleSource(c.env.DB, a.app_id);
+    if (!src) return c.json(errorBody("no_people_source", "這款 App 沒有人名網址", c.get("requestId")), 409) as never;
+    const secret = await deriveBridgeSecret(c.env.WEBHOOK_SIGNING_KEY, await bridgeVersion(c.env.DB));
+    const res = await askApp(src.url, secret, "");
+    return c.json({ ok: res.ok, count: res.people.length, error: res.error ?? null }, 200);
   });
 
   app.openapi(webhookTestRoute, async (c) => {

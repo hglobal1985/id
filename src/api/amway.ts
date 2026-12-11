@@ -21,6 +21,7 @@ import { AMWAY_FIELDS, HGLOBAL_CENTER_MESSAGE, HGLOBAL_CENTER_WORDS, amwayMissin
 import { rankEnglishName } from "../amway/rank-codes";
 import { bearerAuth, missingScope } from "./auth";
 import { taipeiIso } from "../lib/time";
+import { kickDelivery } from "../webhooks/notify";
 
 const security = [{ bearer: [] }];
 const common = { 401: err("unauthenticated"), 403: err("forbidden (scope) or amway_disabled") };
@@ -283,6 +284,7 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     }
     const r = await writeAmwayField(c.env.DB, memberId, field_key, v.value, { appId: clientId, requestId: c.get("requestId"), now: deps.now() });
     if (!r.ok) return c.json(errorBody("invalid_field", r.message, c.get("requestId"), { field_key, reason: r.reason }), 422);
+    if (r.updated_members.length > 1) kickDelivery(c, deps);
     return c.json({ field_key, value: r.row.value, pending_value: r.row.pending_value, status: r.row.status, updated_at: r.row.updated_at, updated_members: r.updated_members }, 200);
   });
 

@@ -4,6 +4,7 @@ import { taipeiIso } from "../lib/time";
 import { auditStatement } from "./audit";
 import { getActiveBinding, otherSide } from "./spouse";
 import { notifyReviewersStatements } from "./staff";
+import { enqueueStatements } from "./webhooks";
 import { hglobalNorms } from "./vocab";
 import {
   AMWAY_FIELDS,
@@ -136,7 +137,6 @@ export function notificationStatement(db: D1Database, memberId: string, kind: st
     .bind(uuidv7(now.getTime()), memberId, kind, JSON.stringify(payload), taipeiIso(now));
 }
 
-/** Members a rank write applies to: the member and, while bound, the spouse (they share one rank). */
 /**
  * Who shares this member's rank: the member, a spouse bound by member number, and the registered partner on the couple list
  * (杜杜龍 2026-12-11, ADR 0055: a couple's rank is always the same; every rank write goes to all of them in one batch).
@@ -156,13 +156,15 @@ export async function rankHolders(db: D1Database, memberId: string): Promise<str
  * After a rank became effective for every holder: the couple list keeps the couple's rank (for a partner not registered yet),
  * and each partner changed along is told 「您的獎銜已與配偶同步為○○」 and audited as a couple sync.
  */
-export function rankSyncStatements(db: D1Database, holders: string[], memberId: string, value: AmwayValue, ctx: Ctx): D1PreparedStatement[] {
+export async function rankSyncStatements(db: D1Database, holders: string[], memberId: string, value: AmwayValue, ctx: Ctx): Promise<D1PreparedStatement[]> {
   const v = typeof value === "string" ? value : null;
   const out = [db.prepare("UPDATE couples SET rank = ? WHERE a_member_id = ? OR b_member_id = ?").bind(v, memberId, memberId)];
   for (const h of holders) {
     if (h === memberId) continue;
     out.push(notificationStatement(db, h, "amway.rank.synced", { rank: v ?? "" }, ctx.now));
     out.push(auditStatement(db, { actorType: "system", action: "amway.rank.couple_sync", targetType: "member", targetId: h, result: "success", appId: ctx.appId, requestId: ctx.requestId, detail: { field_key: "rank", reason: "couple_sync", from_member: memberId } }, ctx.now));
+    // 被連帶改的配偶：他用過的 App 收到 member.profile_changed（fields rank）與 member.rank_synced（ADR 0056），和這次寫入同一筆。
+    out.push(...(await enqueueStatements(db, h, "member.profile_changed", ["rank"], ctx.now)), ...(await enqueueStatements(db, h, "member.rank_synced", ["rank"], ctx.now)));
   }
   return out;
 }
@@ -238,7 +240,7 @@ export async function writeAmwayField(db: D1Database, memberId: string, key: str
     stmts.push(upsertRow(db, h, key, row, ts));
   }
   // The rank took effect now (no review): the spouse follows in the same batch (ADR 0055).
-  if (key === "rank" && !review && row.status !== "pending") stmts.push(...rankSyncStatements(db, holders, memberId, row.value, ctx));
+  if (key === "rank" && !review && row.status !== "pending") stmts.push(...(await rankSyncStatements(db, holders, memberId, row.value, ctx)));
 
   // Values saved earlier that only now need review (the member became 寰宇, or named a center): they wait for review too.
   if (key === "education_system" || key === "education_center") {
@@ -342,7 +344,7 @@ export async function decideReview(db: D1Database, requestId: string, decision: 
           ...holders
             .filter((h) => h !== req.member_id)
             .map((h) => db.prepare("UPDATE amway_review_requests SET status = 'superseded', decided_at = ?, close_reason = 'couple_synced' WHERE member_id = ? AND field_key = 'rank' AND status = 'pending'").bind(ts, h)),
-          ...rankSyncStatements(db, holders, req.member_id, row.value, ctx),
+          ...(await rankSyncStatements(db, holders, req.member_id, row.value, ctx)),
         ]
       : []),
     auditStatement(db, { actorType: "staff", actorId: staffId, action: `amway.review.${decision}`, targetType: "member", targetId: req.member_id, result: "success", requestId: ctx.requestId, detail: { field_key: req.field_key, request_id: requestId, ...(modified ? { modified: true } : {}) } }, ctx.now),
@@ -360,7 +362,7 @@ export async function staffAdjust(db: D1Database, memberId: string, key: string,
     ...holders.map((h) => upsertRow(db, h, key, { value, pending_value: null, status: "approved", value_approved: true }, ts, staffId)),
     notificationStatement(db, memberId, "amway.review.adjusted", { field_key: key }, ctx.now),
     auditStatement(db, { actorType: "staff", actorId: staffId, action: "amway.review.adjust", targetType: "member", targetId: memberId, result: "success", requestId: ctx.requestId, detail: { field_key: key } }, ctx.now),
-    ...(key === "rank" ? rankSyncStatements(db, holders, memberId, value, ctx) : []),
+    ...(key === "rank" ? await rankSyncStatements(db, holders, memberId, value, ctx) : []),
   ]);
   return holders;
 }
