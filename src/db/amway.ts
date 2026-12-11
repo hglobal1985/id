@@ -19,6 +19,7 @@ import {
   type ReviewStatus,
 } from "../amway/fields";
 import { normTerm } from "../vocab/terms";
+import { coupleValue } from "./couples";
 
 export interface Ctx {
   appId: string | null;
@@ -148,6 +149,7 @@ export type WriteResult = { ok: true; row: FieldRow } | { ok: false; reason: str
  * value as pending (the effective value does not change until approved). Others apply at once.
  */
 export async function writeAmwayField(db: D1Database, memberId: string, key: string, value: AmwayValue, ctx: Ctx): Promise<WriteResult> {
+  value = (await coupleValue(db, key, value)) as AmwayValue; // 上手欄位跟著夫妻名單（ADR 0054）
   const def = getAmwayField(key);
   if (!def) throw new Error(`unknown field ${key}`);
   const ts = taipeiIso(ctx.now);
@@ -314,6 +316,7 @@ export async function decideReview(db: D1Database, requestId: string, decision: 
 
 /** Reviewer adjusts one of the six fields directly: treated as approved, audited, member notified. */
 export async function staffAdjust(db: D1Database, memberId: string, key: string, value: AmwayValue, staffId: string, ctx: Ctx): Promise<void> {
+  value = (await coupleValue(db, key, value)) as AmwayValue; // 上手欄位跟著夫妻名單（ADR 0054）
   const ts = taipeiIso(ctx.now);
   const holders = key === "rank" ? await rankHolders(db, memberId) : [memberId];
   await db.batch([

@@ -4,6 +4,7 @@
 //   · 協助窗口 (a 審核員 with an approved center, or a member the super admin assigned scopes to): the same nine fields of the members inside their scopes, never themselves.
 //   · anyone else: 403 (fail closed).
 // Values are validated like the back office: 獎銜 must be on the ladder, 中心 must be a term of the central vocabulary.
+import { coupleValue } from "../db/couples";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
@@ -169,7 +170,7 @@ export function registerAppMemberProfileRoutes(app: OpenAPIHono<AppBindings>, de
         const def = getAmwayField(key)!;
         const v = validateAmwayValue(def, value, options.get(key) ?? []);
         if (!v.ok) return bad(key, v.reason, v.message);
-        amway.set(key, v.value);
+        amway.set(key, (await coupleValue(db, key, v.value)) as AmwayValue); // 上手欄位跟著夫妻名單（ADR 0054）
       }
 
       // Apply.

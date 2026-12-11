@@ -173,8 +173,9 @@ export const ME_JS = String.raw`
     if (!list || !list.length) return valueText("");
     return el("div", { class: "chips" }, list.map(function (t) { return el("span", { class: "chip", text: t }); }));
   }
-  function suggestFetcher(pool) {
-    return function (q) { return api("GET", "/v1/vocab/suggestions?pool=" + encodeURIComponent(pool) + "&q=" + encodeURIComponent(q)).then(function (r) { return (r.body && r.body.suggestions) || []; }); };
+  // couple = the field definition's couple_mode (上手白金、上手鑽石 force；會後會小組 optional；ADR 0054).
+  function suggestFetcher(pool, couple) {
+    return function (q) { return api("GET", "/v1/vocab/suggestions?pool=" + encodeURIComponent(pool) + "&q=" + encodeURIComponent(q) + (couple ? "&couple=" + couple : "")).then(function (r) { return (r.body && r.body.suggestions) || []; }); };
   }
   function countryFetcher(def) {
     return function (q) {
@@ -659,7 +660,7 @@ export const ME_JS = String.raw`
         // Never saved yet: start from the 上手白金 value (it becomes a change to save).
         gin.value = gmode ? "" : (cur === null || cur === undefined || cur === "" ? seeded : cur);
         var lastCopied = (cur === null || cur === undefined || cur === "" || cur === seeded) ? seeded : null;
-        var gbox = HG.suggestBox(gin, suggestFetcher(d.suggest), undefined, { openOnFocus: true });
+        var gbox = HG.suggestBox(gin, suggestFetcher(d.suggest, d.couple_mode), undefined, { openOnFocus: true });
         var tickN, tickF;
         function setMode(next) {
           gmode = next; gin.disabled = !!next; tickN.setChecked(next === "無"); tickF.setChecked(next === "不固定");
@@ -716,7 +717,7 @@ export const ME_JS = String.raw`
       }
       // The regional center offers its own related words only while the training system means H-Global1985.
       var useSuggest = d.suggest && (!d.suggest_when_hglobal || S.amway.hglobal);
-      var field = useSuggest ? HG.suggestBox(input, suggestFetcher(d.suggest), undefined, { openOnFocus: d.key === "education_center" || d.key === "upline_platinum" || d.key === "upline_diamond" || d.key === "after_meeting_group" }) : input;
+      var field = useSuggest ? HG.suggestBox(input, suggestFetcher(d.suggest, d.couple_mode), undefined, { openOnFocus: d.key === "education_center" || d.key === "upline_platinum" || d.key === "upline_diamond" || d.key === "after_meeting_group" }) : input;
       if (!canNone) return { node: field, typing: typingSaves, get: function () { return input.value.trim() || null; } };
       var noneBox = HG.checkbox("無", none, function (on) { none = on; input.disabled = on; if (on) input.value = ""; });
       return { node: el("div", { class: "with-none" }, [field, noneBox]), typing: false, get: function () { return none ? "無" : (input.value.trim() || null); } };

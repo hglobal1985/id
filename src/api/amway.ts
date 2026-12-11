@@ -1,4 +1,5 @@
 // Amway area APIs (integration instruction pack, section 4) and in-site notifications.
+import { COUPLE_MODE, coupleValue } from "../db/couples";
 import { getFieldDefinition } from "../profile/definitions";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppBindings } from "../env";
@@ -169,6 +170,7 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
           ...(f.max_length ? { max_length: f.max_length } : {}),
           ...(f.type === "select" || f.type === "select_or_custom" ? { options: optionsOf(f.key) } : {}),
           ...(f.suggest ? { suggest: f.suggest } : {}),
+          ...(COUPLE_MODE[f.key] ? { couple_mode: COUPLE_MODE[f.key] } : {}),
           ...(f.suggest_when_hglobal ? { suggest_when_hglobal: true } : {}),
           ...(f.key === "education_system" ? { hglobal_center_words: HGLOBAL_CENTER_WORDS, hglobal_center_message: HGLOBAL_CENTER_MESSAGE } : {}),
           visible_when: f.visible_when,
@@ -269,6 +271,8 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     if (!v.ok) return c.json(errorBody("invalid_field", v.message, c.get("requestId"), { field_key, reason: v.reason }), 422);
     // Free-text fields: an existing spelling in the vocabulary wins, and the typed word is remembered.
     const pool = def.suggest && isPool(def.suggest) ? def.suggest : null;
+    // 上手白金、上手鑽石：夫妻任一人的名字一律存夫妻的 display；舊的 display 換成目前的（ADR 0054）。
+    v.value = (await coupleValue(c.env.DB, field_key, v.value)) as typeof v.value;
     // The regional center vocabulary belongs to H-Global1985 members only; for everyone else the field is plain text.
     if (pool && typeof v.value === "string" && !isNone(v.value) && !isNotFixed(v.value) && (!def.suggest_when_hglobal || (await isHglobalMember(c.env.DB, memberId)))) {
       v.value = (await canonicalTerms(c.env.DB, pool, [v.value]))[0] ?? v.value;

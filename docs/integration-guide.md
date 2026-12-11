@@ -361,3 +361,12 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 檢查清單第 68 項改成「已取消，各 App 不需處理」；版本號維持 2026-12-11.1，沒有其他變動。
 - 綁定成會員時照現有做法：App 用協助窗口代填（assist/member）寫入會員的中央資料；獎銜、中心照舊只讀中央清單來檢查。
 
+
+## 6.46 夫妻名單＋上手欄位顯示夫妻二人（2026-12-11.2，有上手欄位的 App，ADR 0054）
+- 杜杜龍 2026-12-11：夫妻名單全平台共用一份，存在中央；上手白金、上手鑽石一律存夫妻的 display（例如「王小明&李小美」），會後會小組白金領導人可選單人或夫妻。
+- 資料：`couples`（couple_id、a／b 的 name 與 member_id、first、short_name、display、source member_number|manual）與 `couple_keys`（比對鍵：會員、名字、目前與舊的 display；主鍵保證一個人只在一對夫妻裡）。migration 0056。
+- 寫入轉換在中央：`writeAmwayField`、`staffAdjust`、`PUT /v1/me/amway/fields/*`、`PUT /v1/eligibility/members/{id}/profile` 都經過 `coupleValue`。
+- `field-definitions` 三個欄位多 `couple_mode`（force／optional）；`GET /v1/vocab/suggestions` 加 `couple=force|optional`（預設 optional）。
+- 管理：`GET|POST /v1/eligibility/assist/couples`、`PATCH|DELETE /v1/eligibility/assist/couples/{couple_id}`（超級管理員）；`DELETE` member_number 的那種＝解除夫妻綁定。讀取：`GET /v1/couples/resolve?name=`（服務 Token）。
+- 綁定夫妻（POST /v1/me/spouse）時自動加入名單；之前綁定的由排程（每 5 分鐘）與管理清單開啟時補建。display 改變時自動改寫會員存的舊 display，送 member.profile_changed。
+- 檢查清單第 69 項（回報改為第 70 項）。

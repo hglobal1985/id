@@ -1,5 +1,6 @@
 // /v1 profile APIs: field definitions, my profile, single-field write, visibility, avatar.
 // Contract: integration instruction pack, sections 4A and 4C.
+import { withCouples } from "../db/couples";
 import { notifyProfileChanged } from "../webhooks/notify";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
@@ -212,7 +213,9 @@ const vocabRoute = createRoute({
   tags: ["profile"],
   summary: "Related words while typing: terms of the pool that contain any typed character (any order), best matches first. The regional center pool (education_center) returns its whole list for an empty q.",
   security,
-  request: { query: z.object({ pool: z.string().max(40), q: z.string().max(60).default("") }) },
+  description:
+    "Couples (ADR 0054): for the upline pools (upline_platinum, upline_diamond) the couple list joins in. `couple=force` (the field-definitions `couple_mode` of 上手白金 and 上手鑽石): a name of someone in a couple is offered as the couple's display (`王小明&李小美`) instead, never alone. `couple=optional` (會後會小組白金領導人, and the default when `couple` is left out): the single names and the couple displays are both offered. Couples whose names or display match the typed text are added too.",
+  request: { query: z.object({ pool: z.string().max(40), q: z.string().max(60).default(""), couple: z.enum(["force", "optional"]).optional() }) },
   responses: { 200: { description: "Suggestions", content: json(z.object({ pool: z.string(), suggestions: z.array(z.string()), member_suggestions: z.array(z.string()).optional().openapi({ description: "Only for upline_platinum, upline_diamond and after_meeting_group: the names of registered members with an approved, public rank high enough (白金以上 / 鑽石以上); already included in `suggestions` (first)." }) })) }, ...errors, 422: { description: "invalid_field (unknown pool)", content: json(ErrorBodySchema) } },
 });
 const mottoRoute = createRoute({
@@ -414,7 +417,7 @@ export function registerProfileRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
   app.openapi(vocabRoute, async (c) => {
     const denied = missingScope(c, ["profile.read"]);
     if (denied) return denied as never;
-    const { pool: asked, q } = c.req.valid("query");
+    const { pool: asked, q, couple } = c.req.valid("query");
     // after_meeting_group (a former pool) still answers, with the 上手白金 words it now shares.
     const pool = resolvePool(asked);
     if (!pool) return invalid(c, "pool", "unknown_pool", `沒有這個詞庫（可用：${Object.keys(POOLS).join("、")}）`) as never;
@@ -423,8 +426,15 @@ export function registerProfileRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
     const names = hasMemberSuggestions(pool) ? await uplineMemberNames(c.env.DB, pool, q, c.get("auth").memberId) : [];
     const words = q.trim() ? await suggestTerms(c.env.DB, pool, q) : (pool === "education_center" || pool === "education_system") ? await allTerms(c.env.DB, pool, 100) : [];
     const have = new Set(names.map(normTerm));
-    const suggestions = [...names, ...words.filter((w) => !have.has(normTerm(w)))];
-    return c.json({ pool, suggestions, ...(hasMemberSuggestions(pool) ? { member_suggestions: names } : {}) }, 200);
+    let suggestions = [...names, ...words.filter((w) => !have.has(normTerm(w)))];
+    let members = names;
+    // 夫妻名單（ADR 0054）：上手白金、上手鑽石的建議帶夫妻；force＝夫妻裡的人只顯示夫妻的 display，optional＝單人與夫妻都顯示。
+    if (pool === "upline_platinum" || pool === "upline_diamond") {
+      const mode = couple ?? "optional";
+      suggestions = await withCouples(c.env.DB, suggestions, q, mode);
+      if (mode === "force") members = await withCouples(c.env.DB, names, "", "force");
+    }
+    return c.json({ pool, suggestions, ...(hasMemberSuggestions(pool) ? { member_suggestions: members } : {}) }, 200);
   });
 
   app.openapi(lifeChartPreviewRoute, (c) => {

@@ -10,6 +10,8 @@ import { mergeForSpouses } from "../profile/member-number";
 import { hasScopes } from "../oidc/scopes";
 import { missingScope } from "./auth";
 import { approvedRankLabel, shareRankOnBind } from "../db/amway";
+import { coupleForBinding } from "../db/couples";
+import { notifyProfileChanged } from "../webhooks/notify";
 
 const security = [{ bearer: [] }];
 
@@ -102,14 +104,18 @@ export function registerSpouseRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
       return c.json(errorBody("spouse_already_bound", "已與其他會員綁定", c.get("requestId")), 409);
     }
     const max = await maxEntriesFor(db, [memberId, otherId]);
+    let binding;
     try {
-      await bindSpouses(db, { initiatorId: memberId, partnerId: otherId, shared: mergeForSpouses(shared, mine, theirs, max), appId: clientId, requestId: c.get("requestId"), now });
+      binding = await bindSpouses(db, { initiatorId: memberId, partnerId: otherId, shared: mergeForSpouses(shared, mine, theirs, max), appId: clientId, requestId: c.get("requestId"), now });
     } catch (e) {
       if (e instanceof SpouseAlreadyBound) return c.json(errorBody("spouse_already_bound", "已與其他會員綁定", c.get("requestId")), 409);
       throw e;
     }
     // From now on the couple shares one rank.
     await shareRankOnBind(db, memberId, otherId, now);
+    // The couple joins the couple list (ADR 0054): 上手白金／上手鑽石 values naming either spouse become the couple's display.
+    const couple = await coupleForBinding(db, binding, c.get("requestId"), now);
+    for (const [m, fields] of couple?.changed ?? []) await notifyProfileChanged(c, deps, m, fields);
     return c.json(await describe(db, memberId), 200);
   });
 
