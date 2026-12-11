@@ -227,11 +227,13 @@ export const ADMIN_JS = String.raw`
   // 夫妻名單（杜杜龍 2026-12-11，ADR 0054–0056）：綁定、修改、連結會員、解除。名字欄一打字就列出已註冊會員、
   // 夫妻名單上的未註冊者、各 App 的未註冊人名（例如行動大學的上台者）；選會員＝連到他的帳號。
   var rankLabels = null, rankOptions = [];
+  // 獎銜與職稱的英文簡稱（杜杜龍 2026-12-11，和中央 src/amway/rank-short.ts 同一份規則）：只用在顯示。
+  function shortRank(t) { return String(t || "").replace(/全球獎銜/g, "GAR ").replace(/執行專才鑽石/g, "EDC").replace(/創辦人/g, "F.").replace(/\s+/g, " ").trim(); }
   function rankLabelsReady() {
     if (rankLabels) return Promise.resolve(rankLabels);
     return api("GET", "/v1/amway/field-definitions").then(function (r) {
       rankLabels = {}; rankOptions = [];
-      ((r.body && r.body.fields) || []).forEach(function (f) { if (f.key === "rank") (f.options || []).forEach(function (o) { rankLabels[o.value] = o.label; if (o.value !== "none") rankOptions.push({ value: o.value, label: o.label }); }); });
+      ((r.body && r.body.fields) || []).forEach(function (f) { if (f.key === "rank") (f.options || []).forEach(function (o) { var t = o.short_label || o.label; rankLabels[o.value] = t; if (o.value !== "none") rankOptions.push({ value: o.value, label: t }); }); });
       return rankLabels;
     });
   }
@@ -246,7 +248,7 @@ export const ADMIN_JS = String.raw`
     return svg;
   }
   function personLine(p, withRank) {
-    return el("div", { class: "cp-person" }, [personIcon(!!p.member_id), el("span", { class: "cp-name", text: p.name + (withRank && p.rank_label ? "（" + p.rank_label + "）" : "") }), el("span", { class: "cp-tag " + (p.member_id ? "mem" : "guest"), text: p.member_id ? "會員" : (p.person_id ? "人名簿" : "未註冊") }), p.short && p.short !== p.name ? el("span", { class: "help", text: "顯示為「" + p.short + "」" }) : null]);
+    return el("div", { class: "cp-person" }, [personIcon(!!p.member_id), el("span", { class: "cp-name", text: p.name + (withRank && p.rank_label ? "（" + (p.rank_label_short || p.rank_label) + "）" : "") }), el("span", { class: "cp-tag " + (p.member_id ? "mem" : "guest"), text: p.member_id ? "會員" : (p.person_id ? "人名簿" : "未註冊") }), p.short && p.short !== p.name ? el("span", { class: "help", text: "顯示為「" + p.short + "」" }) : null]);
   }
   // One name field with person suggestions. o.get() = {name, member_id}; o.exclude() = the other field's person (not offered).
   function personField(label, init, opts) {
@@ -263,7 +265,7 @@ export const ADMIN_JS = String.raw`
     }
     function meta(p) {
       var bits = [p.kind === "member" ? "會員" : (p.source_label + "｜未註冊")];
-      if (p.rank_label) bits.push(p.rank_label);
+      if (p.rank_label) bits.push(p.rank_label_short || p.rank_label);
       if (p.center) bits.push(p.center);
       if (p.note) bits.push(p.note);
       return bits.join("｜");
@@ -277,7 +279,7 @@ export const ADMIN_JS = String.raw`
         var taken = p.couple && (!opts.selfCouple || p.couple.couple_id !== opts.selfCouple);
         list.appendChild(el("button", { type: "button", role: "option", class: "pp" + (taken ? " taken" : ""), onmousedown: function (e) { e.preventDefault(); }, onclick: function () {
           if (taken) { HG.ask("「" + p.name + "」已經和別人綁定為「" + p.couple.display + "」，一個人只能在一對夫妻裡。要改的話請先到那一對解除。", function () {}, { ok: "知道了" }); return; }
-          cur = { name: p.name, member_id: p.member_id, person_id: p.member_id ? null : (p.person_id || null), note: p.member_id || p.person_id ? [p.rank_label, p.center].filter(Boolean).join("｜") : "" };
+          cur = { name: p.name, member_id: p.member_id, person_id: p.member_id ? null : (p.person_id || null), note: p.member_id || p.person_id ? [p.rank_label_short || p.rank_label, p.center].filter(Boolean).join("｜") : "" };
           input.value = p.name; list.hidden = true; paintPicked(); if (opts.onchange) opts.onchange();
         } }, [HG.bubble("sm", p.avatar_url, p.name), el("span", { class: "pp-main" }, [el("span", { class: "cp-person" }, [personIcon(!!p.member_id), el("b", { text: p.name })]), el("span", { class: "pp-meta", text: taken ? "已和「" + p.couple.display + "」綁定" : meta(p) })])]));
       });
@@ -421,8 +423,8 @@ export const ADMIN_JS = String.raw`
     }
     function chooseAward(d) {
       var opts = [];
-      (d.members || []).forEach(function (mm) { if (mm.rank && !opts.some(function (o) { return o.v === mm.rank; })) opts.push({ v: mm.rank, t: mm.rank_label || mm.rank }); });
-      if (d.couple_rank && !opts.some(function (o) { return o.v === d.couple_rank; })) opts.push({ v: d.couple_rank, t: (d.couple_rank_label || d.couple_rank) + "（這對原本記著的）" });
+      (d.members || []).forEach(function (mm) { if (mm.rank && !opts.some(function (o) { return o.v === mm.rank; })) opts.push({ v: mm.rank, t: rankLabels[mm.rank] || mm.rank_label || mm.rank }); });
+      if (d.couple_rank && !opts.some(function (o) { return o.v === d.couple_rank; })) opts.push({ v: d.couple_rank, t: (rankLabels[d.couple_rank] || d.couple_rank_label || d.couple_rank) + "（這對原本記著的）" });
       var pick = el("div", { class: "inline" }, opts.map(function (o) { return el("button", { type: "button", text: "用「" + o.t + "」", onclick: function () { save(o.v); } }); }).concat([el("button", { type: "button", class: "primary", text: "用較高的", onclick: function () { save("higher"); } })]));
       say(box, false, "兩人的獎銜不一樣，夫妻的獎銜要相同。請選擇夫妻共用的獎銜（會改掉另一人的，並通知他）：");
       box.appendChild(pick);
@@ -471,7 +473,7 @@ export const ADMIN_JS = String.raw`
     function facts(p) {
       var bits = [];
       if (p.legal_name && p.legal_name !== p.display_name) bits.push("本名 " + p.legal_name);
-      if (p.job_title && p.job_title.length) bits.push(p.job_title.join("、"));
+      if (p.job_title && p.job_title.length) bits.push(p.job_title.map(shortRank).join("、"));
       if (p.education_system) bits.push(p.education_system);
       if (p.education_center) bits.push(p.education_center);
       if (p.join_date) bits.push(p.join_date.slice(0, 4) + " 年加入");
@@ -484,7 +486,7 @@ export const ADMIN_JS = String.raw`
       if (p.upline_diamond) up.push("上手鑽石 " + p.upline_diamond);
       if (p.after_meeting_group) up.push("會後會 " + p.after_meeting_group);
       return el("div", { class: "row cp-row" }, [
-        el("div", { class: "cp-person" }, [personIcon(!!p.merged_into), el("span", { class: "cp-name", text: p.display_name + (p.rank_label ? "（" + p.rank_label + "）" : "") }), el("span", { class: "cp-tag " + (p.merged_into ? "mem" : "guest"), text: p.merged_into ? "已綁定會員" : "未註冊" })]),
+        el("div", { class: "cp-person" }, [personIcon(!!p.merged_into), el("span", { class: "cp-name", text: p.display_name + (p.rank_label ? "（" + (p.rank_label_short || p.rank_label) + "）" : "") }), el("span", { class: "cp-tag " + (p.merged_into ? "mem" : "guest"), text: p.merged_into ? "已綁定會員" : "未註冊" })]),
         p.aliases && p.aliases.length ? el("div", { class: "help", text: "也寫作：" + p.aliases.join("、") }) : null,
         facts(p) ? el("div", { class: "help", text: facts(p) }) : null,
         up.length ? el("div", { class: "help", text: up.join("｜") }) : null,
@@ -603,7 +605,7 @@ export const ADMIN_JS = String.raw`
     var box = m(), target = null, seq = 0, timer = null;
     var input = el("input", { type: "text", maxlength: 50, placeholder: "輸入會員名字", "aria-label": "要綁定的會員" });
     var sl = el("div", { class: "sg-list", role: "listbox", hidden: true }), picked = el("div", { class: "help", text: "還沒選會員" });
-    function metaOf(x) { return [x.rank_label, x.center].filter(Boolean).join("｜"); }
+    function metaOf(x) { return [x.rank_label_short || x.rank_label, x.center].filter(Boolean).join("｜"); }
     function run() {
       var my = ++seq, q = input.value.trim();
       if (!q) { sl.hidden = true; return; }
@@ -623,7 +625,7 @@ export const ADMIN_JS = String.raw`
     input.addEventListener("input", function () { target = null; picked.textContent = "還沒選會員"; clearTimeout(timer); timer = setTimeout(run, 200); });
     input.addEventListener("blur", function () { setTimeout(function () { sl.hidden = true; }, 150); });
     input.addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); });
-    var FIELDS = [["legal_name", "本名", p.legal_name], ["job_title", "職稱", (p.job_title || []).join("、")], ["rank", "獎銜", p.rank_label || p.rank], ["education_system", "系統", p.education_system], ["education_center", "中心", p.education_center], ["upline_platinum", "上手白金", p.upline_platinum], ["upline_diamond", "上手鑽石", p.upline_diamond], ["after_meeting_group", "會後會白金小組", p.after_meeting_group], ["join_date", "加入日期", p.join_date], ["non_amway", "不是 Amway 會員", p.non_amway ? "是" : ""]];
+    var FIELDS = [["legal_name", "本名", p.legal_name], ["job_title", "職稱", (p.job_title || []).join("、")], ["rank", "獎銜", p.rank_label_short || p.rank_label || p.rank], ["education_system", "系統", p.education_system], ["education_center", "中心", p.education_center], ["upline_platinum", "上手白金", p.upline_platinum], ["upline_diamond", "上手鑽石", p.upline_diamond], ["after_meeting_group", "會後會白金小組", p.after_meeting_group], ["join_date", "加入日期", p.join_date], ["non_amway", "不是 Amway 會員", p.non_amway ? "是" : ""]];
     var take = {}, checks = el("div");
     FIELDS.forEach(function (f) {
       if (!f[2]) return;

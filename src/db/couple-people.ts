@@ -4,6 +4,7 @@
 //   2b. 夫妻名單上還沒註冊、也不在人名簿的人（只有名字）；
 //   3. 各 App 自己保存的未註冊人名（例如行動大學的未註冊上台者）：資料不存中央，中央用全體平台共用金鑰
 //      當場呼叫該 App 登記的人名網址（app_people_sources），結果只在這次回應裡用，不保存、不寫日誌。
+import { shortRank } from "../amway/rank-short";
 import type { Env } from "../env";
 import { taipeiIso } from "../lib/time";
 import { auditStatement } from "./audit";
@@ -32,6 +33,8 @@ export interface PersonSuggestion {
   /** 畫面上的小標籤：「會員」「夫妻名單」「行動大學」…。 */
   source_label: string;
   rank_label: string | null;
+  /** rank_label 的顯示用簡稱（GAR／EDC／F.）。 */
+  rank_label_short: string | null;
   center: string | null;
   avatar_url: string | null;
   /** App 給的補充說明（例如「上台者」），最多 30 字。 */
@@ -177,6 +180,7 @@ export async function suggestPeople(db: D1Database, env: Env, q: string, now: Da
       source: "central",
       source_label: "會員",
       rank_label: rank ? (rankLabel.get(rank) ?? rank) : null,
+      rank_label_short: shortRank(rank ? (rankLabel.get(rank) ?? rank) : null),
       center: text(b.amway.get("education_center")?.value ?? null),
       avatar_url: b.member.avatar_url ?? null,
       note: legal.has(id) && b.display_name && cleanName(b.display_name) !== legal.get(id) ? [...`暱稱 ${b.display_name}`].slice(0, 30).join("") : null,
@@ -202,6 +206,7 @@ export async function suggestPeople(db: D1Database, env: Env, q: string, now: Da
       source: "central",
       source_label: "人名簿",
       rank_label: p.rank ? (rankLabel.get(p.rank) ?? p.rank) : null,
+      rank_label_short: shortRank(p.rank ? (rankLabel.get(p.rank) ?? p.rank) : null),
       center: p.center,
       avatar_url: null,
       note: aliases.length ? [...`也寫作 ${aliases.join("、")}`].slice(0, 30).join("") : null,
@@ -212,7 +217,7 @@ export async function suggestPeople(db: D1Database, env: Env, q: string, now: Da
     const k = normTerm(name);
     if (!k || seen.has(k)) return;
     seen.add(k);
-    out.push({ name, member_id: null, person_id: null, kind: "guest", source, source_label: label, rank_label: null, center: null, avatar_url: null, note, couple: null });
+    out.push({ name, member_id: null, person_id: null, kind: "guest", source, source_label: label, rank_label: null, rank_label_short: null, center: null, avatar_url: null, note, couple: null });
   };
   for (const g of guests.results ?? []) guest(g.name, "central", "夫妻名單", null);
   for (const { s, r } of asked) for (const p of r.people) guest(p.name, s.app_id, appName.get(s.app_id) ?? s.app_id, p.note);

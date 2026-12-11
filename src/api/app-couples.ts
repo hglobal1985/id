@@ -48,7 +48,7 @@ type C = Context<AppBindings>;
 const security = [{ bearer: [] }];
 const PersonSchema = z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).nullable().optional(), person_id: z.string().max(64).optional().openapi({ description: "Link this person (not registered) to the non-member people registry (人名簿, ADR 0058): a person_id from GET /v1/people or the name suggestions. The name defaults to that person's display_name; their rank is the registry's." }), short: z.string().max(200).nullable().optional().openapi({ description: "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &." }), rank: z.string().max(60).nullable().optional().openapi({ description: "Only with rank_mode separate (各自維持獎銜, ADR 0057; with shared → 422 reason shared_mode, use award): this person's rank code (field-definitions rank.options), null = none. For a registered member it changes that member's own rank right away (only theirs; their Apps get member.profile_changed), as a 超級管理員 adjustment (杜杜龍 2026-12-11)." }) }).strict();
 const RankModeSchema = z.enum(["shared", "separate"]).openapi({ description: "共用獎銜 (shared: both always have the same rank, set with award) or 各自維持 (separate: each keeps their own rank and label shows it in brackets after the name). Ask it every time a couple is bound (杜杜龍 2026-12-11, ADR 0057); default shared." });
-const PersonOutSchema = z.object({ name: z.string(), member_id: z.string().nullable(), short: z.string().nullable(), person_id: z.string().nullable().openapi({ description: "Not registered but in the people registry (人名簿): that person_id" }), rank: z.string().nullable().openapi({ description: "shared: the couple's rank; separate: this person's own (a member's reviewed rank, or the rank kept for someone not registered)" }), rank_label: z.string().nullable() });
+const PersonOutSchema = z.object({ name: z.string(), member_id: z.string().nullable(), short: z.string().nullable(), person_id: z.string().nullable().openapi({ description: "Not registered but in the people registry (人名簿): that person_id" }), rank: z.string().nullable().openapi({ description: "shared: the couple's rank; separate: this person's own (a member's reviewed rank, or the rank kept for someone not registered)" }), rank_label: z.string().nullable(), rank_label_short: z.string().nullable().openapi({ description: "rank_label shortened for display (GAR / EDC / F.)" }) });
 const CoupleSchema = z
   .object({
     couple_id: z.string(),
@@ -57,6 +57,7 @@ const CoupleSchema = z
     b: PersonOutSchema,
     rank_mode: z.enum(["shared", "separate"]),
     rank_label: z.string().nullable().openapi({ description: "shared: the couple's rank label; separate: null (see a.rank_label / b.rank_label)" }),
+    rank_label_short: z.string().nullable().openapi({ description: "rank_label shortened for display (GAR / EDC / F.)" }),
     label: z.string().openapi({ description: "What to show for the couple (ADR 0057): shared = display; separate = each shown name with the rank in brackets, 「曾采婕（執行專才鑽石）&陳泰榮（翡翠）」. Never stored in upline fields (those keep display)." }),
     first: z.enum(["a", "b"]),
     short_name: z.string().nullable(),
@@ -75,6 +76,7 @@ const PersonSuggestionSchema = z
     source: z.string().openapi({ description: "central, or the app_id of the App that keeps this name" }),
     source_label: z.string(),
     rank_label: z.string().nullable(),
+    rank_label_short: z.string().nullable(),
     center: z.string().nullable(),
     avatar_url: z.string().nullable(),
     note: z.string().nullable(),

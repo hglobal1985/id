@@ -115,7 +115,7 @@ const membersRoute = createRoute({
   summary: "The members the caller helps (paged), with the fields the helper may see.",
   description:
     "Ordered by when the member joined the central system (`order=newest` default, or `oldest`), paged with `limit` (default 20, at most 50) and `cursor`. Optional `scope_type`+`scope_value` limit to one of the caller's scopes (a scope the caller does not hold is 403; the administrators may use any group); `q` (1–30 characters) searches the display name. The caller themself is never listed. " +
-    "Each member: member_id, display_name, legal_name, avatar_url, joined_at, education_center, rank, rank_label, rank_label_en (official English name with spaces), education_system, upline_platinum, upline_diamond, after_meeting_group, join_date, job_title. No email, phone or member number. Amway fields are null when the member has the Amway area off. The calling App must have `display_name` ticked in the back office.",
+    "Each member: member_id, display_name, legal_name, avatar_url, joined_at, education_center, rank, rank_label, rank_label_short (shortened for display: GAR / EDC / F.), rank_label_en (official English name with spaces), education_system, upline_platinum, upline_diamond, after_meeting_group, join_date, job_title. No email, phone or member number. Amway fields are null when the member has the Amway area off. The calling App must have `display_name` ticked in the back office.",
   security,
   request: {
     query: z.object({

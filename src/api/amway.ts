@@ -1,4 +1,5 @@
 // Amway area APIs (integration instruction pack, section 4) and in-site notifications.
+import { shortRank } from "../amway/rank-short";
 import { rankPartners } from "../db/rank-sync";
 import { COUPLE_MODE, coupleValue } from "../db/couples";
 import { getFieldDefinition } from "../profile/definitions";
@@ -36,7 +37,7 @@ const definitionsRoute = createRoute({
   method: "get",
   path: "/v1/amway/field-definitions",
   tags: ["amway"],
-  summary: "Amway field definitions and option lists in the order the super admin set (cache up to 5 minutes). Rank options are in ladder order; each `value` is the official English name with `_` (`Founders_Platinum`) and carries `label_en` (the same name with spaces for display, e.g. `Founders Platinum`; `12% Basic` for the percent ranks; null for none), `badge_url` (the public absolute address of its badge picture, or null when the rank has none) and `badge` ({set, width, height, art_top, art_bottom, art_left, art_right, plate_width, plate_display, ref_height}: the picture's own size, where the artwork sits in it (top, bottom, left and right edge; Apps show only the artwork, ADR 0049), the badge's own width along its tilted edge and how wide that is shown for its set on the App base width 48 (ADR 0051), the range including the soft shadow `full_left`/`full_top`/`full_right`/`full_bottom` (alpha > 0; Apps show it whole, never clipped, ADR 0052), and the tallest picture of its badge set, or null) for the calling member's badge set (`badge_set`); `badges` gives the same for every set in set order (`[{set, badge_url, badge}]`, null where that set has no picture). Top level `badge_set` (the member's set) and `badge_sets` (every set, default first marked). Apps only read these; they keep no badge gallery of their own.",
+  summary: "Amway field definitions and option lists in the order the super admin set (cache up to 5 minutes). Rank options are in ladder order; each `value` is the official English name with `_` (`Founders_Platinum`) and carries `short_label` (the label shortened for display, 杜杜龍 2026-12-11: 全球獎銜→GAR , 執行專才鑽石→EDC, 創辦人→F.; e.g. 全球獎銜創辦人執行專才鑽石 → GAR F.EDC; use it in lists, filters and dropdowns, the full label on a member's own card; never store it), `label_en` (the same name with spaces for display, e.g. `Founders Platinum`; `12% Basic` for the percent ranks; null for none), `badge_url` (the public absolute address of its badge picture, or null when the rank has none) and `badge` ({set, width, height, art_top, art_bottom, art_left, art_right, plate_width, plate_display, ref_height}: the picture's own size, where the artwork sits in it (top, bottom, left and right edge; Apps show only the artwork, ADR 0049), the badge's own width along its tilted edge and how wide that is shown for its set on the App base width 48 (ADR 0051), the range including the soft shadow `full_left`/`full_top`/`full_right`/`full_bottom` (alpha > 0; Apps show it whole, never clipped, ADR 0052), and the tallest picture of its badge set, or null) for the calling member's badge set (`badge_set`); `badges` gives the same for every set in set order (`[{set, badge_url, badge}]`, null where that set has no picture). Top level `badge_set` (the member's set) and `badge_sets` (every set, default first marked). Apps only read these; they keep no badge gallery of their own.",
   security,
   responses: { 200: { description: "Definitions", content: json(z.record(z.string(), z.unknown()).openapi("AmwayFieldDefinitions")) }, ...common },
 });
@@ -155,7 +156,7 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     // Rank options also carry their badge in the member's badge set (null when the rank has none) and in every set; the other lists are unchanged.
     const optionsOf = (key: string) =>
       key === "rank"
-        ? (options.get(key) ?? []).map((o) => ({ ...o, label_en: rankEnglishName(o.value), ...badgeFor(issuer, gallery, set, o.value), badges: badgesOfRank(issuer, gallery, o.value) }))
+        ? (options.get(key) ?? []).map((o) => ({ ...o, short_label: shortRank(o.label), label_en: rankEnglishName(o.value), ...badgeFor(issuer, gallery, set, o.value), badges: badgesOfRank(issuer, gallery, o.value) }))
         : (options.get(key) ?? []);
     c.header("cache-control", "private, max-age=300");
     return c.json(

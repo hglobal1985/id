@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-11.7";
-export const HANDOFF_UPDATED = "2026-12-11 11:35（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-11.8";
+export const HANDOFF_UPDATED = "2026-12-11 13:35（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -244,6 +244,12 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 中央自動整合（App 不用自己轉）：(1) 會員或人名簿的上手白金、上手鑽石、會後會小組，輸入某人的「其他寫法」時，中央存成他的正式名字（再照三、21 換成夫妻 display）；新增其他寫法時，已存的值也自動換掉；(2) 改名（display_name）時，舊名字自動加進其他寫法（不要的話可以再刪），已存的上手值與連到他的夫妻名單一起換成新名字，受影響會員的 App 收到 member.profile_changed；(3) 夫妻名單上還沒註冊的一位自動連到同名（或其他寫法相同）的人，夫妻設成「各自維持獎銜」時，他的獎銜就是人名簿上的 rank，夫妻管理頁改他的獎銜也會寫回人名簿；(4) 綁定成會員後，人名簿只留 display_name 與 merged_into，其他資料（含其他寫法）清掉，夫妻名單改連到那位會員；(5) 夫妻名字關聯詞（GET /v1/eligibility/assist/couples/people）多列人名簿上的人：source central、source_label「人名簿」，帶 person_id、rank_label、center，note 寫「也寫作 …」；選了就帶 person_id。",
     "   - 錯誤：名字或其他寫法已被別人用 409 duplicate_name（details.person_id 是那個人、details.name 是撞到的名字）；已綁定會員的人再修改或綁定 409 already_merged；欄位不合 422 invalid_field（details.field_key；reason 例如 required、too_long、too_many、format、not_in_vocabulary、not_an_option）；找不到 404。新增、修改、刪除、綁定、匯入都記稽核（誰、哪個 App、哪一筆、欄位名稱；不記內容）。",
     "   - App 端規則：人名簿是正本，App 不再自己保存未註冊者的這些基本資料欄位（只存 person_id 或名字，可以短暫快取）；App 特有、不屬於基本資料的內容（例如上台介紹、照片、課程上的角色）仍存在 App 自己。畫面上編輯未註冊者資料的面板改成讀寫中央；顯示前不要自己判斷權限，非 200 一律當作沒有權限。中央後台多一頁「人名簿」（權限「管理非會員人名簿」），功能相同，資料是同一份。",
+    "23. 獎銜與職稱的英文簡稱（平台規範，杜杜龍 2026-12-11 指定，2026-12-11.8 新增；全生態系統一，所有顯示獎銜或職稱的 App 都要照做，中央自己的畫面也照做）：",
+    "   - 轉換規則（依序替換，結果去掉頭尾空白）：(1)「全球獎銜」→「GAR」後面接一個半形空白；(2)「執行專才鑽石」→「EDC」；(3)「創辦人」→「F.」（F 加半形句點，後面不加空白）；(4) 換完後連續的空白合併成一個。範例：創辦人鑽石→F.鑽石、創辦人白金→F.白金、執行專才鑽石→EDC、創辦人執行專才鑽石→F.EDC、全球獎銜雙鑽石→GAR 雙鑽石、全球獎銜參鑽石→GAR 參鑽石、全球獎銜創辦人執行專才鑽石→GAR F.EDC。沒有出現這三個詞的名稱維持原樣（例如翡翠、明珠、藍寶石、鑽石）。",
+    "   - 要用簡稱的地方（只改顯示）：人物清單、上台者、分享者名單、教材列、課程列表上的獎銜文字；獎銜篩選、獎銜下拉選單的選項文字（選單直接用簡稱取代中文全名，不加括號附註）；職稱文字裡出現這三個詞時也一樣轉換。",
+    "   - 不要用簡稱的地方：會員個人資訊卡（頭像旁的獎銜標籤）顯示完整中文名稱；存檔、比對、篩選條件、API 傳送的值一律用原本的獎銜代碼或完整名稱，不可以存簡稱；讀給螢幕閱讀器的文字可以用完整名稱。",
+    "   - 中央已提供算好的簡稱，App 直接用，不必自己寫一份：GET /v1/amway/field-definitions 的 rank.options 每個選項多 short_label；有回 rank_label 的地方都多回 rank_label_short（members/lookup、/v1/people 與 /v1/people/lookup、協助窗口讀會員資料 assist/members 與 GET /v1/eligibility/members/<id>/profile、夫妻名單的 couple 與 a／b、夫妻名字關聯詞 couples/people）。職稱沒有另外的欄位，App 照上面的轉換規則自己轉（結果必須和中央一致）。中央舊版沒有這些欄位時，App 也用轉換規則自己轉。",
+    "   - 以後要新增縮寫（例如別的獎銜詞），只改中央這一份規則並升版，各 App 照檢查清單跟進；App 不要自己另加縮寫。",
     "",
     "## 四、規則",
     "- 不要自行改用原生 Google 登入或舊的 OIDC（/oauth/authorize）流程；這款 App 不需要也不應持有 client secret。如果現有程式或 Worker 設定裡還有 HGLOBAL_ID_CLIENT_SECRET 之類的機密，改用本指令的登入方式後就不再讀取它，並回報杜杜龍（移除機密需要杜杜龍核准，不要自己刪）。",
@@ -335,7 +341,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "72. 夫妻兩人各自的顯示名稱（2026-12-11.5，三、21）：做夫妻管理頁的 App（行動大學）把「簡稱」欄拿掉，改成兩個名字欄下方各一個「顯示名稱（可不填）」，送 a.short／b.short（儲存時 short_name 送 null）；預覽＝兩人顯示名稱用 & 相連；清單上名字旁顯示「顯示為○○」；另在編輯面板加「共同獎銜」下拉（可新增或變更，送 award）。沒有夫妻管理頁的 App 回報「不適用」。",
     "73. 夫妻獎銜共用或各自維持（2026-12-11.6，三、21）：(a) 會員綁定配偶的畫面，按「綁定」前先問「夫妻共用一個獎銜／各自維持自己的獎銜」，送 rank_mode；配偶資訊頁可改（PATCH /v1/me/spouse）。(b) 夫妻管理頁（行動大學）：新增時必選「共用獎銜／各自維持獎銜」；共用＝顯示「共同獎銜」下拉（送 award）；各自維持＝兩個名字下方各一個獎銜下拉（送 a.rank／b.rank，只送改過的），預覽與清單用 label（名字後面括弧獎銜）。(c) 所有顯示夫妻的地方（例如上手白金／上手鑽石）想帶獎銜時用 label，存資料仍用 display。沒有這些畫面的 App 回報「不適用」。",
     "74. 非會員人名簿（2026-12-11.7，三、22）：有保存未註冊者資料的 App（行動大學的上台者 sharer_defaults）：(1) 用 POST /v1/people/import 把現有資料搬到中央（欄位對照寫進 PR），比對回傳的 results 與 failed，失敗的列給杜杜龍；(2) 讀取改用 GET /v1/people、/v1/people/lookup，寫入改用 POST／PUT（只有超級管理員）；本地只存 person_id 或名字，確認搬家無誤後才刪掉本地副本（刪除前先備份）；(3) 原本自動寫到本地的地方（例如課程標題整理出的職稱）改寫中央的 job_title；(4) 夫妻管理頁的名字欄選到人名簿的人時顯示「人名簿」標籤並帶 person_id；(5) 把 App 規則文件裡「未註冊者資料只存 App 本地、不存中央」的舊規定改掉。沒有這類資料的 App 回報「不適用」。",
-    "75. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "75. 獎銜與職稱的英文簡稱（2026-12-11.8，三、23）：把 App 裡顯示獎銜的清單、上台者、分享者、教材列、課程列表、獎銜篩選與下拉選單改用中央的 short_label／rank_label_short（職稱照轉換規則自己轉）；會員個人資訊卡維持完整名稱；存檔、比對、篩選條件與 API 傳送的值不可用簡稱。App 已經有自己的簡稱函式的，改成優先用中央欄位，並確認規則和三、23 一致（含「連續空白合併成一個」）。沒有顯示獎銜的 App 回報「不適用」。",
+    "76. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }

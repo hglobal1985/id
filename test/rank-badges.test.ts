@@ -127,7 +127,7 @@ describe("badge_url in the rank options", () => {
     expect(rank.filter((o) => o.badge_url).length).toBe(35);
     for (const o of rank.filter((x) => x.badge_url === null)) expect(o.badge).toBeNull();
     const dd = rank.find((o) => o.value === "Founders_Double_Diamond")!;
-    expect(dd).toMatchObject({ label: "創辦人雙鑽石", label_en: "Founders Double Diamond", badge_url: `${ISSUER}/badges/${PHOTO}/Founders_Double_Diamond.png?v=1`, badge: { set: PHOTO, width: 1033, height: 1117, art_top: 98, art_bottom: 955, ref_height: 1392 } });
+    expect(dd).toMatchObject({ label: "創辦人雙鑽石", short_label: "F.雙鑽石", label_en: "Founders Double Diamond", badge_url: `${ISSUER}/badges/${PHOTO}/Founders_Double_Diamond.png?v=1`, badge: { set: PHOTO, width: 1033, height: 1117, art_top: 98, art_bottom: 955, ref_height: 1392 } });
     expect(rank.find((o) => o.value === "Crown_Ambassador")?.badge).toEqual({ set: PHOTO, width: 801, height: 1001, art_top: 70, art_bottom: 861, art_left: 100, art_right: 679, plate_width: 442, plate_display: 34, full_left: 72, full_top: 64, full_right: 714, full_bottom: 892, ref_height: 1392 });
     expect(rank.find((o) => o.value === "Percent_12_Basic")).toMatchObject({ label: "12%初階", label_en: "12% Basic" });
     expect(rank.find((o) => o.value === "none")).toMatchObject({ label_en: null });

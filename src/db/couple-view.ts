@@ -2,6 +2,7 @@
 //   · rank_mode shared（共用獎銜）：label＝display（「曾采婕&陳泰榮」）。
 //   · rank_mode separate（各自維持）：label＝每個人的顯示名稱後面加括弧獎銜，「曾采婕（執行專才鑽石）&陳泰榮（翡翠）」；沒有獎銜的人只顯示名字。
 // 已註冊的人用他自己審核通過的獎銜；還沒註冊、連到非會員人名簿的人用人名簿的獎銜（ADR 0058）；其他用名單上記的（a_rank／b_rank）。label 只在讀取時算，不存（上手欄位存的仍是 display）。
+import { shortRank } from "../amway/rank-short";
 import { listOptions } from "./amway";
 import { toCouple, type Couple, type CoupleRow, type RankMode } from "./couples";
 
@@ -12,12 +13,14 @@ export interface PersonOut {
   person_id: string | null;
   rank: string | null;
   rank_label: string | null;
+  rank_label_short: string | null;
 }
 export interface CoupleOut extends Omit<Couple, "a" | "b"> {
   a: PersonOut;
   b: PersonOut;
   rank_mode: RankMode;
   rank_label: string | null;
+  rank_label_short: string | null;
   label: string;
 }
 
@@ -64,7 +67,7 @@ export async function viewCouples(db: D1Database, rows: CoupleRow[]): Promise<Co
     const mode: RankMode = r.rank_mode === "separate" ? "separate" : "shared";
     const person = (p: Couple["a"], own: string | null): PersonOut => {
       const rank = mode === "shared" ? (r.rank ?? null) : p.member_id ? (ranks.get(p.member_id) ?? null) : p.person_id ? (personRanks.get(p.person_id) ?? null) : own;
-      return { ...p, rank, rank_label: labelOf(rank) };
+      return { ...p, rank, rank_label: labelOf(rank), rank_label_short: shortRank(labelOf(rank)) };
     };
     const a = person(c.a, r.a_rank ?? null);
     const b = person(c.b, r.b_rank ?? null);
@@ -74,7 +77,7 @@ export async function viewCouples(db: D1Database, rows: CoupleRow[]): Promise<Co
       const lb = withRank(b.short || b.name, b.rank_label);
       label = c.first === "b" ? `${lb}&${la}` : `${la}&${lb}`;
     }
-    return { ...c, a, b, rank_mode: mode, rank_label: mode === "shared" ? labelOf(r.rank ?? null) : null, label };
+    return { ...c, a, b, rank_mode: mode, rank_label: mode === "shared" ? labelOf(r.rank ?? null) : null, rank_label_short: mode === "shared" ? shortRank(labelOf(r.rank ?? null)) : null, label };
   });
 }
 export const viewCouple = async (db: D1Database, row: CoupleRow) => (await viewCouples(db, [row]))[0]!;

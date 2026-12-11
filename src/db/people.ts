@@ -3,6 +3,7 @@
 // 一個人＝一個正式名字（display_name）＋多個「其他寫法」（aliases）。名字與其他寫法在整份人名簿裡不可重複（people_keys）。
 // 會員在上手欄位打了某人的其他寫法，存的時候自動換成正式名字（couples.ts coupleValue）；改名時舊名字自動變成其他寫法，
 // 已存的上手值跟著換成新名字。夫妻名單上沒註冊的那一位可以連到這裡（couples.a_person_id／b_person_id）。
+import { shortRank } from "../amway/rank-short";
 import { uuidv7 } from "../lib/crypto";
 import { taipeiIso } from "../lib/time";
 import { getAmwayField, validateAmwayValue } from "../amway/fields";
@@ -356,7 +357,7 @@ export async function withRankInfo(db: D1Database, rows: PersonRow[], issuer: st
     const p = toPerson(r);
     const label = p.rank ? (labels.find((o) => o.value === p.rank)?.label ?? null) : null;
     const b = gallery && p.rank && label ? badgeFor(issuer, gallery, gallery.defaultSet, p.rank) : null;
-    return { ...p, rank_label: label, rank_label_en: label ? rankEnglishName(p.rank as string) : null, rank_badge: b && b.badge_url ? b : null, badge_set: gallery?.defaultSet ?? null };
+    return { ...p, rank_label: label, rank_label_short: shortRank(label), rank_label_en: label ? rankEnglishName(p.rank as string) : null, rank_badge: b && b.badge_url ? b : null, badge_set: gallery?.defaultSet ?? null };
   });
 }
 

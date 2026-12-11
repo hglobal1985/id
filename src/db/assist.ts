@@ -1,6 +1,7 @@
 // 會員資料協助窗口的資料存取（ADR 0041，杜杜龍 2026-12-08）。規則在 src/assist/rules.ts。
 // 窗口來源：(1) 中心已審核的審核員，自動成為自己中心的窗口；(2) 超級管理員指定的範圍（assist_scopes）。
 // 超級管理員與總部秘書可以處理全部會員，不需要範圍。
+import { shortRank } from "../amway/rank-short";
 import { rankPartners } from "./rank-sync";
 import { rankEnglishName } from "../amway/rank-codes";
 import { GROUP_FIELD, GROUP_TYPES, groupKey, planAlias, scopeCovers, scopeNorm, type AliasMap, type GroupType, type MemberKeys, type ScopeRef, type ScopeType } from "../assist/rules";
@@ -258,6 +259,7 @@ export interface MemberProfile {
   rank_label: string | null;
   /** 夫妻獎銜同步（ADR 0055）：配偶的 member_id，配偶沒註冊是名字，沒有夫妻是 null。 */
   award_synced_with: string | null;
+  rank_label_short: string | null;
   rank_label_en: string | null;
   education_system: string | null;
   upline_platinum: string | null;
@@ -315,6 +317,7 @@ export async function assistProfiles(db: D1Database, ids: string[]): Promise<Map
       rank,
       rank_label: rank ? (rankLabels.get(rank) ?? null) : null,
       award_synced_with: partners.get(id) ?? null,
+      rank_label_short: shortRank(rank ? (rankLabels.get(rank) ?? null) : null),
       rank_label_en: rank && rankLabels.has(rank) ? rankEnglishName(rank) : null,
       education_system: text("education_system"),
       upline_platinum: text("upline_platinum"),
