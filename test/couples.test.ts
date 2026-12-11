@@ -328,4 +328,26 @@ describe("couple list", () => {
     expect(value(x, "rank")).toBe(ladder[5]);
     expect((await call(sa, "PATCH", `${BASE}/${c.couple_id}`, { award: "nope" })).status).toBe(422);
   });
+
+  it("each person has an own shown name (顯示名稱); the display joins them with &", async () => {
+    const sa = await token(await person("sa", "超管", ["super_admin"]));
+    const x = await person("x", "Ruby呂素如");
+    const m = await person("m", "會員");
+    setValue(m, "upline_platinum", "Ruby呂素如&陳維德");
+    const made = await call(sa, "POST", BASE, { a: { member_id: x }, b: { name: "陳維德", short: "維德" } });
+    expect(made.status).toBe(201);
+    const c = (await made.json()) as Couple & { a: { short: string | null }; b: { short: string | null } };
+    expect(c.display).toBe("Ruby呂素如&維德");
+    expect(c.b.short).toBe("維德");
+    // a registered member's name is theirs, but the shown name can be set; the saved 上手 value follows
+    const r = await call(sa, "PATCH", `${BASE}/${c.couple_id}`, { a: { short: "Ruby" }, first: "b" });
+    expect(((await r.json()) as Couple).display).toBe("維德&Ruby");
+    expect(value(m, "upline_platinum")).toBe("Ruby呂素如&陳維德"); // was not the old display: single names / other text stay
+    setValue(m, "upline_diamond", "維德&Ruby");
+    const back = await call(sa, "PATCH", `${BASE}/${c.couple_id}`, { b: { short: null } });
+    expect(((await back.json()) as Couple).display).toBe("陳維德&Ruby");
+    expect(value(m, "upline_diamond")).toBe("陳維德&Ruby");
+    expect((await call(sa, "PATCH", `${BASE}/${c.couple_id}`, { a: { short: "很".repeat(51) } })).status).toBe(422);
+  });
 });
+

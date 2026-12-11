@@ -1016,11 +1016,18 @@
                   "string",
                   "null"
                 ]
+              },
+              "short": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
               "name",
-              "member_id"
+              "member_id",
+              "short"
             ]
           },
           "b": {
@@ -1034,11 +1041,18 @@
                   "string",
                   "null"
                 ]
+              },
+              "short": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
               "name",
-              "member_id"
+              "member_id",
+              "short"
             ]
           },
           "first": {
@@ -5550,7 +5564,7 @@
           "couples"
         ],
         "summary": "Add a couple (超級管理員 only, their member token in an App).",
-        "description": "Body `{a: {name, member_id?}, b: {name, member_id?}, first?: \"a\"|\"b\" (default a), short_name?}`. With a member_id the name defaults to that member's display name; someone not registered has only a name. Right after, saved 上手白金 and 上手鑽石 values equal to either name become the couple's display (會後會小組 is left alone), and the members' Apps get member.profile_changed. `display` = `short_name`, otherwise the first person's name, `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give a short name). Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
+        "description": "Body `{a: {name, member_id?}, b: {name, member_id?}, first?: \"a\"|\"b\" (default a), short_name?}`. With a member_id the name defaults to that member's display name; someone not registered has only a name. Right after, saved 上手白金 and 上手鑽石 values equal to either name become the couple's display (會後會小組 is left alone), and the members' Apps get member.profile_changed. `display` = the first person's shown name (`short`, else `name`), `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give shorter shown names). Each person's `short` can be changed on its own (杜杜龍 2026-12-11); `short_name` (one text for the whole couple) is kept for older Apps only and wins when set. Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
         "security": [
           {
             "bearer": []
@@ -5576,6 +5590,14 @@
                           "null"
                         ],
                         "maxLength": 64
+                      },
+                      "short": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 200,
+                        "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
                       }
                     },
                     "additionalProperties": false
@@ -5593,6 +5615,14 @@
                           "null"
                         ],
                         "maxLength": 64
+                      },
+                      "short": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 200,
+                        "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
                       }
                     },
                     "additionalProperties": false
@@ -5696,7 +5726,7 @@
           "couples"
         ],
         "summary": "Change a couple: order, short name, names, link a member (超級管理員 only, their member token in an App).",
-        "description": "Body (any of) `{first, short_name (null = remove, back to 甲&乙), a: {name}, b: {name}}`. When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later. `display` = `short_name`, otherwise the first person's name, `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give a short name). Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
+        "description": "Body (any of) `{first, a: {name?, short?}, b: {name?, short?}}` (`short` null = back to the name; a registered member's name is theirs, but their `short` can be set here). When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later. `display` = the first person's shown name (`short`, else `name`), `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give shorter shown names). Each person's `short` can be changed on its own (杜杜龍 2026-12-11); `short_name` (one text for the whole couple) is kept for older Apps only and wins when set. Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
         "security": [
           {
             "bearer": []
@@ -5744,6 +5774,14 @@
                       "member_id": {
                         "type": "string",
                         "maxLength": 64
+                      },
+                      "short": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 200,
+                        "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
                       }
                     },
                     "additionalProperties": false
@@ -5758,6 +5796,14 @@
                       "member_id": {
                         "type": "string",
                         "maxLength": 64
+                      },
+                      "short": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 200,
+                        "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
                       }
                     },
                     "additionalProperties": false
@@ -8947,7 +8993,7 @@
           "couples"
         ],
         "summary": "Add a couple (central back office, permission couples.manage).",
-        "description": "Body `{a: {name, member_id?}, b: {name, member_id?}, first?: \"a\"|\"b\" (default a), short_name?}`. With a member_id the name defaults to that member's display name; someone not registered has only a name. Right after, saved 上手白金 and 上手鑽石 values equal to either name become the couple's display (會後會小組 is left alone), and the members' Apps get member.profile_changed. `display` = `short_name`, otherwise the first person's name, `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give a short name). Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
+        "description": "Body `{a: {name, member_id?}, b: {name, member_id?}, first?: \"a\"|\"b\" (default a), short_name?}`. With a member_id the name defaults to that member's display name; someone not registered has only a name. Right after, saved 上手白金 and 上手鑽石 values equal to either name become the couple's display (會後會小組 is left alone), and the members' Apps get member.profile_changed. `display` = the first person's shown name (`short`, else `name`), `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give shorter shown names). Each person's `short` can be changed on its own (杜杜龍 2026-12-11); `short_name` (one text for the whole couple) is kept for older Apps only and wins when set. Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
         "security": [
           {
             "session": []
@@ -8973,6 +9019,14 @@
                           "null"
                         ],
                         "maxLength": 64
+                      },
+                      "short": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 200,
+                        "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
                       }
                     },
                     "additionalProperties": false
@@ -8990,6 +9044,14 @@
                           "null"
                         ],
                         "maxLength": 64
+                      },
+                      "short": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 200,
+                        "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
                       }
                     },
                     "additionalProperties": false
@@ -9093,7 +9155,7 @@
           "couples"
         ],
         "summary": "Change a couple: order, short name, names, link a member (central back office, permission couples.manage).",
-        "description": "Body (any of) `{first, short_name (null = remove, back to 甲&乙), a: {name}, b: {name}}`. When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later. `display` = `short_name`, otherwise the first person's name, `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give a short name). Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
+        "description": "Body (any of) `{first, a: {name?, short?}, b: {name?, short?}}` (`short` null = back to the name; a registered member's name is theirs, but their `short` can be set here). When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later. `display` = the first person's shown name (`short`, else `name`), `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give shorter shown names). Each person's `short` can be changed on its own (杜杜龍 2026-12-11); `short_name` (one text for the whole couple) is kept for older Apps only and wins when set. Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
         "security": [
           {
             "session": []
@@ -9141,6 +9203,14 @@
                       "member_id": {
                         "type": "string",
                         "maxLength": 64
+                      },
+                      "short": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 200,
+                        "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
                       }
                     },
                     "additionalProperties": false
@@ -9155,6 +9225,14 @@
                       "member_id": {
                         "type": "string",
                         "maxLength": 64
+                      },
+                      "short": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 200,
+                        "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
                       }
                     },
                     "additionalProperties": false
