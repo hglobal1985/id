@@ -370,3 +370,13 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 管理：`GET|POST /v1/eligibility/assist/couples`、`PATCH|DELETE /v1/eligibility/assist/couples/{couple_id}`（超級管理員）；`DELETE` member_number 的那種＝解除夫妻綁定。讀取：`GET /v1/couples/resolve?name=`（服務 Token）。
 - 綁定夫妻（POST /v1/me/spouse）時自動加入名單；之前綁定的由排程（每 5 分鐘）與管理清單開啟時補建。display 改變時自動改寫會員存的舊 display，送 member.profile_changed。
 - 檢查清單第 69 項（回報改為第 70 項）。
+
+## 6.47 夫妻獎銜同步（2026-12-11.3，有獎銜欄位的 App，ADR 0055）
+- 杜杜龍 2026-12-11：夫妻的獎銜永遠一樣，全部由中央儲存與執行，App 不做同步、不存副本。
+- `rankHolders` 改成「本人＋相同會員編號綁定的配偶＋夫妻名單上已註冊的配偶」：會員本人、窗口代改、超級管理員、審核通過都在同一個 batch 寫給所有人；被連帶改的人收到 `amway.rank.synced` 通知、稽核 `amway.rank.couple_sync`。
+- `couples.rank`（migration 0057）記這對的獎銜；配偶之後用 `PATCH .../couples/{id}` 帶 `{member_id}` 連上帳號時自動帶入。
+- 新增或連帳號時兩人獎銜不同：409 `award_mismatch`（`details.members`、`couple_rank`），帶 `award`（代碼或 `higher`）重送。
+- 審核：一人通過兩人生效，另一人等待中的申請 `superseded`＋`close_reason = couple_synced`；通知加「夫妻二人同步生效」。
+- 讀取多 `award_synced_with`（members/lookup 有 rank 時、/v1/me/amway、協助資料、審核清單）；寫入回應多 `updated_members`。
+- 檢查清單第 70 項（回報改為第 71 項）。
+

@@ -16,6 +16,7 @@ import { allowed } from "../lib/ratelimit";
 import { unbindSpouse, type BindingRow } from "../db/spouse";
 import { notifyProfileChanged } from "../webhooks/notify";
 import { normTerm } from "../vocab/terms";
+import { listOptions, rankOrder, staffAdjust } from "../db/amway";
 import {
   COUPLE_LIST_MAX,
   DISPLAY_MAX,
@@ -43,6 +44,7 @@ const PersonSchema = z.object({ name: z.string().max(200).optional(), member_id:
 const CoupleSchema = z
   .object({
     couple_id: z.string(),
+    rank: z.string().nullable().openapi({ description: "The couple's rank code (ADR 0055): both registered spouses always have it; kept here for a spouse not registered yet." }),
     a: z.object({ name: z.string(), member_id: z.string().nullable() }),
     b: z.object({ name: z.string(), member_id: z.string().nullable() }),
     first: z.enum(["a", "b"]),
@@ -75,7 +77,7 @@ const createRoute_ = createRoute({
     "Body `{a: {name, member_id?}, b: {name, member_id?}, first?: \"a\"|\"b\" (default a), short_name?}`. With a member_id the name defaults to that member's display name; someone not registered has only a name. Right after, saved 上手白金 and 上手鑽石 values equal to either name become the couple's display (會後會小組 is left alone), and the members' Apps get member.profile_changed." +
     RULES,
   security,
-  request: { body: { required: true, content: json(z.object({ a: PersonSchema, b: PersonSchema, first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional() }).strict()) } },
+  request: { body: { required: true, content: json(z.object({ a: PersonSchema, b: PersonSchema, first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), award: z.string().max(60).optional().openapi({ description: "Only after 409 award_mismatch: the rank both get, a rank code of field-definitions rank.options, or \"higher\" (the higher of the two)." }) }).strict()) } },
   responses: { 201: { description: "Added", content: json(CoupleSchema) }, 401: err("unauthenticated"), 403: err("forbidden"), 404: err("not_found (member)"), 409: err("already_in_couple / duplicate_display"), 422: err("invalid_field") },
 });
 const patchRoute = createRoute({
@@ -87,7 +89,7 @@ const patchRoute = createRoute({
     "Body (any of) `{first, short_name (null = remove, back to 甲&乙), a: {name}, b: {name}}`. When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later." +
     RULES,
   security,
-  request: { params: IdParam, body: { required: true, content: json(z.object({ first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), a: z.object({ name: z.string().max(200) }).strict().optional(), b: z.object({ name: z.string().max(200) }).strict().optional() }).strict()) } },
+  request: { params: IdParam, body: { required: true, content: json(z.object({ first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), a: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional() }).strict().optional(), b: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional() }).strict().optional(), award: z.string().max(60).optional().openapi({ description: "Only after 409 award_mismatch: the rank both get, a rank code of field-definitions rank.options, or \"higher\" (the higher of the two)." }) }).strict()) } },
   responses: { 200: { description: "Saved", content: json(CoupleSchema) }, 401: err("unauthenticated"), 403: err("forbidden"), 404: err("not_found"), 409: err("already_in_couple / duplicate_display"), 422: err("invalid_field") },
 });
 const deleteRoute = createRoute({
@@ -139,6 +141,58 @@ export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
     for (const [m, fields] of changed) await notifyProfileChanged(c, deps, m, fields);
   }
 
+  /**
+   * 夫妻獎銜同步（ADR 0055）：兩人（與這對夫妻記著的獎銜）不一樣時先回 409 award_mismatch，details 附各自的獎銜；
+   * 超級管理員選好後帶 award（獎銜代碼，或 "higher"＝較高的那個）重送。
+   */
+  async function planRank(db: D1Database, ids: (string | null)[], coupleRank: string | null, award: string | undefined): Promise<{ rank: string | null | undefined } | { res: (c: C) => Response }> {
+    const members = ids.filter((x): x is string => !!x);
+    const ranks = new Map<string, string | null>();
+    for (const m of members) {
+      const r = await db.prepare("SELECT value FROM amway_field_values WHERE member_id = ? AND field_key = 'rank'").bind(m).first<{ value: string | null }>();
+      let v: unknown;
+      try { v = r?.value ? JSON.parse(r.value) : null; } catch { v = null; }
+      ranks.set(m, typeof v === "string" ? v : null);
+    }
+    const values = [...new Set([...ranks.values(), coupleRank].filter((x): x is string => !!x))];
+    const options = (await listOptions(db)).get("rank") ?? [];
+    const label = (v: string | null) => (v ? (options.find((o) => o.value === v)?.label ?? v) : null);
+    if (award !== undefined) {
+      if (award === "higher") {
+        const order = await rankOrder(db);
+        return { rank: values.sort((x, y) => (order.get(y) ?? -1) - (order.get(x) ?? -1))[0] ?? null };
+      }
+      if (!options.some((o) => o.value === award)) return { res: (c) => bad(c, "award", "not_an_option", "請從獎銜選項中選擇") };
+      return { rank: award };
+    }
+    if (values.length <= 1) return { rank: values[0] };
+    return {
+      res: (c) =>
+        c.json(
+          errorBody("award_mismatch", "兩人的獎銜不一樣，請選擇夫妻要共用的獎銜", c.get("requestId"), {
+            members: members.map((m) => ({ member_id: m, rank: ranks.get(m) ?? null, rank_label: label(ranks.get(m) ?? null) })),
+            couple_rank: coupleRank,
+            couple_rank_label: label(coupleRank),
+          }),
+          409,
+        ),
+    };
+  }
+  /** Gives both registered spouses (and the couple record) the decided rank; members already holding it are left alone. */
+  async function applyRank(w: { db: D1Database; actor: Actor & { actorId: string } }, coupleId: string, ids: (string | null)[], rank: string | null | undefined, now: Date) {
+    if (rank === undefined) return; // nobody has a rank yet
+    const members = ids.filter((x): x is string => !!x);
+    const ctx = { appId: w.actor.appId, requestId: w.actor.requestId, now };
+    let target: string | null = null;
+    for (const m of members) {
+      const r = await w.db.prepare("SELECT value FROM amway_field_values WHERE member_id = ? AND field_key = 'rank'").bind(m).first<{ value: string | null }>();
+      if ((r?.value ?? null) !== (rank === null ? null : JSON.stringify(rank))) target = m;
+    }
+    // One write reaches every holder (the couple is on the list now), with the 「已與配偶同步」 notice for the other one.
+    if (target) await staffAdjust(w.db, target, "rank", rank, w.actor.actorId, ctx);
+    await w.db.prepare("UPDATE couples SET rank = ? WHERE id = ?").bind(rank, coupleId).run();
+  }
+
   app.openapi(listRoute, async (c) => {
     const denied = missingScope(c, ["amway.read"]);
     if (denied) return denied as never;
@@ -177,10 +231,13 @@ export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
       const shape = { a_name: pa.name, a_member_id: pa.member_id, b_name: pb.name, b_member_id: pb.member_id, first: b.first ?? ("a" as const), short_name: shortOf(b.short_name) };
       if (shape.short_name && [...shape.short_name].length > DISPLAY_MAX) return bad(c, "short_name", "too_long", `簡稱最多 ${DISPLAY_MAX} 字`) as never;
       if ([...displayOf(shape)].length > DISPLAY_MAX) return bad(c, "short_name", "display_too_long", `兩人名字合起來超過 ${DISPLAY_MAX} 字，請填寫簡稱`) as never;
+      const plan = await planRank(w.db, [shape.a_member_id, shape.b_member_id], null, b.award);
+      if ("res" in plan) return plan.res(c) as never;
       const r = await createCouple(w.db, { ...shape, source: "manual", binding_id: null }, w.actor, now);
       if (!r.ok) return conflict(c, r.conflict) as never;
+      await applyRank(w, r.couple.id, [shape.a_member_id, shape.b_member_id], plan.rank, now);
       await notifyChanged(c, await rewriteForCouple(w.db, r.couple.id, w.actor, now, { names: true }));
-      return c.json(toCouple(r.couple), 201);
+      return c.json(toCouple((await getCouple(w.db, r.couple.id))!), 201);
     },
     (result, c) => (result.success ? undefined : (c.json(errorBody("invalid_field", "請求內容不正確", c.get("requestId"), { reason: "format" }), 422) as never)),
   );
@@ -197,13 +254,25 @@ export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
       if (!row) return c.json(errorBody("not_found", "找不到這對夫妻", w.rid), 404) as never;
       const b = c.req.valid("json");
       const next: Pick<CoupleRow, "a_name" | "a_member_id" | "b_name" | "b_member_id" | "first" | "short_name"> = {
-        a_name: b.a ? cleanName(b.a.name) : row.a_name,
+        a_name: b.a?.name !== undefined ? cleanName(b.a.name) : row.a_name,
         a_member_id: row.a_member_id,
-        b_name: b.b ? cleanName(b.b.name) : row.b_name,
+        b_name: b.b?.name !== undefined ? cleanName(b.b.name) : row.b_name,
         b_member_id: row.b_member_id,
         first: b.first ?? row.first,
         short_name: b.short_name === undefined ? row.short_name : shortOf(b.short_name),
       };
+      // 配偶之後註冊：把 member_id 連上（只能連給還沒有帳號的那一位），名字沒給就用會員的顯示名稱；這對的獎銜會帶給他（ADR 0055）。
+      for (const who of ["a", "b"] as const) {
+        const mid = b[who]?.member_id;
+        if (!mid) continue;
+        const have = who === "a" ? row.a_member_id : row.b_member_id;
+        if (have && have !== mid) return bad(c, `${who}.member_id`, "already_linked", "這一位已經連到會員帳號，不能更換") as never;
+        const n = await memberName(w.db, mid);
+        if (n === null) return c.json(errorBody("not_found", "找不到這位會員", w.rid, { who }), 404) as never;
+        if (who === "a") { next.a_member_id = mid; if (b.a?.name === undefined) next.a_name = n; }
+        else { next.b_member_id = mid; if (b.b?.name === undefined) next.b_name = n; }
+      }
+      if (next.a_member_id && next.a_member_id === next.b_member_id) return bad(c, "b", "same_person", "兩位不能是同一個人") as never;
       for (const who of ["a", "b"] as const) {
         const n = who === "a" ? next.a_name : next.b_name;
         if (!nameOk(n)) return bad(c, `${who}.name`, n ? "too_long" : "required", n ? `名字最多 ${NAME_MAX} 字` : "請填寫名字") as never;
@@ -211,12 +280,16 @@ export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
       if (normTerm(next.a_name) === normTerm(next.b_name)) return bad(c, "b", "same_person", "兩位不能是同一個人") as never;
       if (next.short_name && [...next.short_name].length > DISPLAY_MAX) return bad(c, "short_name", "too_long", `簡稱最多 ${DISPLAY_MAX} 字`) as never;
       if ([...displayOf(next)].length > DISPLAY_MAX) return bad(c, "short_name", "display_too_long", `兩人名字合起來超過 ${DISPLAY_MAX} 字，請填寫簡稱`) as never;
+      const linking = next.a_member_id !== row.a_member_id || next.b_member_id !== row.b_member_id;
+      const plan = linking ? await planRank(w.db, [next.a_member_id, next.b_member_id], row.rank, b.award) : null;
+      if (plan && "res" in plan) return plan.res(c) as never;
       const r = await updateCouple(w.db, row, next, w.actor, now);
       if (!r.ok) return conflict(c, r.conflict) as never;
+      if (plan) await applyRank(w, row.id, [next.a_member_id, next.b_member_id], plan.rank, now);
       if (r.couple.display !== row.display || next.a_name !== row.a_name || next.b_name !== row.b_name) {
         await notifyChanged(c, await rewriteForCouple(w.db, row.id, w.actor, now, { names: next.a_name !== row.a_name || next.b_name !== row.b_name }));
       }
-      return c.json(toCouple(r.couple), 200);
+      return c.json(toCouple((await getCouple(w.db, row.id))!), 200);
     },
     (result, c) => (result.success ? undefined : (c.json(errorBody("invalid_field", "請求內容不正確", c.get("requestId"), { reason: "format" }), 422) as never)),
   );

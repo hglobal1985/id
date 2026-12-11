@@ -885,6 +885,13 @@
                 "visibility"
               ]
             }
+          },
+          "award_synced_with": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Couple rank sync (ADR 0055): the spouse's member_id, or the spouse's name when not registered, or null. Show 「與配偶同步」 next to the rank."
           }
         },
         "required": [
@@ -892,7 +899,8 @@
           "hglobal_systems",
           "hglobal",
           "missing",
-          "fields"
+          "fields",
+          "award_synced_with"
         ]
       },
       "AmwayValue": {
@@ -990,6 +998,13 @@
           "couple_id": {
             "type": "string"
           },
+          "rank": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The couple's rank code (ADR 0055): both registered spouses always have it; kept here for a spouse not registered yet."
+          },
           "a": {
             "type": "object",
             "properties": {
@@ -1055,6 +1070,7 @@
         },
         "required": [
           "couple_id",
+          "rank",
           "a",
           "b",
           "first",
@@ -3884,7 +3900,7 @@
         },
         "responses": {
           "200": {
-            "description": "Saved",
+            "description": "Saved. `updated_members`: every member whose value changed with this save (for rank: the spouse too, ADR 0055); refresh those, do not work it out yourself.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3913,6 +3929,12 @@
                     },
                     "field_key": {
                       "type": "string"
+                    },
+                    "updated_members": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -3920,7 +3942,8 @@
                     "pending_value",
                     "status",
                     "updated_at",
-                    "field_key"
+                    "field_key",
+                    "updated_members"
                   ]
                 }
               }
@@ -5505,6 +5528,11 @@
                       "null"
                     ],
                     "maxLength": 200
+                  },
+                  "award": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "description": "Only after 409 award_mismatch: the rank both get, a rank code of field-definitions rank.options, or \"higher\" (the higher of the two)."
                   }
                 },
                 "required": [
@@ -5630,11 +5658,12 @@
                       "name": {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      "member_id": {
+                        "type": "string",
+                        "maxLength": 64
                       }
                     },
-                    "required": [
-                      "name"
-                    ],
                     "additionalProperties": false
                   },
                   "b": {
@@ -5643,12 +5672,18 @@
                       "name": {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      "member_id": {
+                        "type": "string",
+                        "maxLength": 64
                       }
                     },
-                    "required": [
-                      "name"
-                    ],
                     "additionalProperties": false
+                  },
+                  "award": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "description": "Only after 409 award_mismatch: the rank both get, a rank code of field-definitions rank.options, or \"higher\" (the higher of the two)."
                   }
                 },
                 "additionalProperties": false

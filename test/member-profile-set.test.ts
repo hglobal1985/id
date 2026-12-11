@@ -63,7 +63,7 @@ describe("who may change what", () => {
     const t = await appToken(rev);
     const r = await put(t, m, { rank: "Diamond", job_title: ["講師", "教練"] });
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ member_id: m, fields: { rank: "Diamond", job_title: ["講師", "教練"] }, changed: ["rank", "job_title"] });
+    expect(await r.json()).toEqual({ member_id: m, fields: { rank: "Diamond", job_title: ["講師", "教練"] }, changed: ["rank", "job_title"], updated_members: [m] });
     expect(amwayValue(m, "rank")).toEqual({ value: "Diamond", approved: true });
     expect(titles(m)).toEqual(["講師", "教練"]);
     expect(((await (await put(t, m, { rank: "Diamond" })).json()) as { changed: string[] }).changed).toEqual([]); // nothing new
@@ -94,7 +94,7 @@ describe("who may change what", () => {
     const m = await person("m", "阿甲", { center: "新竹 122" });
     let r = await put(await appToken(sa), m, { rank: "Diamond", job_title: "總監", education_system: "其他體系", education_center: "南京" });
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ member_id: m, fields: { rank: "Diamond", job_title: ["總監"], education_system: "其他體系", education_center: "南京" }, changed: ["education_system", "education_center", "rank", "job_title"].sort((a, b) => ["rank", "education_system", "education_center", "job_title"].indexOf(a) - ["rank", "education_system", "education_center", "job_title"].indexOf(b)) });
+    expect(await r.json()).toEqual({ member_id: m, fields: { rank: "Diamond", job_title: ["總監"], education_system: "其他體系", education_center: "南京" }, changed: ["education_system", "education_center", "rank", "job_title"].sort((a, b) => ["rank", "education_system", "education_center", "job_title"].indexOf(a) - ["rank", "education_system", "education_center", "job_title"].indexOf(b)), updated_members: [m] });
     expect(amwayValue(m, "education_center")).toEqual({ value: "南京", approved: true });
     r = await put(await appToken(sec), m, { rank: null });
     expect(r.status).toBe(200);

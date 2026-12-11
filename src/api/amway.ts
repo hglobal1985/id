@@ -1,4 +1,5 @@
 // Amway area APIs (integration instruction pack, section 4) and in-site notifications.
+import { rankPartners } from "../db/rank-sync";
 import { COUPLE_MODE, coupleValue } from "../db/couples";
 import { getFieldDefinition } from "../profile/definitions";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
@@ -55,6 +56,7 @@ const meRoute = createRoute({
             hglobal: z.boolean().openapi({ description: "The training system (effective or pending) is a term marked as H-Global1985: the regional education center offers its own related words (field definition suggest_when_hglobal)." }),
             missing: z.array(z.string()).openapi({ description: "Required Amway fields still empty (saved values), in screen order: rank, education_system, education_center only while the system is 寰宇 (with any other system the center is 無 automatically), and after_meeting_group (會後會小組白金領導人, always required; 無 and 不固定 count as filled in). Empty while 我是Amway會員 is off. 無 counts as filled in." }),
             fields: z.record(z.string(), FieldStateSchema.extend({ visibility: z.enum(["public", "private"]) })),
+            award_synced_with: z.string().nullable().openapi({ description: "Couple rank sync (ADR 0055): the spouse's member_id, or the spouse's name when not registered, or null. Show 「與配偶同步」 next to the rank." }),
           })
           .openapi("MyAmway"),
       ),
@@ -78,7 +80,7 @@ const fieldRoute = createRoute({
   summary: "Write one Amway field. Reviewed fields stay pending (old value effective) until approved.",
   security,
   request: { params: z.object({ field_key: z.string().max(64) }), body: { required: true, content: json(z.object({ value: AmwayValueSchema })) } },
-  responses: { 200: { description: "Saved", content: json(FieldStateSchema.extend({ field_key: z.string() })) }, ...common, 404: err("not_found"), 422: err("invalid_field (details.reason; education_system text containing a 寰宇 center word: use_hglobal_center)") },
+  responses: { 200: { description: "Saved. `updated_members`: every member whose value changed with this save (for rank: the spouse too, ADR 0055); refresh those, do not work it out yourself.", content: json(FieldStateSchema.extend({ field_key: z.string(), updated_members: z.array(z.string()) })) }, ...common, 404: err("not_found"), 422: err("invalid_field (details.reason; education_system text containing a 寰宇 center word: use_hglobal_center)") },
 });
 
 const NotificationSchema = z
@@ -235,7 +237,8 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     const filled = (k: string) => fields[k]?.value != null || fields[k]?.pending_value != null;
     const enabled = member?.amway_enabled === 1;
     const missing = amwayMissing({ enabled, rank: filled("rank"), system: filled("education_system"), hglobal, center: filled("education_center"), meetingGroup: filled("after_meeting_group") });
-    return c.json({ enabled, hglobal, hglobal_systems: (hg.results ?? []).map((x) => x.term), missing, fields }, 200) as never; // status 是固定的幾種狀態，但讀出來的型別是文字（zod 4 型別較嚴）
+    const award_synced_with = (await rankPartners(c.env.DB, [memberId])).get(memberId) ?? null;
+    return c.json({ enabled, hglobal, hglobal_systems: (hg.results ?? []).map((x) => x.term), missing, fields, award_synced_with }, 200) as never; // status 是固定的幾種狀態，但讀出來的型別是文字（zod 4 型別較嚴）
   });
 
   app.openapi(enabledRoute, async (c) => {
@@ -280,7 +283,7 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     }
     const r = await writeAmwayField(c.env.DB, memberId, field_key, v.value, { appId: clientId, requestId: c.get("requestId"), now: deps.now() });
     if (!r.ok) return c.json(errorBody("invalid_field", r.message, c.get("requestId"), { field_key, reason: r.reason }), 422);
-    return c.json({ field_key, value: r.row.value, pending_value: r.row.pending_value, status: r.row.status, updated_at: r.row.updated_at }, 200);
+    return c.json({ field_key, value: r.row.value, pending_value: r.row.pending_value, status: r.row.status, updated_at: r.row.updated_at, updated_members: r.updated_members }, 200);
   });
 
   app.openapi(notificationsRoute, async (c) => {
@@ -345,6 +348,7 @@ async function renderNotification(
     case "amway.review.approved":
       title = "審核通過";
       body = payload.modified ? `您的「${label}」經審核者修改後已通過，請到個人資料確認內容。` : `您的「${label}」已審核通過。`;
+      if (payload.couple) body += "夫妻二人同步生效。";
       break;
     case "amway.review.rejected":
       title = "審核未通過";
@@ -370,6 +374,12 @@ async function renderNotification(
       title = "隱私權政策已更新";
       body = "我們更新了隱私權政策：您設定為「隱藏」的資料，仍可能被寰宇生態系內經登記的 App 為提供服務而使用，但不會對外公開，也不會提供給生態系以外的人。詳見頁尾的「隱私權政策」。";
       break;
+    case "amway.rank.synced": {
+      const o = payload.rank ? await db.prepare("SELECT label FROM amway_options WHERE field_key = 'rank' AND value = ?").bind(payload.rank).first<{ label: string }>() : null;
+      title = "獎銜已與配偶同步";
+      body = o ? `您的獎銜已與配偶同步為${o.label}。` : "您的獎銜已與配偶同步。";
+      break;
+    }
     case "amway.review.adjusted":
       title = "資料已調整";
       body = `管理人員已調整您的「${label}」。`;

@@ -2,6 +2,7 @@
 // An App shows the central review queue (new 獎銜 / 中心 requests) to the member's own staff position, and lets that person decide.
 // The rule is exactly the back office's (src/api/admin.ts): super admins and secretaries see and decide every request; a reviewer
 // (審核員) or president (會長) only those of the own approved regional center. Everything is checked here, on the server; the App only displays.
+import { rankPartners } from "../db/rank-sync";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
@@ -95,7 +96,7 @@ export function registerAppReviewRoutes(app: OpenAPIHono<AppBindings>, deps: Dep
       .prepare("SELECT id, member_id, field_key, requested_value, created_at, center_norm FROM amway_review_requests WHERE status = 'pending' ORDER BY created_at LIMIT 200")
       .all<{ id: string; member_id: string; field_key: string; requested_value: string; created_at: string; center_norm: string | null }>();
     const rows = (r.results ?? []).filter((x) => inScope(st, x.center_norm));
-    const briefs = await memberBriefs(st.db, rows.map((x) => x.member_id));
+    const [briefs, partners] = await Promise.all([memberBriefs(st.db, rows.map((x) => x.member_id)), rankPartners(st.db, rows.filter((x) => x.field_key === "rank").map((x) => x.member_id))]);
     const reviews = rows.map((x) => {
       const b = briefs.get(x.member_id);
       const requested = JSON.parse(x.requested_value) as unknown;
@@ -108,6 +109,8 @@ export function registerAppReviewRoutes(app: OpenAPIHono<AppBindings>, deps: Dep
         center: centerLabel(b, x.field_key, requested),
         current_value: b?.amway.get(x.field_key)?.value ?? null,
         requested_value: requested,
+        // 獎銜是夫妻共用（ADR 0055）：通過後配偶一起生效，審核畫面請寫明「夫妻二人同步」。
+        award_synced_with: x.field_key === "rank" ? (partners.get(x.member_id) ?? null) : null,
         created_at: x.created_at,
       };
     });
@@ -142,6 +145,6 @@ export function registerAppReviewRoutes(app: OpenAPIHono<AppBindings>, deps: Dep
     }
     const ok = await decideReview(st.db, id, decision, st.auth.memberId, { appId: st.auth.appId!, requestId: st.rid, now: deps.now() }, corrected);
     if (!ok) return c.json(errorBody("not_found", "No pending request", st.rid), 404) as never;
-    return c.json({ id, member_id: req.member_id, field_key: req.field_key, decided: decision, modified: ok.modified }, 200);
+    return c.json({ id, member_id: req.member_id, field_key: req.field_key, decided: decision, modified: ok.modified, updated_members: ok.updated_members }, 200);
   });
 }

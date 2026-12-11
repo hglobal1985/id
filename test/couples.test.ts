@@ -8,6 +8,7 @@ import { importSigningKey, signJwt } from "../src/lib/jwt";
 import { SERVICE_SCOPE } from "../src/db/service";
 import { bindSpouses } from "../src/db/spouse";
 import { backfillCouples } from "../src/db/couples";
+import { decideReview } from "../src/db/amway";
 import type { Env } from "../src/env";
 
 const ISSUER = "https://id.test.example";
@@ -48,7 +49,7 @@ const value = (m: string, k: string) => {
 };
 const setValue = (m: string, k: string, v: string) =>
   db.raw.prepare("INSERT OR REPLACE INTO amway_field_values (member_id, field_key, value, pending_value, status, value_approved, updated_at) VALUES (?, ?, ?, NULL, 'not_required', 0, 'x')").run(m, k, JSON.stringify(v));
-type Couple = { couple_id: string; display: string; first: string; short_name: string | null; source: string; a: { name: string; member_id: string | null } };
+type Couple = { couple_id: string; display: string; first: string; short_name: string | null; source: string; a: { name: string; member_id: string | null }; b: { name: string; member_id: string | null } };
 const errOf = async (r: Response) => ((await r.json()) as { error: { code: string; details?: Record<string, unknown> } }).error;
 
 beforeEach(() => {
@@ -172,5 +173,68 @@ describe("couple list", () => {
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM couples").get()).toEqual({ n: 0 });
     const audits = db.raw.prepare("SELECT action FROM audit_log WHERE action LIKE 'couple.%' ORDER BY rowid").all() as { action: string }[];
     expect(audits.map((a) => a.action)).toEqual(["couple.create", "couple.values_rewritten", "couple.delete"]);
+  });
+
+  it("a couple's rank is always the same (ADR 0055)", async () => {
+    const saId = await person("sa", "超管", ["super_admin"]);
+    const sa = await token(saId);
+    const ladder = (db.raw.prepare("SELECT value, label FROM amway_options WHERE field_key = 'rank' AND active = 1 ORDER BY sort_order").all() as { value: string; label: string }[]).filter((o) => o.value !== "none");
+    const low = ladder[2]!.value;
+    const high = ladder[6]!.value;
+    const x = await person("x", "張大同");
+    const y = await person("y", "陳美玲");
+    setValue(x, "rank", low);
+    setValue(y, "rank", high);
+    // different ranks → 409 award_mismatch with both ranks; then the 超級管理員 picks
+    const body = { a: { member_id: x }, b: { member_id: y } };
+    const mis = await call(sa, "POST", BASE, body);
+    expect(mis.status).toBe(409);
+    const e = await errOf(mis);
+    expect(e.code).toBe("award_mismatch");
+    expect(e.details?.members).toEqual([{ member_id: x, rank: low, rank_label: ladder[2]!.label }, { member_id: y, rank: high, rank_label: ladder[6]!.label }]);
+    const ok = await call(sa, "POST", BASE, { ...body, award: "higher" });
+    expect(ok.status).toBe(201);
+    const couple = (await ok.json()) as Couple & { rank: string };
+    expect(couple.rank).toBe(high);
+    expect([value(x, "rank"), value(y, "rank")]).toEqual([high, high]);
+    // one changed (helper edit) → both, in one go; the response names everyone changed; the spouse is told
+    const r = await call(sa, "PUT", `/v1/eligibility/members/${x}/profile`, { rank: low });
+    expect(((await r.json()) as { updated_members: string[] }).updated_members.sort()).toEqual([x, y].sort());
+    expect([value(x, "rank"), value(y, "rank")]).toEqual([low, low]);
+    const note = db.raw.prepare("SELECT payload FROM notifications WHERE member_id = ? AND kind = 'amway.rank.synced' ORDER BY rowid DESC").get(y) as { payload: string };
+    expect(JSON.parse(note.payload)).toEqual({ rank: low });
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'amway.rank.couple_sync' AND target_id = ?").get(y)).toEqual({ n: 2 }); // once when the couple was made, once now
+    // the member's own data and the helper data say who the rank is shared with
+    const mine = (await (await call(await token(y), "GET", "/v1/me/amway")).json()) as { award_synced_with: string | null };
+    expect(mine.award_synced_with).toBe(x);
+    // a review approved for one closes the spouse's waiting request as 已同步 and applies to both
+    const ins = db.raw.prepare("INSERT INTO amway_review_requests (id, member_id, field_key, requested_value, status, created_at) VALUES (?, ?, 'rank', ?, 'pending', 'x')");
+    ins.run("r1", x, JSON.stringify(high));
+    ins.run("r2", y, JSON.stringify(high));
+    const d = await decideReview(db, "r1", "approve", saId, { appId: "learn", requestId: "q", now });
+    expect(d?.updated_members.sort()).toEqual([x, y].sort());
+    expect([value(x, "rank"), value(y, "rank")]).toEqual([high, high]);
+    expect(db.raw.prepare("SELECT status, close_reason FROM amway_review_requests WHERE id = 'r2'").get()).toEqual({ status: "superseded", close_reason: "couple_synced" });
+    // unbinding: each keeps the rank, then they go separate ways
+    await call(sa, "DELETE", `${BASE}/${couple.couple_id}`);
+    await call(sa, "PUT", `/v1/eligibility/members/${x}/profile`, { rank: low });
+    expect([value(x, "rank"), value(y, "rank")]).toEqual([low, high]);
+  });
+
+  it("a spouse without an account: the couple keeps the rank and gives it on linking", async () => {
+    const sa = await token(await person("sa", "超管", ["super_admin"]));
+    const ladder = (db.raw.prepare("SELECT value FROM amway_options WHERE field_key = 'rank' AND active = 1 AND value != 'none' ORDER BY sort_order").all() as { value: string }[]).map((o) => o.value);
+    const x = await person("x", "張大同");
+    setValue(x, "rank", ladder[3]!);
+    const c = (await (await call(sa, "POST", BASE, { a: { member_id: x }, b: { name: "陳美玲" } })).json()) as Couple & { rank: string };
+    expect(c.rank).toBe(ladder[3]);
+    await call(sa, "PUT", `/v1/eligibility/members/${x}/profile`, { rank: ladder[5] });
+    const y = await person("y", "陳美玲");
+    const p = await call(sa, "PATCH", `${BASE}/${c.couple_id}`, { b: { member_id: y } });
+    expect(p.status).toBe(200);
+    expect(((await p.json()) as Couple & { rank: string }).rank).toBe(ladder[5]);
+    expect(value(y, "rank")).toBe(ladder[5]);
+    const list = (await (await call(sa, "GET", BASE)).json()) as { items: Couple[] };
+    expect(list.items[0]!.b.member_id).toBe(y);
   });
 });

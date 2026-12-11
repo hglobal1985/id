@@ -1,6 +1,7 @@
 // Members' data for Apps registered in the Hglobal ecosystem (ADR 0022). The member's 公開／隱藏 switch decides what the
 // public page shows; it does not limit the Apps of the ecosystem: an App reads any field the owner allowed it, for
 // members who signed in to that App. Every call is audited (App, count, field NAMES, use; never values).
+import { rankPartners } from "./rank-sync";
 import { rankEnglishName } from "../amway/rank-codes";
 import { getAmwayField } from "../amway/fields";
 import { getFieldDefinition } from "../profile/definitions";
@@ -14,7 +15,7 @@ export const MEMBER_LOOKUP_MAX = 100;
 
 export type RankBadge = { badge_url: string; badge: { set: string; width: number; height: number; art_top: number; art_bottom: number; ref_height: number } };
 /** `rank_label`, `rank_badge` and `badge_set` are present only when `rank` was asked for (ADR 0034): null when the member has no approved rank or the rank has no picture. `rank_badge` is always in the default badge set (`badge_set`): a member's chosen set only changes what that member sees (ADR 0049). */
-export type MemberData = { member_id: string; fields: Record<string, unknown>; rank_label?: string | null; rank_label_en?: string | null; rank_badge?: RankBadge | null; badge_set?: string | null };
+export type MemberData = { member_id: string; fields: Record<string, unknown>; award_synced_with?: string | null; rank_label?: string | null; rank_label_en?: string | null; rank_badge?: RankBadge | null; badge_set?: string | null };
 
 const parse = (s: string | null): unknown => {
   try {
@@ -39,6 +40,8 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
   // They are asked at the same time as the member data (one round trip, not two; 2026-12-08 speed request).
   const wantRank = fields.includes("rank");
   const rankInfo = wantRank ? Promise.all([listOptions(db), loadGallery(db)]) : Promise.resolve([null, null] as const);
+  // 夫妻獎銜同步（ADR 0055）：和誰共用獎銜，跟其他查詢同時送出。
+  const partnerInfo = wantRank ? rankPartners(db, unique) : Promise.resolve(null);
   const rankOf = (v: unknown): string | null => (typeof v === "string" ? v : v && typeof v === "object" && typeof (v as { option?: unknown }).option === "string" ? (v as { option: string }).option : null);
   // Every chunk's statements are sent at once (the number of round trips does not grow with the fields or the chunks).
   const chunks: { stmts: D1PreparedStatement[]; at: { profile: number; number: number; amway: number } }[] = [];
@@ -69,7 +72,7 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
     }
     chunks.push({ stmts, at });
   }
-  const [[rankLabels, rankBadges], ...results] = await Promise.all([rankInfo, ...chunks.map((ch) => db.batch(ch.stmts))]);
+  const [[rankLabels, rankBadges], partners, ...results] = await Promise.all([rankInfo, partnerInfo, ...chunks.map((ch) => db.batch(ch.stmts))]);
   for (let ci = 0; ci < chunks.length; ci++) {
     const at = chunks[ci]!.at;
     const res = results[ci]!;
@@ -119,6 +122,8 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
         const b = rankBadges && code ? badgeFor(issuer, rankBadges, set, code) : null;
         entry.rank_badge = b && b.badge_url ? (b as RankBadge) : null;
         entry.badge_set = set || null;
+        // 夫妻獎銜同步（ADR 0055）：配偶的 member_id，配偶沒註冊是名字，沒有夫妻是 null。
+        entry.award_synced_with = partners?.get(m.id) ?? null;
       }
       byId.set(m.id, entry);
     }

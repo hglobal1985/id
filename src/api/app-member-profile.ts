@@ -176,10 +176,11 @@ export function registerAppMemberProfileRoutes(app: OpenAPIHono<AppBindings>, de
       // Apply.
       const current = await readAmwayFields(db, member_id);
       const changed: Key[] = [];
+      const updated = new Set<string>();
       for (const [key, value] of amway) {
         const row = current.get(key);
         if (row && row.value === value && row.value_approved && !row.pending_value) continue;
-        await staffAdjust(db, member_id, key, value, auth.memberId, { appId: auth.appId, requestId: rid, now });
+        for (const m of await staffAdjust(db, member_id, key, value, auth.memberId, { appId: auth.appId, requestId: rid, now })) updated.add(m);
         changed.push(key as Key);
       }
       if (sent.includes("legal_name")) {
@@ -198,7 +199,10 @@ export function registerAppMemberProfileRoutes(app: OpenAPIHono<AppBindings>, de
       if (changed.length) await notifyProfileChanged(c, deps, member_id, changed);
       const fields: Record<string, unknown> = {};
       for (const k of sent) fields[k] = k === "job_title" ? (title ?? null) : k === "legal_name" ? (legal ?? null) : (amway.get(k) ?? null);
-      return c.json({ member_id, fields, changed }, 200);
+      if (changed.length) updated.add(member_id);
+      // The spouse's rank changes along (ADR 0055): their Apps hear it too.
+      for (const m of updated) if (m !== member_id) await notifyProfileChanged(c, deps, m, ["rank"]);
+      return c.json({ member_id, fields, changed, updated_members: [...updated] }, 200);
     },
     (result, c) => {
       if (result.success) return;
