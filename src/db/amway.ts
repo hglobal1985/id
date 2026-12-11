@@ -314,14 +314,19 @@ export async function decideReview(db: D1Database, requestId: string, decision: 
 
 /** Reviewer adjusts one of the six fields directly: treated as approved, audited, member notified. */
 export async function staffAdjust(db: D1Database, memberId: string, key: string, value: AmwayValue, staffId: string, ctx: Ctx): Promise<void> {
+  await db.batch(await staffAdjustStatements(db, memberId, key, value, staffId, ctx));
+}
+
+/** The statements of staffAdjust, for a caller that must save several things in one transaction (the guest profile merge, ADR 0053). */
+export async function staffAdjustStatements(db: D1Database, memberId: string, key: string, value: AmwayValue, staffId: string, ctx: Ctx): Promise<D1PreparedStatement[]> {
   const ts = taipeiIso(ctx.now);
   const holders = key === "rank" ? await rankHolders(db, memberId) : [memberId];
-  await db.batch([
+  return [
     ...holders.map((h) => supersedePending(db, h, key, ts)),
     ...holders.map((h) => upsertRow(db, h, key, { value, pending_value: null, status: "approved", value_approved: true }, ts, staffId)),
     notificationStatement(db, memberId, "amway.review.adjusted", { field_key: key }, ctx.now),
     auditStatement(db, { actorType: "staff", actorId: staffId, action: "amway.review.adjust", targetType: "member", targetId: memberId, result: "success", requestId: ctx.requestId, detail: { field_key: key } }, ctx.now),
-  ]);
+  ];
 }
 
 /** On spouse binding the couple starts sharing one rank: the higher effective rank (ladder order) wins. */

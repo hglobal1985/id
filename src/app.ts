@@ -20,6 +20,7 @@ import { registerAppAuthRoutes } from "./api/app-auth";
 import { registerAppSsoRoutes } from "./api/app-sso";
 import { registerAppCors, registerAppRoutes } from "./api/apps";
 import { registerPlatformRoutes } from "./api/platform";
+import { registerGuestProfileRoutes } from "./api/app-guest-profiles";
 import { registerPasskeyRoutes } from "./api/passkeys";
 import { registerEcoFeatureRoutes } from "./api/eco-features";
 import { HTTPException } from "hono/http-exception";
@@ -118,6 +119,7 @@ export function createApp(overrides: Partial<Deps> = {}) {
   registerAppRoutes(app, deps);
   registerEcoFeatureRoutes(app, deps);
   registerPlatformRoutes(app, deps);
+  registerGuestProfileRoutes(app, deps);
   registerPasskeyRoutes(app, deps);
 
   // Last: the public profile route matches /<member number>.
