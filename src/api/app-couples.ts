@@ -42,13 +42,13 @@ import {
 
 type C = Context<AppBindings>;
 const security = [{ bearer: [] }];
-const PersonSchema = z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).nullable().optional() }).strict();
+const PersonSchema = z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).nullable().optional(), short: z.string().max(200).nullable().optional().openapi({ description: "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &." }) }).strict();
 const CoupleSchema = z
   .object({
     couple_id: z.string(),
     rank: z.string().nullable().openapi({ description: "The couple's rank code (ADR 0055): both registered spouses always have it; kept here for a spouse not registered yet." }),
-    a: z.object({ name: z.string(), member_id: z.string().nullable() }),
-    b: z.object({ name: z.string(), member_id: z.string().nullable() }),
+    a: z.object({ name: z.string(), member_id: z.string().nullable(), short: z.string().nullable() }),
+    b: z.object({ name: z.string(), member_id: z.string().nullable(), short: z.string().nullable() }),
     first: z.enum(["a", "b"]),
     short_name: z.string().nullable(),
     display: z.string(),
@@ -72,7 +72,7 @@ const PersonSuggestionSchema = z
   })
   .openapi("CouplePersonSuggestion");
 const RULES =
-  " `display` = `short_name`, otherwise the first person's name, `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give a short name). Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.";
+  " `display` = the first person's shown name (`short`, else `name`), `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give shorter shown names). Each person's `short` can be changed on its own (杜杜龍 2026-12-11); `short_name` (one text for the whole couple) is kept for older Apps only and wins when set. Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.";
 
 /** The same couple routes for an App (the 超級管理員's member token) and for central's back office (session, couples.manage). */
 function coupleRoutes(base: string, sec: { [k: string]: string[] }[], who: string) {
@@ -104,10 +104,10 @@ function coupleRoutes(base: string, sec: { [k: string]: string[] }[], who: strin
   tags: ["couples"],
   summary: `Change a couple: order, short name, names, link a member (${who}).`,
   description:
-    "Body (any of) `{first, short_name (null = remove, back to 甲&乙), a: {name}, b: {name}}`. When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later." +
+    "Body (any of) `{first, a: {name?, short?}, b: {name?, short?}}` (`short` null = back to the name; a registered member's name is theirs, but their `short` can be set here). When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later." +
     RULES,
   security: sec,
-  request: { params: IdParam, body: { required: true, content: json(z.object({ first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), a: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional() }).strict().optional(), b: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional() }).strict().optional(), award: z.string().max(60).optional().openapi({ description: "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch." }) }).strict()) } },
+  request: { params: IdParam, body: { required: true, content: json(z.object({ first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), a: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional(), short: z.string().max(200).nullable().optional().openapi({ description: "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &." }) }).strict().optional(), b: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional(), short: z.string().max(200).nullable().optional().openapi({ description: "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &." }) }).strict().optional(), award: z.string().max(60).optional().openapi({ description: "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch." }) }).strict()) } },
   responses: { 200: { description: "Saved", content: json(CoupleSchema) }, 401: err("unauthenticated"), 403: err("forbidden"), 404: err("not_found"), 409: err("already_in_couple / duplicate_display"), 422: err("invalid_field") },
 });
   const deleteRoute = createRoute({
@@ -245,9 +245,13 @@ function registerCoupleSet(app: OpenAPIHono<AppBindings>, deps: Deps, R: ReturnT
       }
       const [pa, pb] = people as [{ name: string; member_id: string | null }, { name: string; member_id: string | null }];
       if (normTerm(pa.name) === normTerm(pb.name) || (pa.member_id && pa.member_id === pb.member_id)) return bad(c, "b", "same_person", "兩位不能是同一個人") as never;
-      const shape = { a_name: pa.name, a_member_id: pa.member_id, b_name: pb.name, b_member_id: pb.member_id, first: b.first ?? ("a" as const), short_name: shortOf(b.short_name) };
+      for (const who of ["a", "b"] as const) {
+        const v = shortOf(b[who].short);
+        if (v && [...v].length > NAME_MAX) return bad(c, `${who}.short`, "too_long", `顯示名稱最多 ${NAME_MAX} 字`) as never;
+      }
+      const shape = { a_name: pa.name, a_member_id: pa.member_id, b_name: pb.name, b_member_id: pb.member_id, first: b.first ?? ("a" as const), short_name: shortOf(b.short_name), a_short: shortOf(b.a.short), b_short: shortOf(b.b.short) };
       if (shape.short_name && [...shape.short_name].length > DISPLAY_MAX) return bad(c, "short_name", "too_long", `簡稱最多 ${DISPLAY_MAX} 字`) as never;
-      if ([...displayOf(shape)].length > DISPLAY_MAX) return bad(c, "short_name", "display_too_long", `兩人名字合起來超過 ${DISPLAY_MAX} 字，請填寫簡稱`) as never;
+      if ([...displayOf(shape)].length > DISPLAY_MAX) return bad(c, "short_name", "display_too_long", `兩人的顯示名稱合起來超過 ${DISPLAY_MAX} 字，請改短一點`) as never;
       const plan = await planRank(w.db, [shape.a_member_id, shape.b_member_id], null, b.award);
       if ("res" in plan) return plan.res(c) as never;
       const r = await createCouple(w.db, { ...shape, source: "manual", binding_id: null }, w.actor, now);
@@ -268,13 +272,15 @@ function registerCoupleSet(app: OpenAPIHono<AppBindings>, deps: Deps, R: ReturnT
       const row = await getCouple(w.db, c.req.valid("param").couple_id);
       if (!row) return c.json(errorBody("not_found", "找不到這對夫妻", w.rid), 404) as never;
       const b = c.req.valid("json");
-      const next: Pick<CoupleRow, "a_name" | "a_member_id" | "b_name" | "b_member_id" | "first" | "short_name"> = {
+      const next: Pick<CoupleRow, "a_name" | "a_member_id" | "b_name" | "b_member_id" | "first" | "short_name" | "a_short" | "b_short"> = {
         a_name: b.a?.name !== undefined ? cleanName(b.a.name) : row.a_name,
         a_member_id: row.a_member_id,
         b_name: b.b?.name !== undefined ? cleanName(b.b.name) : row.b_name,
         b_member_id: row.b_member_id,
         first: b.first ?? row.first,
         short_name: b.short_name === undefined ? row.short_name : shortOf(b.short_name),
+        a_short: b.a?.short === undefined ? row.a_short : shortOf(b.a.short),
+        b_short: b.b?.short === undefined ? row.b_short : shortOf(b.b.short),
       };
       // 配偶之後註冊：把 member_id 連上（只能連給還沒有帳號的那一位），名字沒給就用會員的顯示名稱；這對的獎銜會帶給他（ADR 0055）。
       for (const who of ["a", "b"] as const) {
@@ -294,7 +300,11 @@ function registerCoupleSet(app: OpenAPIHono<AppBindings>, deps: Deps, R: ReturnT
       }
       if (normTerm(next.a_name) === normTerm(next.b_name)) return bad(c, "b", "same_person", "兩位不能是同一個人") as never;
       if (next.short_name && [...next.short_name].length > DISPLAY_MAX) return bad(c, "short_name", "too_long", `簡稱最多 ${DISPLAY_MAX} 字`) as never;
-      if ([...displayOf(next)].length > DISPLAY_MAX) return bad(c, "short_name", "display_too_long", `兩人名字合起來超過 ${DISPLAY_MAX} 字，請填寫簡稱`) as never;
+      for (const who of ["a", "b"] as const) {
+        const v = who === "a" ? next.a_short : next.b_short;
+        if (v && [...v].length > NAME_MAX) return bad(c, `${who}.short`, "too_long", `顯示名稱最多 ${NAME_MAX} 字`) as never;
+      }
+      if ([...displayOf(next)].length > DISPLAY_MAX) return bad(c, "short_name", "display_too_long", `兩人的顯示名稱合起來超過 ${DISPLAY_MAX} 字，請改短一點`) as never;
       const linking = next.a_member_id !== row.a_member_id || next.b_member_id !== row.b_member_id;
       const plan = linking || b.award !== undefined ? await planRank(w.db, [next.a_member_id, next.b_member_id], row.rank, b.award) : null;
       if (plan && "res" in plan) return plan.res(c) as never;

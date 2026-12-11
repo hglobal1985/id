@@ -162,6 +162,7 @@ button.btn-edit:hover,.button.btn-edit:hover{filter:brightness(.97)}
 .cp-person{display:flex;align-items:center;gap:8px;min-width:0}.cp-name{overflow-wrap:anywhere}
 .cp-tag{flex:0 0 auto;font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid var(--line)}.cp-tag.mem{background:var(--green-soft);color:var(--green-d);border-color:transparent}.cp-tag.guest{color:var(--muted)}
 .pi{width:22px;height:22px;flex:0 0 auto;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.pi-mem{stroke:var(--green)}.pi-mem circle,.pi-mem path:not(.pi-check){fill:var(--green);stroke:var(--green)}.pi-guest{stroke:var(--muted)}
+.cp-sub{display:block;margin-top:10px;font-weight:600;font-size:14px}
 .cp-rank{font-size:14px;color:var(--fg)}.cp-rank.none{color:var(--muted)}
 .cp-tools{display:flex;gap:8px;justify-content:flex-end}.cp-tools button{min-width:96px}
 details.fold>summary{cursor:pointer;list-style:none;font-weight:700;padding:6px 0;min-height:36px}

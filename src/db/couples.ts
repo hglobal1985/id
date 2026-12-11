@@ -19,6 +19,8 @@ export const COUPLE_LIST_MAX = 100;
 export interface Person {
   name: string;
   member_id: string | null;
+  /** 這個人在夫妻顯示文字裡用的名字（杜杜龍 2026-12-11）；null＝用 name。 */
+  short: string | null;
 }
 export type Side = "a" | "b";
 export interface CoupleRow {
@@ -29,6 +31,8 @@ export interface CoupleRow {
   b_member_id: string | null;
   first: Side;
   short_name: string | null;
+  a_short: string | null;
+  b_short: string | null;
   display: string;
   search: string;
   source: "member_number" | "manual";
@@ -56,19 +60,22 @@ export interface Actor {
   requestId: string;
 }
 export type Conflict = { who: Side | "display"; couple_id: string };
-type Shape = Pick<CoupleRow, "a_name" | "a_member_id" | "b_name" | "b_member_id" | "first" | "short_name">;
+type Shape = Pick<CoupleRow, "a_name" | "a_member_id" | "b_name" | "b_member_id" | "first" | "short_name" | "a_short" | "b_short">;
 
 /** A name as stored: NFKC, surrounding spaces removed, inner spaces collapsed (letter case kept). */
 export const cleanName = (s: string): string => s.normalize("NFKC").trim().replace(/\s+/g, " ");
-export function displayOf(c: Pick<Shape, "a_name" | "b_name" | "first" | "short_name">): string {
+/** display＝兩人各自的顯示名稱（沒填用名字）依先後用 & 相連；舊資料的整對簡稱 short_name 仍優先（相容）。 */
+export function displayOf(c: Pick<Shape, "a_name" | "b_name" | "first" | "short_name"> & Partial<Pick<Shape, "a_short" | "b_short">>): string {
   if (c.short_name) return c.short_name;
-  return c.first === "b" ? `${c.b_name}&${c.a_name}` : `${c.a_name}&${c.b_name}`;
+  const a = c.a_short || c.a_name;
+  const b = c.b_short || c.b_name;
+  return c.first === "b" ? `${b}&${a}` : `${a}&${b}`;
 }
-const searchOf = (c: Shape) => [c.a_name, c.b_name, c.short_name ?? ""].map(normTerm).filter(Boolean).join(" ");
+const searchOf = (c: Shape) => [c.a_name, c.b_name, c.short_name ?? "", c.a_short ?? "", c.b_short ?? ""].map(normTerm).filter(Boolean).join(" ");
 export const toCouple = (r: CoupleRow): Couple => ({
   couple_id: r.id,
-  a: { name: r.a_name, member_id: r.a_member_id },
-  b: { name: r.b_name, member_id: r.b_member_id },
+  a: { name: r.a_name, member_id: r.a_member_id, short: r.a_short ?? null },
+  b: { name: r.b_name, member_id: r.b_member_id, short: r.b_short ?? null },
   first: r.first,
   short_name: r.short_name,
   display: r.display,
@@ -78,7 +85,7 @@ export const toCouple = (r: CoupleRow): Couple => ({
 });
 
 const COLS = "id, a_name, a_member_id, b_name, b_member_id, first, short_name, display, search, source, binding_id, created_at, updated_at";
-const SEL = COLS + ", rank";
+const SEL = COLS + ", rank, a_short, b_short";
 export const getCouple = (db: D1Database, id: string) => db.prepare(`SELECT ${SEL} FROM couples WHERE id = ?`).bind(id).first<CoupleRow>();
 export async function coupleOfMember(db: D1Database, memberId: string): Promise<CoupleRow | null> {
   return db.prepare(`SELECT ${SEL.split(", ").map((c) => "c." + c).join(", ")} FROM couple_keys k JOIN couples c ON c.id = k.couple_id WHERE k.key = ?`).bind("m:" + memberId).first<CoupleRow>();
@@ -157,8 +164,8 @@ export async function createCouple(
   try {
     await db.batch([
       db
-        .prepare(`INSERT INTO couples (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .bind(id, c.a_name, c.a_member_id, c.b_name, c.b_member_id, c.first, c.short_name, display, searchOf(c), c.source, c.binding_id, ts, ts),
+        .prepare(`INSERT INTO couples (${COLS}, a_short, b_short) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(id, c.a_name, c.a_member_id, c.b_name, c.b_member_id, c.first, c.short_name, display, searchOf(c), c.source, c.binding_id, ts, ts, c.a_short ?? null, c.b_short ?? null),
       ...keyStatements(db, id, c, null),
       auditOf(db, actor, "couple.create", id, { source: c.source, members: String([c.a_member_id, c.b_member_id].filter(Boolean).length) }, now),
     ]);
@@ -174,12 +181,12 @@ export async function updateCouple(db: D1Database, row: CoupleRow, next: Shape, 
   const pre = await findConflict(db, next, row.id);
   if (pre) return { ok: false, conflict: pre };
   const display = displayOf(next);
-  const changed = (["a_name", "a_member_id", "b_name", "b_member_id", "first", "short_name"] as const).filter((k) => row[k] !== next[k]);
+  const changed = (["a_name", "a_member_id", "b_name", "b_member_id", "first", "short_name", "a_short", "b_short"] as const).filter((k) => (row[k] ?? null) !== (next[k] ?? null));
   try {
     await db.batch([
       db
-        .prepare("UPDATE couples SET a_name = ?, a_member_id = ?, b_name = ?, b_member_id = ?, first = ?, short_name = ?, display = ?, search = ?, updated_at = ? WHERE id = ?")
-        .bind(next.a_name, next.a_member_id, next.b_name, next.b_member_id, next.first, next.short_name, display, searchOf(next), taipeiIso(now), row.id),
+        .prepare("UPDATE couples SET a_name = ?, a_member_id = ?, b_name = ?, b_member_id = ?, first = ?, short_name = ?, a_short = ?, b_short = ?, display = ?, search = ?, updated_at = ? WHERE id = ?")
+        .bind(next.a_name, next.a_member_id, next.b_name, next.b_member_id, next.first, next.short_name, next.a_short ?? null, next.b_short ?? null, display, searchOf(next), taipeiIso(now), row.id),
       ...keyStatements(db, row.id, next, display !== row.display ? row.display : null),
       auditOf(db, actor, "couple.update", row.id, { fields: changed.join(",") }, now),
     ]);
@@ -357,7 +364,7 @@ export async function coupleForBinding(db: D1Database, b: { id: string; initiato
   }
   const [an, bn] = await Promise.all([memberName(db, b.initiator_id), memberName(db, b.partner_id)]);
   if (!an || !bn || normTerm(an) === normTerm(bn)) return null;
-  const shape: Shape = { a_name: an.slice(0, NAME_MAX), a_member_id: b.initiator_id, b_name: bn.slice(0, NAME_MAX), b_member_id: b.partner_id, first: "a", short_name: null };
+  const shape: Shape = { a_name: an.slice(0, NAME_MAX), a_member_id: b.initiator_id, b_name: bn.slice(0, NAME_MAX), b_member_id: b.partner_id, first: "a", short_name: null, a_short: null, b_short: null };
   if ([...displayOf(shape)].length > DISPLAY_MAX) return null;
   const r = await createCouple(db, { ...shape, source: "member_number", binding_id: b.id }, actor, now);
   if (!r.ok) return null;

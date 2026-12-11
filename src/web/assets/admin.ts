@@ -246,7 +246,7 @@ export const ADMIN_JS = String.raw`
     return svg;
   }
   function personLine(p) {
-    return el("div", { class: "cp-person" }, [personIcon(!!p.member_id), el("span", { class: "cp-name", text: p.name }), el("span", { class: "cp-tag " + (p.member_id ? "mem" : "guest"), text: p.member_id ? "會員" : "未註冊" })]);
+    return el("div", { class: "cp-person" }, [personIcon(!!p.member_id), el("span", { class: "cp-name", text: p.name }), el("span", { class: "cp-tag " + (p.member_id ? "mem" : "guest"), text: p.member_id ? "會員" : "未註冊" }), p.short && p.short !== p.name ? el("span", { class: "help", text: "顯示為「" + p.short + "」" }) : null]);
   }
   // One name field with person suggestions. o.get() = {name, member_id}; o.exclude() = the other field's person (not offered).
   function personField(label, init, opts) {
@@ -300,12 +300,16 @@ export const ADMIN_JS = String.raw`
       input.addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); if (e.key === "Escape") list.hidden = true; });
     }
     paintPicked();
-    return { node: el("div", { class: "row" }, [el("label", { text: label }), wrap, picked].concat(opts.locked ? [el("div", { class: "help", text: "已註冊會員的名字由會員本人在會員中心修改。" })] : [])), get: function () { return { name: input.value.trim(), member_id: cur.member_id }; } };
+    // 這個人的顯示名稱（杜杜龍 2026-12-11）：兩人各自可改，系統用 & 相連；不填就用名字。
+    var shortIn = el("input", { type: "text", maxlength: 50, value: init.short || "", placeholder: "不填就用名字", "aria-label": label + "的顯示名稱" });
+    shortIn.addEventListener("input", function () { if (opts.onchange) opts.onchange(); });
+    shortIn.addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); });
+    return { node: el("div", { class: "row" }, [el("label", { text: label }), wrap, picked].concat(opts.locked ? [el("div", { class: "help", text: "已註冊會員的名字由會員本人在會員中心修改；顯示名稱可以在這裡改。" })] : []).concat([el("label", { class: "cp-sub", text: "顯示名稱（可不填）" }), shortIn])), get: function () { return { name: input.value.trim(), member_id: cur.member_id, short: shortIn.value.trim() }; } };
   }
 
   function couplesTab(q) {
     pane.textContent = "";
-    var search = el("input", { type: "search", placeholder: "搜尋名字或簡稱", value: q || "", "aria-label": "搜尋夫妻" });
+    var search = el("input", { type: "search", placeholder: "搜尋名字或顯示名稱", value: q || "", "aria-label": "搜尋夫妻" });
     var list = el("div"), box = m(), more = el("div", { class: "inline" }), cursor = null;
     function row(x) {
       var other = x.first === "a" ? "b" : "a";
@@ -354,7 +358,6 @@ export const ADMIN_JS = String.raw`
     function touch() { dirty = true; preview(); }
     var A = personField("第一位名字", x ? x.a : {}, { locked: !!(x && x.a.member_id), selfCouple: x && x.couple_id, exclude: function () { return B && B.get(); }, onchange: touch });
     var B = personField("第二位名字", x ? x.b : {}, { locked: !!(x && x.b.member_id), selfCouple: x && x.couple_id, exclude: function () { return A.get(); }, onchange: touch });
-    var short = el("input", { type: "text", maxlength: 50, value: x && x.short_name ? x.short_name : "", placeholder: "不填就顯示兩人名字用 & 相連", "aria-label": "簡稱" });
     var order = el("div", { class: "tabs" }), pv = el("p", { class: "help" });
     // 共同獎銜（杜杜龍 2026-12-11）：可新增或變更；儲存時兩位已註冊的配偶一起改成這個獎銜並收到通知。
     var rankStart = x && x.rank ? x.rank : "", rankDd = HG.dropdown({ options: [{ value: "", label: x && x.rank ? "不變更" : "不設定（依兩人目前的獎銜）" }].concat(rankOptions), value: rankStart, block: true, searchable: rankOptions.length > 8, onchange: function () { touch(); } });
@@ -362,20 +365,21 @@ export const ADMIN_JS = String.raw`
       var a = A.get().name || "第一位", b = B.get().name || "第二位";
       order.textContent = "";
       [["a", a], ["b", b]].forEach(function (o) { order.appendChild(el("button", { type: "button", class: first === o[0] ? "on" : "", text: o[1], onclick: function () { first = o[0]; touch(); } })); });
-      var s = short.value.trim();
-      pv.textContent = "預覽：" + (s || (first === "a" ? a + "&" + b : b + "&" + a)) + "（實際以儲存後的為準）";
+      var sa = A.get().short || a, sb = B.get().short || b;
+      pv.textContent = "顯示為：" + (first === "a" ? sa + "&" + sb : sb + "&" + sa) + "（實際以儲存後的為準）";
     }
-    short.addEventListener("input", touch);
     function back() {
       if (!dirty) { couplesTab(); return; }
       HG.ask("有修改還沒儲存，要放棄嗎？", function () { couplesTab(); }, { ok: "放棄修改", danger: true });
     }
     function body(award) {
-      var a = A.get(), b = B.get(), out = { first: first, short_name: short.value.trim() || null };
-      if (isNew) { out.a = { name: a.name, member_id: a.member_id }; out.b = { name: b.name, member_id: b.member_id }; }
+      // 舊的「整對簡稱」一律清掉，改用兩人各自的顯示名稱。
+      var a = A.get(), b = B.get(), out = { first: first, short_name: null };
+      if (isNew) { out.a = { name: a.name, member_id: a.member_id, short: a.short || null }; out.b = { name: b.name, member_id: b.member_id, short: b.short || null }; }
       else {
-        if (!x.a.member_id) out.a = a.member_id ? { name: a.name, member_id: a.member_id } : { name: a.name };
-        if (!x.b.member_id) out.b = b.member_id ? { name: b.name, member_id: b.member_id } : { name: b.name };
+        out.a = { short: a.short || null }; out.b = { short: b.short || null };
+        if (!x.a.member_id) { out.a.name = a.name; if (a.member_id) out.a.member_id = a.member_id; }
+        if (!x.b.member_id) { out.b.name = b.name; if (b.member_id) out.b.member_id = b.member_id; }
       }
       var picked = rankDd.get();
       if (award) out.award = award;
@@ -404,7 +408,7 @@ export const ADMIN_JS = String.raw`
       el("p", { class: "help", text: "名字欄打字會列出會員（選了就連到他的帳號）、夫妻名單上和各 App 裡還沒註冊的人。灰色的人已經在另一對夫妻裡。" }),
       A.node, B.node,
       el("div", { class: "row" }, [el("label", { text: "誰的名字在前面" }), order]),
-      el("div", { class: "row" }, [el("label", { text: "簡稱（可不填）" }), short, pv]),
+      el("div", { class: "row" }, [pv]),
       el("div", { class: "row" }, [el("label", { text: "共同獎銜" }), rankDd.el, el("div", { class: "help", text: "夫妻的獎銜永遠相同：儲存後兩位已註冊的配偶都改成這個獎銜，並收到通知；還沒註冊的一方之後連上帳號時自動套用。" })]),
       box,
       el("div", { class: "inline pair" }, [el("button", { type: "button", class: "danger", text: "取消", onclick: back }), el("button", { type: "button", class: "btn-save", text: "儲存", onclick: function () { save(null); } })])

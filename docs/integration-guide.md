@@ -388,3 +388,9 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 各 App 的未註冊人名不存中央：平台設定記「人名網址」（`app_people_sources`，migration 0058），中央用全體平台共用金鑰（`deriveBridgeSecret`）當場 `GET <網址>?q=&limit=10`，2.5 秒逾時就略過；`POST /v1/admin/apps/{app_id}/people-source/test` 測試。
 - 中央後台「夫妻名單」分頁：`/v1/admin/couples`（GET、POST、PATCH、DELETE、people），權限 `couples.manage`（預設只有超級管理員）；App 路由同一套處理程式（`registerCoupleSet`），App 端也改用 `couples.manage` 判斷。
 - 檢查清單第 71 項（回報改為第 72 項）。
+
+## 6.49 夫妻兩人各自的顯示名稱、共同獎銜欄位（2026-12-11.5）
+- 杜杜龍 2026-12-11：整對的「簡稱」拆成兩人各自的顯示名稱（`couples.a_short`／`b_short`，migration 0059），display＝兩人顯示名稱（沒填用名字）依先後用 & 相連；`short_name` 只為舊版相容保留。
+- API：a／b 多 `short`；POST、PATCH 可帶；已註冊會員的 name 鎖住但 short 可改。display 改變照舊改寫已存的上手值。
+- 中央後台夫妻名單：兩個名字欄下各有「顯示名稱」，加「共同獎銜」下拉（PATCH 隨時可帶 `award`）；會員／未註冊用圖示區分。
+- 檢查清單第 72 項（回報改為第 73 項）。
