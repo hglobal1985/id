@@ -7,14 +7,16 @@ import type { AppBindings } from "../env";
 import type { Deps } from "../deps";
 import { errorBody, json, err } from "../errors";
 import { missingScope } from "./auth";
-import { rolesOf } from "../db/staff";
+import { grantsOfMember, rolesOf } from "../db/staff";
+import { can } from "../admin/roles";
+import { suggestPeople } from "../db/couple-people";
 import { getMember } from "../db/identity";
 import { auditStatement } from "../db/audit";
 import { resolveIssuer } from "../oidc/config";
 import { checkServiceToken } from "../db/service";
 import { allowed } from "../lib/ratelimit";
 import { unbindSpouse, type BindingRow } from "../db/spouse";
-import { notifyProfileChanged } from "../webhooks/notify";
+import { kickDelivery, notifyProfileChanged } from "../webhooks/notify";
 import { normTerm } from "../vocab/terms";
 import { listOptions, rankOrder, staffAdjust } from "../db/amway";
 import {
@@ -55,53 +57,84 @@ const CoupleSchema = z
   })
   .openapi("Couple");
 const IdParam = z.object({ couple_id: z.string().max(64) });
+const PersonSuggestionSchema = z
+  .object({
+    name: z.string(),
+    member_id: z.string().nullable(),
+    kind: z.enum(["member", "guest"]),
+    source: z.string().openapi({ description: "central, or the app_id of the App that keeps this name" }),
+    source_label: z.string(),
+    rank_label: z.string().nullable(),
+    center: z.string().nullable(),
+    avatar_url: z.string().nullable(),
+    note: z.string().nullable(),
+    couple: z.object({ couple_id: z.string(), display: z.string() }).nullable(),
+  })
+  .openapi("CouplePersonSuggestion");
 const RULES =
   " `display` = `short_name`, otherwise the first person's name, `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give a short name). Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.";
 
-const listRoute = createRoute({
+/** The same couple routes for an App (the 超級管理員's member token) and for central's back office (session, couples.manage). */
+function coupleRoutes(base: string, sec: { [k: string]: string[] }[], who: string) {
+  const listRoute = createRoute({
   method: "get",
-  path: "/v1/eligibility/assist/couples",
+  path: base,
   tags: ["couples"],
-  summary: "The couple list (超級管理員 only, their member token in an App).",
+  summary: `The couple list (${who}).`,
   description: "`q` matches both names and the short name. Ordered by display; `limit` 1–100 (default 50); `cursor` = the previous `next_cursor` (null = last page). Returns `{items: [{couple_id, a: {name, member_id}, b: {name, member_id}, first, short_name, display, source, updated_at}], next_cursor}`. `source` is member_number (two members sharing a member number bound themselves; added automatically) or manual.",
-  security,
+  security: sec,
   request: { query: z.object({ q: z.string().max(60).optional(), limit: z.coerce.number().int().min(1).max(COUPLE_LIST_MAX).optional(), cursor: z.string().max(300).optional() }) },
   responses: { 200: { description: "Couples", content: json(z.object({ items: z.array(CoupleSchema), next_cursor: z.string().nullable() })) }, 401: err("unauthenticated"), 403: err("forbidden"), 422: err("invalid_field") },
 });
-const createRoute_ = createRoute({
+  const createRoute_ = createRoute({
   method: "post",
-  path: "/v1/eligibility/assist/couples",
+  path: base,
   tags: ["couples"],
-  summary: "Add a couple (超級管理員 only).",
+  summary: `Add a couple (${who}).`,
   description:
     "Body `{a: {name, member_id?}, b: {name, member_id?}, first?: \"a\"|\"b\" (default a), short_name?}`. With a member_id the name defaults to that member's display name; someone not registered has only a name. Right after, saved 上手白金 and 上手鑽石 values equal to either name become the couple's display (會後會小組 is left alone), and the members' Apps get member.profile_changed." +
     RULES,
-  security,
+  security: sec,
   request: { body: { required: true, content: json(z.object({ a: PersonSchema, b: PersonSchema, first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), award: z.string().max(60).optional().openapi({ description: "Only after 409 award_mismatch: the rank both get, a rank code of field-definitions rank.options, or \"higher\" (the higher of the two)." }) }).strict()) } },
   responses: { 201: { description: "Added", content: json(CoupleSchema) }, 401: err("unauthenticated"), 403: err("forbidden"), 404: err("not_found (member)"), 409: err("already_in_couple / duplicate_display"), 422: err("invalid_field") },
 });
-const patchRoute = createRoute({
+  const patchRoute = createRoute({
   method: "patch",
-  path: "/v1/eligibility/assist/couples/{couple_id}",
+  path: `${base}/{couple_id}`,
   tags: ["couples"],
-  summary: "Change a couple: order, short name, names (超級管理員 only).",
+  summary: `Change a couple: order, short name, names, link a member (${who}).`,
   description:
     "Body (any of) `{first, short_name (null = remove, back to 甲&乙), a: {name}, b: {name}}`. When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later." +
     RULES,
-  security,
+  security: sec,
   request: { params: IdParam, body: { required: true, content: json(z.object({ first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), a: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional() }).strict().optional(), b: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional() }).strict().optional(), award: z.string().max(60).optional().openapi({ description: "Only after 409 award_mismatch: the rank both get, a rank code of field-definitions rank.options, or \"higher\" (the higher of the two)." }) }).strict()) } },
   responses: { 200: { description: "Saved", content: json(CoupleSchema) }, 401: err("unauthenticated"), 403: err("forbidden"), 404: err("not_found"), 409: err("already_in_couple / duplicate_display"), 422: err("invalid_field") },
 });
-const deleteRoute = createRoute({
+  const deleteRoute = createRoute({
   method: "delete",
-  path: "/v1/eligibility/assist/couples/{couple_id}",
+  path: `${base}/{couple_id}`,
   tags: ["couples"],
-  summary: "Remove a couple from the list (超級管理員 only). Saved values stay as they are; later input is no longer converted.",
+  summary: `Remove a couple from the list (${who}). Saved values stay as they are; later input is no longer converted.`,
   description: "For source member_number this is the spouse unbinding itself (the same as DELETE /v1/me/spouse: the member who started the binding gets a new random member number, both spouses get a notice). Audited.",
-  security,
+  security: sec,
   request: { params: IdParam },
   responses: { 200: { description: "Removed", content: json(z.object({ deleted: z.literal(true), unbound: z.boolean() })) }, 401: err("unauthenticated"), 403: err("forbidden"), 404: err("not_found") },
 });
+  const peopleRoute = createRoute({
+    method: "get",
+    path: `${base}/people`,
+    tags: ["couples"],
+    summary: `Name suggestions for the two name fields when binding a couple (${who}, ADR 0056).`,
+    description:
+      "`q` = what was typed (empty: the newest members). Returns `{items: [{name, member_id, kind, source, source_label, rank_label, center, avatar_url, note, couple}]}`: registered members first (kind member, member_id set: send it as `member_id` so the couple is linked to the account), then people not registered (kind guest, only a name): those on the couple list (source central) and those each App keeps itself (source = that App's app_id, e.g. 行動大學's unregistered speakers), which central asks the App for right now over its people URL (platform settings) and never stores. `couple` set = already in a couple (show 「已和○○綁定」; binding them again gives 409 already_in_couple). At most 10 per source; an App that does not answer within 2.5 s is left out. 120 calls a minute per caller (429).",
+    security: sec,
+    request: { query: z.object({ q: z.string().max(60).optional() }) },
+    responses: { 200: { description: "Suggestions", content: json(z.object({ items: z.array(PersonSuggestionSchema) })) }, 401: err("unauthenticated"), 403: err("forbidden"), 429: err("rate_limited") },
+  });
+  return { listRoute, createRoute_, patchRoute, deleteRoute, peopleRoute };
+}
+const APP_ROUTES = coupleRoutes("/v1/eligibility/assist/couples", [{ bearer: [] }], "超級管理員 only, their member token in an App");
+const OFFICE_ROUTES = coupleRoutes("/v1/admin/couples", [{ session: [] }], "central back office, permission couples.manage");
 const resolveRoute = createRoute({
   method: "get",
   path: "/v1/couples/resolve",
@@ -113,23 +146,11 @@ const resolveRoute = createRoute({
   responses: { 200: { description: "Display", content: json(z.object({ display: z.string() })) }, 401: err("unauthenticated"), 404: err("not_found"), 429: err("rate_limited") },
 });
 
-export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
-  /** The caller must be a 超級管理員 signed in to an App; refusals are audited. */
-  async function admin(c: C, action: string): Promise<{ res: Response } | { actor: Actor & { actorId: string }; db: D1Database; rid: string }> {
-    const db = c.env.DB;
-    const auth = c.get("auth");
-    const rid = c.get("requestId");
-    c.header("cache-control", "no-store");
-    const refuse = async (reason: string, message: string) => {
-      await auditStatement(db, { actorType: "member", actorId: auth.memberId, action, result: "denied", appId: auth.appId ?? null, requestId: rid, detail: { reason } }, deps.now()).run();
-      return { res: c.json(errorBody("forbidden", message, rid), 403) };
-    };
-    if (!auth.appId) return refuse("not_an_app", "只有 App 內登入的會員可以使用");
-    const me = await getMember(db, auth.memberId);
-    if (!me || me.status !== "active") return refuse("inactive", "帳號不可用");
-    if (!(await rolesOf(db, auth.memberId)).includes("super_admin")) return refuse("no_permission", "只有超級管理員可以管理夫妻名單");
-    return { actor: { actorType: "staff", actorId: auth.memberId, appId: auth.appId, requestId: rid }, db, rid };
-  }
+type W = { actor: Actor & { actorId: string }; db: D1Database; rid: string };
+type Gate = (c: C, action: string) => Promise<{ res: Response } | W>;
+
+/** The handlers of one route set; `gate` decides who may use it (App member token, or central's back office). */
+function registerCoupleSet(app: OpenAPIHono<AppBindings>, deps: Deps, R: ReturnType<typeof coupleRoutes>, gate: Gate) {
   const bad = (c: C, field: string, reason: string, message: string) => c.json(errorBody("invalid_field", message, c.get("requestId"), { field_key: field, reason }), 422);
   const conflict = (c: C, x: Conflict) =>
     x.who === "display"
@@ -179,7 +200,7 @@ export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
     };
   }
   /** Gives both registered spouses (and the couple record) the decided rank; members already holding it are left alone. */
-  async function applyRank(w: { db: D1Database; actor: Actor & { actorId: string } }, coupleId: string, ids: (string | null)[], rank: string | null | undefined, now: Date) {
+  async function applyRank(w: { c: C; db: D1Database; actor: Actor & { actorId: string } }, coupleId: string, ids: (string | null)[], rank: string | null | undefined, now: Date) {
     if (rank === undefined) return; // nobody has a rank yet
     const members = ids.filter((x): x is string => !!x);
     const ctx = { appId: w.actor.appId, requestId: w.actor.requestId, now };
@@ -189,14 +210,12 @@ export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
       if ((r?.value ?? null) !== (rank === null ? null : JSON.stringify(rank))) target = m;
     }
     // One write reaches every holder (the couple is on the list now), with the 「已與配偶同步」 notice for the other one.
-    if (target) await staffAdjust(w.db, target, "rank", rank, w.actor.actorId, ctx);
+    if (target && (await staffAdjust(w.db, target, "rank", rank, w.actor.actorId, ctx)).length > 1) kickDelivery(w.c, deps);
     await w.db.prepare("UPDATE couples SET rank = ? WHERE id = ?").bind(rank, coupleId).run();
   }
 
-  app.openapi(listRoute, async (c) => {
-    const denied = missingScope(c, ["amway.read"]);
-    if (denied) return denied as never;
-    const w = await admin(c, "couple.list");
+  app.openapi(R.listRoute, async (c) => {
+    const w = await gate(c, "couple.list");
     if ("res" in w) return w.res as never;
     await backfillCouples(w.db, deps.now(), 50);
     const q = c.req.valid("query");
@@ -206,11 +225,9 @@ export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
   });
 
   app.openapi(
-    createRoute_,
+    R.createRoute_,
     async (c) => {
-      const denied = missingScope(c, ["amway.read"]);
-      if (denied) return denied as never;
-      const w = await admin(c, "couple.create");
+      const w = await gate(c, "couple.create");
       if ("res" in w) return w.res as never;
       const now = deps.now();
       const b = c.req.valid("json");
@@ -235,7 +252,7 @@ export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
       if ("res" in plan) return plan.res(c) as never;
       const r = await createCouple(w.db, { ...shape, source: "manual", binding_id: null }, w.actor, now);
       if (!r.ok) return conflict(c, r.conflict) as never;
-      await applyRank(w, r.couple.id, [shape.a_member_id, shape.b_member_id], plan.rank, now);
+      await applyRank({ ...w, c }, r.couple.id, [shape.a_member_id, shape.b_member_id], plan.rank, now);
       await notifyChanged(c, await rewriteForCouple(w.db, r.couple.id, w.actor, now, { names: true }));
       return c.json(toCouple((await getCouple(w.db, r.couple.id))!), 201);
     },
@@ -243,11 +260,9 @@ export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
   );
 
   app.openapi(
-    patchRoute,
+    R.patchRoute,
     async (c) => {
-      const denied = missingScope(c, ["amway.read"]);
-      if (denied) return denied as never;
-      const w = await admin(c, "couple.update");
+      const w = await gate(c, "couple.update");
       if ("res" in w) return w.res as never;
       const now = deps.now();
       const row = await getCouple(w.db, c.req.valid("param").couple_id);
@@ -285,7 +300,7 @@ export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
       if (plan && "res" in plan) return plan.res(c) as never;
       const r = await updateCouple(w.db, row, next, w.actor, now);
       if (!r.ok) return conflict(c, r.conflict) as never;
-      if (plan) await applyRank(w, row.id, [next.a_member_id, next.b_member_id], plan.rank, now);
+      if (plan) await applyRank({ ...w, c }, row.id, [next.a_member_id, next.b_member_id], plan.rank, now);
       if (r.couple.display !== row.display || next.a_name !== row.a_name || next.b_name !== row.b_name) {
         await notifyChanged(c, await rewriteForCouple(w.db, row.id, w.actor, now, { names: next.a_name !== row.a_name || next.b_name !== row.b_name }));
       }
@@ -294,10 +309,8 @@ export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
     (result, c) => (result.success ? undefined : (c.json(errorBody("invalid_field", "請求內容不正確", c.get("requestId"), { reason: "format" }), 422) as never)),
   );
 
-  app.openapi(deleteRoute, async (c) => {
-    const denied = missingScope(c, ["amway.read"]);
-    if (denied) return denied as never;
-    const w = await admin(c, "couple.delete");
+  app.openapi(R.deleteRoute, async (c) => {
+    const w = await gate(c, "couple.delete");
     if ("res" in w) return w.res as never;
     const now = deps.now();
     const row = await getCouple(w.db, c.req.valid("param").couple_id);
@@ -317,6 +330,39 @@ export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
     return c.json({ deleted: true as const, unbound: !!binding }, 200);
   });
 
+  app.openapi(R.peopleRoute, async (c) => {
+    const w = await gate(c, "couple.people");
+    if ("res" in w) return w.res as never;
+    if (!(await allowed(c.env.RL_READ, `couple-people:${w.actor.actorId}`))) {
+      c.header("retry-after", "60");
+      return c.json(errorBody("rate_limited", "Too many requests", w.rid, { retry_after: 60 }), 429) as never;
+    }
+    const items = await suggestPeople(w.db, c.env, c.req.valid("query").q ?? "", deps.now());
+    return c.json({ items }, 200);
+  });
+}
+
+/** App routes: the caller must hold 管理夫妻名單 (超級管理員 by default) and be signed in to an App; refusals are audited. */
+export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
+  registerCoupleSet(app, deps, APP_ROUTES, async (c, action) => {
+    const denied = missingScope(c, ["amway.read"]);
+    if (denied) return { res: denied };
+    const db = c.env.DB;
+    const auth = c.get("auth");
+    const rid = c.get("requestId");
+    c.header("cache-control", "no-store");
+    const refuse = async (reason: string, message: string) => {
+      await auditStatement(db, { actorType: "member", actorId: auth.memberId, action, result: "denied", appId: auth.appId ?? null, requestId: rid, detail: { reason } }, deps.now()).run();
+      return { res: c.json(errorBody("forbidden", message, rid), 403) };
+    };
+    if (!auth.appId) return refuse("not_an_app", "只有 App 內登入的會員可以使用");
+    const me = await getMember(db, auth.memberId);
+    if (!me || me.status !== "active") return refuse("inactive", "帳號不可用");
+    const [roles, grants] = await Promise.all([rolesOf(db, auth.memberId), grantsOfMember(db, auth.memberId)]);
+    if (!can(roles, "couples.manage", grants)) return refuse("no_permission", "只有超級管理員可以管理夫妻名單");
+    return { actor: { actorType: "staff", actorId: auth.memberId, appId: auth.appId, requestId: rid }, db, rid };
+  });
+
   app.openapi(resolveRoute, async (c) => {
     c.header("cache-control", "no-store");
     const rid = c.get("requestId");
@@ -332,5 +378,18 @@ export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
     const display = await resolveCouple(c.env.DB, c.req.valid("query").name);
     if (!display) return c.json(errorBody("not_found", "這個名字不在夫妻名單裡", rid), 404) as never;
     return c.json({ display }, 200);
+  });
+}
+
+/** Central's back office (夫妻名單 page): staff session with 管理夫妻名單. Register after the /v1/admin/* sign-in check. */
+export function registerCoupleOfficeRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
+  registerCoupleSet(app, deps, OFFICE_ROUTES, async (c, action) => {
+    const st = c.get("staff");
+    const rid = c.get("requestId");
+    if (!can(st.roles, "couples.manage", st.grants)) {
+      await auditStatement(c.env.DB, { actorType: "staff", actorId: st.memberId, action, result: "denied", appId: null, requestId: rid, detail: { reason: "no_permission" } }, deps.now()).run();
+      return { res: c.json(errorBody("forbidden", "Not permitted for your role", rid, { required_permission: "couples.manage" }), 403) };
+    }
+    return { actor: { actorType: "staff", actorId: st.memberId, appId: null, requestId: rid }, db: c.env.DB, rid };
   });
 }

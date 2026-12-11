@@ -22,7 +22,7 @@ import { getAmwayField, validateAmwayValue, type AmwayValue } from "../amway/fie
 import { getFieldDefinition, validateFieldValue } from "../profile/definitions";
 import { normTerm } from "../vocab/terms";
 import { auditStatement } from "../db/audit";
-import { notifyProfileChanged } from "../webhooks/notify";
+import { kickDelivery, notifyProfileChanged } from "../webhooks/notify";
 
 
 const FIELDS = ASSIST_FIELDS;
@@ -200,8 +200,8 @@ export function registerAppMemberProfileRoutes(app: OpenAPIHono<AppBindings>, de
       const fields: Record<string, unknown> = {};
       for (const k of sent) fields[k] = k === "job_title" ? (title ?? null) : k === "legal_name" ? (legal ?? null) : (amway.get(k) ?? null);
       if (changed.length) updated.add(member_id);
-      // The spouse's rank changes along (ADR 0055): their Apps hear it too.
-      for (const m of updated) if (m !== member_id) await notifyProfileChanged(c, deps, m, ["rank"]);
+      // The spouse's rank changes along (ADR 0055): their events were queued with the write (ADR 0056); send them now.
+      if (updated.size > 1) kickDelivery(c, deps);
       return c.json({ member_id, fields, changed, updated_members: [...updated] }, 200);
     },
     (result, c) => {

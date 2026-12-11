@@ -2,7 +2,9 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createApp } from "../src/app";
 import { createTestD1, type TestD1 } from "./helpers/d1.mjs";
-import { upsertMemberByGoogle } from "../src/db/identity";
+import { createSession, upsertMemberByGoogle } from "../src/db/identity";
+import { suggestPeople } from "../src/db/couple-people";
+import { deriveBridgeSecret } from "../src/webhooks/events";
 import { clearAppCache } from "../src/db/apps";
 import { importSigningKey, signJwt } from "../src/lib/jwt";
 import { SERVICE_SCOPE } from "../src/db/service";
@@ -237,4 +239,76 @@ describe("couple list", () => {
     const list = (await (await call(sa, "GET", BASE)).json()) as { items: Couple[] };
     expect(list.items[0]!.b.member_id).toBe(y);
   });
+
+  it("a spouse changed along gets member.rank_synced (and member.profile_changed) at their Apps (ADR 0056)", async () => {
+    const sa = await token(await person("sa", "超管", ["super_admin"]));
+    const ladder = (db.raw.prepare("SELECT value FROM amway_options WHERE field_key = 'rank' AND active = 1 AND value != 'none' ORDER BY sort_order").all() as { value: string }[]).map((o) => o.value);
+    const x = await person("x", "張大同");
+    const y = await person("y", "陳美玲");
+    setValue(x, "rank", ladder[2]!);
+    setValue(y, "rank", ladder[2]!);
+    db.raw.prepare("INSERT INTO app_webhooks (app_id, url, secret_version, enabled, created_at, updated_at) VALUES ('learn', 'https://learn.example.com/hook', 1, 1, 'x', 'x')").run();
+    for (const m of [x, y]) db.raw.prepare("INSERT INTO member_apps (member_id, app_id, first_seen_at, last_seen_at) VALUES (?, 'learn', 'x', 'x')").run(m);
+    expect((await call(sa, "POST", BASE, { a: { member_id: x }, b: { member_id: y } })).status).toBe(201);
+    // the member's own write (no review for this test value) changes both
+    expect((await call(sa, "PUT", `/v1/eligibility/members/${x}/profile`, { rank: ladder[4]! })).status).toBe(200);
+    const events = db.raw.prepare("SELECT member_id, type, fields FROM webhook_events WHERE app_id = 'learn' ORDER BY rowid").all() as { member_id: string; type: string; fields: string | null }[];
+    expect(events.filter((e) => e.member_id === y).map((e) => [e.type, e.fields])).toEqual([
+      ["member.profile_changed", '["rank"]'],
+      ["member.rank_synced", '["rank"]'],
+    ]);
+    expect(events.some((e) => e.member_id === x && e.type === "member.rank_synced")).toBe(false); // only the one changed along
+  });
+
+  it("central's back office has the same couple list (管理夫妻名單) and name suggestions", async () => {
+    const saId = await person("sa", "超管", ["super_admin"]);
+    const secId = await person("sec", "秘書", ["secretary"]);
+    const cookie = async (id: string) => (await createSession(db, id, now)).token;
+    const office = async (id: string, method: string, path: string, body?: unknown) =>
+      app.request(path, { method, headers: { cookie: `__Host-hgid_session=${await cookie(id)}`, ...(method !== "GET" ? { origin: ISSUER } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined }, env);
+    expect((await office(secId, "GET", "/v1/admin/couples")).status).toBe(403);
+    const x = await person("x", "王小明");
+    const made = await office(saId, "POST", "/v1/admin/couples", { a: { member_id: x }, b: { name: "李小美" } });
+    expect(made.status).toBe(201);
+    const c = (await made.json()) as Couple;
+    expect(c.display).toBe("王小明&李小美");
+    expect(db.raw.prepare("SELECT actor_id, app_id FROM audit_log WHERE action = 'couple.create' ORDER BY rowid DESC").get()).toEqual({ actor_id: saId, app_id: null });
+    const list = (await (await office(saId, "GET", "/v1/admin/couples?q=小美")).json()) as { items: Couple[] };
+    expect(list.items.map((i) => i.couple_id)).toEqual([c.couple_id]);
+    // suggestions: the member (linked, already in a couple) and the unregistered name on the list
+    const z = await person("z", "王小華");
+    const sug = (await (await office(saId, "GET", "/v1/admin/couples/people?q=" + encodeURIComponent("王小"))).json()) as { items: { name: string; member_id: string | null; kind: string; source_label: string; couple: { display: string } | null }[] };
+    expect(sug.items.find((i) => i.member_id === x)).toMatchObject({ kind: "member", source_label: "會員", couple: { display: "王小明&李小美" } });
+    expect(sug.items.find((i) => i.member_id === z)).toMatchObject({ kind: "member", couple: null });
+    const guests = (await (await call(await token(saId), "GET", `${BASE}/people?q=` + encodeURIComponent("小美"))).json()) as { items: { name: string; kind: string; source: string; couple: { display: string } | null }[] };
+    expect(guests.items).toEqual([expect.objectContaining({ name: "李小美", kind: "guest", source: "central", couple: expect.objectContaining({ display: "王小明&李小美" }) })]);
+    expect((await call(await token(z), "GET", `${BASE}/people?q=a`)).status).toBe(403);
+    // deleting from the back office
+    expect((await office(saId, "DELETE", `/v1/admin/couples/${c.couple_id}`)).status).toBe(200);
+  });
+
+  it("names an App keeps itself (not registered) come from its people URL with the shared bridge key, never stored", async () => {
+    await person("x", "王小明");
+    db.raw.prepare("INSERT INTO app_people_sources (app_id, url, updated_at, updated_by) VALUES ('learn', 'https://learn.example.com/people', 'x', 'x')").run();
+    db.raw.prepare("INSERT INTO couples (id, a_name, a_member_id, b_name, b_member_id, first, short_name, display, search, source, binding_id, created_at, updated_at) VALUES ('c1', '甲', NULL, '王小芳', NULL, 'a', NULL, '甲&王小芳', 'x', 'manual', NULL, 'x', 'x')").run();
+    const withKey = { ...env, WEBHOOK_SIGNING_KEY: "k".repeat(40) } as Env;
+    const secret = await deriveBridgeSecret(withKey.WEBHOOK_SIGNING_KEY!, 1);
+    const seen: { url: string; auth: string | null }[] = [];
+    const fetcher = (async (url: string, init?: RequestInit) => {
+      seen.push({ url, auth: new Headers(init?.headers).get("authorization") });
+      return new Response(JSON.stringify({ items: [{ name: "王小芳", note: "上台者" }, { name: "王大同", note: "上台者" }, { name: 5 }] }), { headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const items = await suggestPeople(db, withKey, "王", now, fetcher);
+    expect(seen).toEqual([{ url: "https://learn.example.com/people?q=%E7%8E%8B&limit=10", auth: `Bearer ${secret}` }]);
+    expect(items.map((i) => [i.name, i.kind, i.source])).toEqual([
+      ["王小明", "member", "central"],
+      ["王小芳", "guest", "central"], // on the couple list: listed once, from central
+      ["王大同", "guest", "learn"],
+    ]);
+    expect(items.find((i) => i.name === "王大同")).toMatchObject({ source_label: expect.any(String), note: "上台者", couple: null });
+    // an App that fails is left out, the rest still comes back
+    const broken = (async () => new Response("no", { status: 500 })) as unknown as typeof fetch;
+    expect((await suggestPeople(db, withKey, "王", now, broken)).map((i) => i.name)).toEqual(["王小明", "王小芳"]);
+  });
 });
+

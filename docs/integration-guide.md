@@ -380,3 +380,11 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 讀取多 `award_synced_with`（members/lookup 有 rank 時、/v1/me/amway、協助資料、審核清單）；寫入回應多 `updated_members`。
 - 檢查清單第 70 項（回報改為第 71 項）。
 
+
+## 6.48 夫妻名字關聯詞、獎銜同步事件、中央後台夫妻名單（2026-12-11.4，ADR 0056）
+- 杜杜龍 2026-12-11：綁定夫妻的名字欄要自動列出「已註冊會員」與「未註冊上台者」；中央與行動大學各有一頁可以綁定。
+- 新事件 `member.rank_synced`（fields `["rank"]`）：配偶被連帶改獎銜時，和 `member.profile_changed` 一起在同一個 batch 排入（`rankSyncStatements` 改成 async，會員本人、窗口代改、超級管理員、審核通過四條路徑都有；以前只有窗口代改送 profile_changed）。改的本人不收 rank_synced。
+- 名字關聯詞 `GET /v1/eligibility/assist/couples/people?q=`（App）與 `GET /v1/admin/couples/people?q=`（中央後台）：會員（`searchMemberIds` 全體範圍＋`memberBriefs`）→ 夫妻名單上的未註冊名字 → 各 App 的未註冊人名；`couple` 標出已在夫妻裡的人。
+- 各 App 的未註冊人名不存中央：平台設定記「人名網址」（`app_people_sources`，migration 0058），中央用全體平台共用金鑰（`deriveBridgeSecret`）當場 `GET <網址>?q=&limit=10`，2.5 秒逾時就略過；`POST /v1/admin/apps/{app_id}/people-source/test` 測試。
+- 中央後台「夫妻名單」分頁：`/v1/admin/couples`（GET、POST、PATCH、DELETE、people），權限 `couples.manage`（預設只有超級管理員）；App 路由同一套處理程式（`registerCoupleSet`），App 端也改用 `couples.manage` 判斷。
+- 檢查清單第 71 項（回報改為第 72 項）。
