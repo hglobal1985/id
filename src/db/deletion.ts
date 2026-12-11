@@ -48,8 +48,6 @@ export async function deleteAccount(db: D1Database, memberId: string, now: Date,
     db.prepare("DELETE FROM member_avatars WHERE member_id = ?").bind(m),
     db.prepare("DELETE FROM social_links WHERE member_id = ?").bind(m),
     db.prepare("DELETE FROM member_badge_sets WHERE member_id = ?").bind(m),
-    // 已綁定到這位會員的非會員人物資料只剩名字＋merged_into，一起刪掉，不留這個人的名字（ADR 0053）
-    db.prepare("DELETE FROM guest_profiles WHERE merged_into = ?").bind(m),
     db.prepare("UPDATE login_sessions SET revoked_epoch = ? WHERE member_id = ? AND revoked_epoch IS NULL").bind(t, m),
     db.prepare("UPDATE oauth_refresh_tokens SET revoked_epoch = ? WHERE member_id = ? AND revoked_epoch IS NULL").bind(t, m),
     db.prepare("UPDATE app_sessions SET revoked_epoch = ?, revoke_reason = 'deleted' WHERE member_id = ? AND revoked_epoch IS NULL").bind(t, m),

@@ -50,13 +50,6 @@ export async function writeField(db: D1Database, key: string, value: FieldValue,
     .first<{ value: string; updated_at: string }>();
   const next = value === null ? null : JSON.stringify(value);
   if ((current?.value ?? null) === next) return { changed: false, updated_at: current?.updated_at ?? null };
-  await db.batch(writeFieldStatements(db, key, value, w));
-  return { changed: true, updated_at: next === null ? null : taipeiIso(w.now) };
-}
-
-/** The statements that write one field (no "unchanged" check), for a caller that saves several things in one transaction (ADR 0053). */
-export function writeFieldStatements(db: D1Database, key: string, value: FieldValue, w: WriteContext): D1PreparedStatement[] {
-  const next = value === null ? null : JSON.stringify(value);
   const ts = taipeiIso(w.now);
   const write =
     next === null
@@ -67,7 +60,7 @@ export function writeFieldStatements(db: D1Database, key: string, value: FieldVa
              ON CONFLICT (member_id, field_key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by_app = excluded.updated_by_app`,
           )
           .bind(w.memberId, key, next, ts, w.appId);
-  return [
+  await db.batch([
     write,
     db.prepare("UPDATE members SET updated_at = ? WHERE id = ?").bind(ts, w.memberId),
     auditStatement(
@@ -85,7 +78,8 @@ export function writeFieldStatements(db: D1Database, key: string, value: FieldVa
       },
       w.now,
     ),
-  ];
+  ]);
+  return { changed: true, updated_at: next === null ? null : ts };
 }
 
 export async function writeVisibility(db: D1Database, changes: [string, Visibility][], w: WriteContext): Promise<void> {
