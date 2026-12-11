@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-09.16";
-export const HANDOFF_UPDATED = "2026-12-11 20:30（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-11.1";
+export const HANDOFF_UPDATED = "2026-12-11 21:30（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -219,6 +219,16 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 範圍：誤觸會造成大損失的動作——重新產生或撤銷金鑰、永久刪除資料或檔案、還原資料、整批刪除或重壓、刪除帳號、影響全體使用者的設定。一般的單筆刪除（刪一則留言、從清單移除）維持一般確認即可。",
     "   - 永久規定（杜杜龍 2026-11-28）：全生態系統取消「為了安全再要求重新登入 Google（二次登入）」的做法，包含會員刪除帳號；新增功能不要再加這類要求，一律改用輸入 ok。",
     "   - 做法：確認面板多一個輸入框，使用者手動輸入「ok」（不分大小寫、去前後空白）後「確定」鈕才能按，沒輸入前確定鈕是停用的；不可用瀏覽器內建對話框（confirm／alert）；面板要在手機上不被鍵盤遮住。新增高度危險功能時一定要套用。",
+    "21. 非會員人物資料（平台功能，杜杜龍 2026-12-11，2026-12-11.1 新增；給有「上台者／講師／分享者」這類人物、但其中有人不是會員的 App，例如寰宇行動大學課程的上台者；沒有這類功能的 App 不必做）：",
+    `   - 用途：還沒有會員帳號的人（上台者等），由這款 App 的超級管理員在中央建一筆「非會員人物資料」，App 只存它的 guest_profile_id（或顯示名稱），**不要在 App 自己的資料庫另存這些人的本名、獎銜、中心等資料**；這個人日後加入會員，由超級管理員把資料「綁定」到會員，之後一律改讀會員資料。每款 App 的資料各自獨立（網址裡的 app_id）。`,
+    `   - 欄位（都可以空白，只有 display_name 必填；值與檢查方式和會員基本資料一樣）：display_name（App 上顯示的名字，最多 50 字；同一款 App 內不可重複，比對時忽略前後空白、全形半形與英文大小寫）、legal_name（本名）、job_title（頭銜，字串陣列）、rank（獎銜代碼，要是 GET /v1/amway/field-definitions rank 的選項代碼）、education_system（系統）、education_center（中心：中央「地區教育中心」詞庫裡的名稱，或「無」）、upline_platinum（上手白金）、upline_diamond（上手鑽石，可填「同上」）、after_meeting_group（會後會小組白金領導人，可填「無」「不固定」）、join_date（加入年份如 2015，或完整日期 YYYY-MM-DD，不可是未來）、non_amway（true＝不是 Amway 會員）；另外回傳 guest_profile_id、merged_into（綁定到的會員 member_id，沒綁定是 null）、created_at、updated_at。送 null 或空字串＝清空該欄。`,
+    `   - 網址（都在 ${origin}/v1/apps/<app_id>/guest-profiles 底下）：(1) POST 新增（201）；(2) GET /<guest_profile_id> 讀一筆；(3) GET ?q=&limit=&cursor= 清單與搜尋（q 比對 display_name 與 legal_name；limit 1～200、預設 50；回 {guest_profiles:[…], next_cursor}，next_cursor 是 null 代表最後一頁）；(4) POST /lookup 顯示用批次讀取，body {"ids":[…],"display_names":[…]} 合計最多 200 筆，回 {guest_profiles:[…], not_found:{ids:[…], display_names:[…]}}，每筆多帶 rank_label、rank_label_en、rank_badge、badge_set（格式和 members/lookup 完全一樣，顯示獎章照三、13）；(5) PUT /<guest_profile_id> 只改有送的欄位；(6) DELETE /<guest_profile_id> 真的刪除、不留任何資料；(7) POST /<guest_profile_id>/merge 綁定到會員，body {"member_id":"…","take_from_guest":["legal_name","rank",…]}；(8) POST /import 一次匯入最多 500 筆，body {"items":[{…},…]}。`,
+    "   - 權限：寫入（新增、修改、刪除、綁定、匯入）只限這款 App 的超級管理員，用他在這款 App 登入後的會員 Token（Authorization: Bearer <會員 Token>），中央自己判斷身分，App 不用另做權限；別人或用別款 App 的 Token 回 403、沒登入回 401。讀取（讀一筆、清單、lookup）可以用這款 App 的服務 Token（訪客也看得到上台者資訊，由伺服器代讀），也可以用超級管理員的會員 Token；服務 Token 不能寫入（回 401）。lookup 每個 App 每分鐘 120 次（429）。",
+    "   - 錯誤格式照中央一貫的 {error:{code,message,request_id,details}}：欄位不對回 422 invalid_field，details 有 field_key（哪個欄位）與 reason（例如獎銜不是選項回 field_key \"rank\"、reason \"not_an_option\"；中心不在詞庫回 field_key \"education_center\"；年份或日期不對回 field_key \"join_date\"）；名字重複回 409 duplicate_name（details.guest_profile_id 是已經用這個名字的那筆）；已綁定會員的資料只能改名字，改其他欄位或再綁定回 409 already_merged；找不到回 404 not_found。",
+    "   - 綁定（merge）：take_from_guest 列出的欄位會用這筆資料的值覆蓋會員自己的值，沒列的保留會員原本的值；會員資料的更新（算超級管理員核准的修改，會員會收到通知、各 App 收到 member.profile_changed）與這筆資料標成 merged_into 在同一個交易裡完成，不會只做一半。綁定後這筆只留 display_name 與 merged_into，其他資料全部清空；App 看到 merged_into 不是 null，就改用 members/lookup 讀那位會員的資料（原本存 guest_profile_id 的地方可以改存 member_id）。join_date 只有年份時不能帶給會員（會員的加入日期要完整日期，回 422 reason \"year_only\"），請先補成完整日期或不要列入；non_amway 為 true 會把會員的「我是Amway會員」關掉。不能復原。回傳 {guest_profile_id, member_id, taken, member}，member 是會員更新後的基本資料（格式同 GET /v1/eligibility/members/<member_id>/profile）。",
+    "   - 匯入（import）：用來把 App 現有的資料搬進中央；display_name 已經存在的會更新那一筆（只改有送的欄位）而不是新增；每筆各自檢查，好的照存、壞的列出來。回 {results:[{index, guest_profile_id, created}], failed:[{index, display_name, field_key, reason, message}], created, updated}。搬完後 App 原本存的本名、獎銜等資料要刪掉，只留 guest_profile_id。",
+    "   - 稽核：新增、修改、刪除、綁定、匯入都記稽核（誰、哪個 App、哪一筆、改了哪些欄位名稱；不記內容）；讀取不稽核。會員刪除帳號時，已綁定到他的那筆一起刪除。",
+    "   - 畫面：管理畫面只給超級管理員看（一般會員看不到入口）；刪除與綁定是高度危險動作，要照三、20 打字輸入 ok；顯示上台者時，會員用 members/lookup、非會員用 guest-profiles/lookup，兩種的獎銜與獎章顯示方式一樣。",
     "",
     "## 四、規則",
     "- 不要自行改用原生 Google 登入或舊的 OIDC（/oauth/authorize）流程；這款 App 不需要也不應持有 client secret。如果現有程式或 Worker 設定裡還有 HGLOBAL_ID_CLIENT_SECRET 之類的機密，改用本指令的登入方式後就不再讀取它，並回報杜杜龍（移除機密需要杜杜龍核准，不要自己刪）。",
@@ -303,7 +313,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "65. 獎章寬度一樣大（2026-12-09.14，三、13）：檢查：(1) 三套獎章樣式一律只露出本體、本體寬度都是這款 App 的獎章寬度 W（行動大學 48），高度照本體比例；特別高的最高 W × 1.67（48 時 80），超過就等比例縮小；不再是「高度一樣」；(2) 同一個 App 裡所有出現獎章的地方都用同一個 W；(3) 獎章放在寬 W 的固定欄位裡左右、上下置中，整排對齊同一條中線，不可溢出被切掉；(4) 本體範圍 art_top／art_bottom／art_left／art_right 已改成不含陰影（中央重新量過，App 照讀即可，不要自己再量或寫死數字）；(5) 閃光球大小以寬度 48 為基準。",
     "66. 獎章本身一樣寬（2026-12-09.15，三、13）：檢查：(1) badge 多了 plate_width（獎章本身沿斜邊的真實寬度）與 plate_display（這套樣式要顯示多寬：實拍版 34、平面版 34、2016 版 58，以基準寬 48 換算）；(2) 縮放比例改成 s = (plate_display × B ÷ 48) ÷ plate_width，不再是「外框寬度一樣 W」（第 65 項的寬度規則由這項取代，置中、不切掉、同一個 B 照舊）；(3) 高度上限 80 × B ÷ 48，超過等比例縮小；(4) 欄位寬 60 × B ÷ 48，獎章在欄位裡上下左右置中、整排同一條中線；(5) 兩個數字都照讀中央，不要自己量或寫死。",
     "67. 獎章完整顯示含陰影（2026-12-09.16，三、13）：檢查：(1) 獎章外框和外層（卡片、清單列、欄位）都沒有 overflow hidden；(2) 平面版右下、實拍版左下的陰影完整看得到，不像被裁切；(3) 大小、置中、整排中線和改之前一樣（排版仍只算本體），要預留陰影空間時用 badge.full_left／full_top／full_right／full_bottom 算；(4) 獎章那一層 pointer-events none，旁邊的按鈕、整列點擊都正常；(5) 顯示寬度改成實拍版 34、平面版 34、2016 版 58（照讀 plate_display，不寫死），欄位寬 60 × B ÷ 48。",
-    "68. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "68. 非會員人物資料（2026-12-11.1，三、21；只有「上台者／講師／分享者」裡有非會員的 App 要做，沒有就回報「不適用」）：檢查：(1) App 自己的資料庫沒有另存非會員的本名、獎銜、中心、上手等資料，只存 guest_profile_id（或顯示名稱），顯示時用 POST guest-profiles/lookup 讀（服務 Token），獎銜獎章照三、13；(2) 已經存在 App 裡的非會員資料，由超級管理員用 POST guest-profiles/import 搬進中央（一次最多 500 筆，名字重複會更新），搬完刪掉 App 裡的舊資料；(3) 管理畫面（新增、修改、刪除、搜尋、綁定到會員）只給超級管理員，寫入用他的會員 Token；刪除與綁定要打字輸入 ok（三、20）；(4) merged_into 不是 null 時改用 members/lookup 讀那位會員；(5) 錯誤照中央格式顯示：422 invalid_field 看 details.field_key 標出哪一欄、409 duplicate_name 提示名字重複。",
+    "69. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }
