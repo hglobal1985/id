@@ -314,5 +314,18 @@ describe("couple list", () => {
     const broken = (async () => new Response("no", { status: 500 })) as unknown as typeof fetch;
     expect((await suggestPeople(db, withKey, "王", now, broken)).map((i) => i.name)).toEqual(["王小明", "王小芳"]);
   });
-});
 
+  it("the shared rank (共同獎銜) can be set or changed at any time", async () => {
+    const sa = await token(await person("sa", "超管", ["super_admin"]));
+    const ladder = (db.raw.prepare("SELECT value FROM amway_options WHERE field_key = 'rank' AND active = 1 AND value != 'none' ORDER BY sort_order").all() as { value: string }[]).map((o) => o.value);
+    const x = await person("x", "張大同");
+    setValue(x, "rank", ladder[2]!);
+    const c = (await (await call(sa, "POST", BASE, { a: { member_id: x }, b: { name: "陳美玲" } })).json()) as Couple & { rank: string | null };
+    expect(c.rank).toBe(ladder[2]);
+    const r = await call(sa, "PATCH", `${BASE}/${c.couple_id}`, { award: ladder[5]! });
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { rank: string }).rank).toBe(ladder[5]);
+    expect(value(x, "rank")).toBe(ladder[5]);
+    expect((await call(sa, "PATCH", `${BASE}/${c.couple_id}`, { award: "nope" })).status).toBe(422);
+  });
+});

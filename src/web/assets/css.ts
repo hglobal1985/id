@@ -158,6 +158,12 @@ button.btn-edit:hover,.button.btn-edit:hover{filter:brightness(.97)}
 .tabs .on{background:var(--green);color:var(--on);border-color:var(--green)}
 /* 夫妻名單：名字關聯詞的一列（頭像、名字、會員或未註冊與來源）；已在別對夫妻裡的變灰 */
 .sg-list button.pp{align-items:center;gap:8px;padding:6px 8px}.pp-main{display:flex;flex-direction:column;min-width:0;text-align:left}.pp-meta{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sg-list button.pp.taken{opacity:.55}
+.cp-row{display:flex;flex-direction:column;gap:6px}.cp-title{font-weight:700;font-size:1.1rem;overflow-wrap:anywhere}
+.cp-person{display:flex;align-items:center;gap:8px;min-width:0}.cp-name{overflow-wrap:anywhere}
+.cp-tag{flex:0 0 auto;font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid var(--line)}.cp-tag.mem{background:var(--green-soft);color:var(--green-d);border-color:transparent}.cp-tag.guest{color:var(--muted)}
+.pi{width:22px;height:22px;flex:0 0 auto;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.pi-mem{stroke:var(--green)}.pi-mem circle,.pi-mem path:not(.pi-check){fill:var(--green);stroke:var(--green)}.pi-guest{stroke:var(--muted)}
+.cp-rank{font-size:14px;color:var(--fg)}.cp-rank.none{color:var(--muted)}
+.cp-tools{display:flex;gap:8px;justify-content:flex-end}.cp-tools button{min-width:96px}
 details.fold>summary{cursor:pointer;list-style:none;font-weight:700;padding:6px 0;min-height:36px}
 details.fold>summary::-webkit-details-marker{display:none}
 details.fold>summary::after{content:"＋";float:right;color:var(--orange)}
