@@ -1,4 +1,4 @@
-// /assets/admin.js — staff back office (審核、會員、選項、合併頁、刪除申請、夫妻名單、App、管理人員、稽核).
+// /assets/admin.js — staff back office (審核、會員、選項、合併頁、刪除申請、夫妻名單、人名簿、App、管理人員、稽核).
 // Tabs appear only for the permissions the server reports; the server enforces every action anyway.
 // textContent only; no template literals (lives in String.raw).
 export const ADMIN_JS = String.raw`
@@ -42,7 +42,7 @@ export const ADMIN_JS = String.raw`
   var me = null, pane = el("div"), menuBtns = [], visible = [];
   var TABS = [
     ["", "總覽", overview], ["members.read", "會員", members],
-    ["vocab.manage", "關聯詞", function () { vocab(); }], ["couples.manage", "夫妻名單", function () { couplesTab(); }], ["layout.manage", "欄位順序", layoutTab], ["social.manage", "社群平台", socialAdmin], ["badges.manage", "獎銜徽章", function () { badgesAdmin(); }], ["apps.operate", "App", apps], ["apps.operate", "系統功能", ecoTab], ["staff.manage", "管理人員", staff], ["", "Passkey", passkeyTab], ["", "權限", permissionsTab], ["audit.read", "稽核", audit]
+    ["vocab.manage", "關聯詞", function () { vocab(); }], ["couples.manage", "夫妻名單", function () { couplesTab(); }], ["people.manage", "人名簿", function () { peopleTab(); }], ["layout.manage", "欄位順序", layoutTab], ["social.manage", "社群平台", socialAdmin], ["badges.manage", "獎銜徽章", function () { badgesAdmin(); }], ["apps.operate", "App", apps], ["apps.operate", "系統功能", ecoTab], ["staff.manage", "管理人員", staff], ["", "Passkey", passkeyTab], ["", "權限", permissionsTab], ["audit.read", "稽核", audit]
   ];
   function tab(i) {
     menuBtns.forEach(function (b, j) { b.className = j === i ? "on" : ""; });
@@ -246,18 +246,19 @@ export const ADMIN_JS = String.raw`
     return svg;
   }
   function personLine(p, withRank) {
-    return el("div", { class: "cp-person" }, [personIcon(!!p.member_id), el("span", { class: "cp-name", text: p.name + (withRank && p.rank_label ? "（" + p.rank_label + "）" : "") }), el("span", { class: "cp-tag " + (p.member_id ? "mem" : "guest"), text: p.member_id ? "會員" : "未註冊" }), p.short && p.short !== p.name ? el("span", { class: "help", text: "顯示為「" + p.short + "」" }) : null]);
+    return el("div", { class: "cp-person" }, [personIcon(!!p.member_id), el("span", { class: "cp-name", text: p.name + (withRank && p.rank_label ? "（" + p.rank_label + "）" : "") }), el("span", { class: "cp-tag " + (p.member_id ? "mem" : "guest"), text: p.member_id ? "會員" : (p.person_id ? "人名簿" : "未註冊") }), p.short && p.short !== p.name ? el("span", { class: "help", text: "顯示為「" + p.short + "」" }) : null]);
   }
   // One name field with person suggestions. o.get() = {name, member_id}; o.exclude() = the other field's person (not offered).
   function personField(label, init, opts) {
     opts = opts || {};
-    var cur = { name: init.name || "", member_id: init.member_id || null };
+    var cur = { name: init.name || "", member_id: init.member_id || null, person_id: init.person_id || null };
     var input = el("input", { type: "text", maxlength: 50, value: cur.name, placeholder: "輸入名字，會列出會員和未註冊的人", "aria-label": label });
     var list = el("div", { class: "sg-list", role: "listbox", hidden: true }), wrap = el("div", { class: "sg" }, [input, list]);
     var picked = el("div", { class: "help" }), seq = 0, timer = null;
     function paintPicked() {
       picked.textContent = "";
       if (cur.member_id) picked.appendChild(el("div", { class: "cp-person" }, [personIcon(true), el("span", { class: "cp-tag mem", text: "會員" }), el("span", { text: "已連到會員帳號" + (cur.note ? "：" + cur.note : "") })]));
+      else if (cur.person_id) picked.appendChild(el("div", { class: "cp-person" }, [personIcon(false), el("span", { class: "cp-tag guest", text: "人名簿" }), el("span", { text: "已連到人名簿上的人" + (cur.note ? "：" + cur.note : "") })]));
       else if (cur.name) picked.appendChild(el("div", { class: "cp-person" }, [personIcon(false), el("span", { class: "cp-tag guest", text: "未註冊" }), el("span", { text: "只存名字" })]));
     }
     function meta(p) {
@@ -276,7 +277,7 @@ export const ADMIN_JS = String.raw`
         var taken = p.couple && (!opts.selfCouple || p.couple.couple_id !== opts.selfCouple);
         list.appendChild(el("button", { type: "button", role: "option", class: "pp" + (taken ? " taken" : ""), onmousedown: function (e) { e.preventDefault(); }, onclick: function () {
           if (taken) { HG.ask("「" + p.name + "」已經和別人綁定為「" + p.couple.display + "」，一個人只能在一對夫妻裡。要改的話請先到那一對解除。", function () {}, { ok: "知道了" }); return; }
-          cur = { name: p.name, member_id: p.member_id, note: p.member_id ? [p.rank_label, p.center].filter(Boolean).join("｜") : "" };
+          cur = { name: p.name, member_id: p.member_id, person_id: p.member_id ? null : (p.person_id || null), note: p.member_id || p.person_id ? [p.rank_label, p.center].filter(Boolean).join("｜") : "" };
           input.value = p.name; list.hidden = true; paintPicked(); if (opts.onchange) opts.onchange();
         } }, [HG.bubble("sm", p.avatar_url, p.name), el("span", { class: "pp-main" }, [el("span", { class: "cp-person" }, [personIcon(!!p.member_id), el("b", { text: p.name })]), el("span", { class: "pp-meta", text: taken ? "已和「" + p.couple.display + "」綁定" : meta(p) })])]));
       });
@@ -290,8 +291,8 @@ export const ADMIN_JS = String.raw`
     else {
       input.addEventListener("input", function () {
         // Typing again drops the link to a member account: only a picked suggestion links one.
-        if (cur.member_id && !opts.keepMember) cur = { name: input.value, member_id: null };
-        else cur.name = input.value;
+        if (cur.member_id && !opts.keepMember) cur = { name: input.value, member_id: null, person_id: null };
+        else { cur.name = input.value; cur.person_id = null; }
         paintPicked(); if (opts.onchange) opts.onchange();
         clearTimeout(timer); timer = setTimeout(run, 200);
       });
@@ -304,7 +305,7 @@ export const ADMIN_JS = String.raw`
     var shortIn = el("input", { type: "text", maxlength: 50, value: init.short || "", placeholder: "不填就用名字", "aria-label": label + "的顯示名稱" });
     shortIn.addEventListener("input", function () { if (opts.onchange) opts.onchange(); });
     shortIn.addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); });
-    return { node: el("div", { class: "row" }, [el("label", { text: label }), wrap, picked].concat(opts.locked ? [el("div", { class: "help", text: "已註冊會員的名字由會員本人在會員中心修改；顯示名稱可以在這裡改。" })] : []).concat([el("label", { class: "cp-sub", text: "顯示名稱（可不填）" }), shortIn])), get: function () { return { name: input.value.trim(), member_id: cur.member_id, short: shortIn.value.trim() }; } };
+    return { node: el("div", { class: "row" }, [el("label", { text: label }), wrap, picked].concat(opts.locked ? [el("div", { class: "help", text: "已註冊會員的名字由會員本人在會員中心修改；顯示名稱可以在這裡改。" })] : []).concat([el("label", { class: "cp-sub", text: "顯示名稱（可不填）" }), shortIn])), get: function () { return { name: input.value.trim(), member_id: cur.member_id, person_id: cur.person_id, short: shortIn.value.trim() }; } };
   }
 
   function couplesTab(q) {
@@ -397,11 +398,14 @@ export const ADMIN_JS = String.raw`
     function body(award) {
       // 舊的「整對簡稱」一律清掉，改用兩人各自的顯示名稱。
       var a = A.get(), b = B.get(), out = { first: first, short_name: null };
-      if (isNew) { out.a = { name: a.name, member_id: a.member_id, short: a.short || null }; out.b = { name: b.name, member_id: b.member_id, short: b.short || null }; }
-      else {
+      if (isNew) {
+        out.a = { name: a.name, member_id: a.member_id, short: a.short || null }; out.b = { name: b.name, member_id: b.member_id, short: b.short || null };
+        if (a.person_id && !a.member_id) out.a.person_id = a.person_id;
+        if (b.person_id && !b.member_id) out.b.person_id = b.person_id;
+      } else {
         out.a = { short: a.short || null }; out.b = { short: b.short || null };
-        if (!x.a.member_id) { out.a.name = a.name; if (a.member_id) out.a.member_id = a.member_id; }
-        if (!x.b.member_id) { out.b.name = b.name; if (b.member_id) out.b.member_id = b.member_id; }
+        if (!x.a.member_id) { out.a.name = a.name; if (a.member_id) out.a.member_id = a.member_id; else if (a.person_id && a.person_id !== x.a.person_id) out.a.person_id = a.person_id; }
+        if (!x.b.member_id) { out.b.name = b.name; if (b.member_id) out.b.member_id = b.member_id; else if (b.person_id && b.person_id !== x.b.person_id) out.b.person_id = b.person_id; }
       }
       out.rank_mode = mode;
       if (mode === "separate") {
@@ -435,7 +439,7 @@ export const ADMIN_JS = String.raw`
     }
     paintMode(); preview();
     pane.appendChild(card(isNew ? "綁定一對夫妻" : "修改夫妻：" + x.display, [
-      el("p", { class: "help", text: "名字欄打字會列出會員（選了就連到他的帳號）、夫妻名單上和各 App 裡還沒註冊的人。灰色的人已經在另一對夫妻裡。" }),
+      el("p", { class: "help", text: "名字欄打字會列出會員（選了就連到他的帳號）、人名簿上的人（選了就連到人名簿，獎銜等資料以人名簿為準）、夫妻名單上和各 App 裡還沒註冊的人。灰色的人已經在另一對夫妻裡。" }),
       A.node, B.node,
       el("div", { class: "row" }, [el("label", { text: "誰的名字在前面" }), order]),
       el("div", { class: "row" }, [pv]),
@@ -443,6 +447,203 @@ export const ADMIN_JS = String.raw`
       sharedBox, sepBox,
       box,
       el("div", { class: "inline pair" }, [el("button", { type: "button", class: "danger", text: "取消", onclick: back }), el("button", { type: "button", class: "btn-save", text: "儲存", onclick: function () { save(null); } })])
+    ]));
+  }
+
+  // 非會員人名簿（杜杜龍 2026-12-11，ADR 0058）：還沒註冊會員的人全生態系共用一份，欄位和會員基本資料一樣。
+  // 一個人＝正式名字＋其他寫法（整份不可重複）；改名時舊名字自動變成其他寫法。已註冊時「綁定會員」把資料帶過去。
+  var centerTerms = null;
+  function centersReady() {
+    if (centerTerms) return Promise.resolve(centerTerms);
+    return api("GET", "/v1/admin/vocab/education_center").then(function (r) {
+      centerTerms = ((r.body && r.body.terms) || []).map(function (t) { return t.term; });
+      return centerTerms;
+    });
+  }
+  function peopleTab(q, merged) {
+    pane.textContent = "";
+    var search = el("input", { type: "search", placeholder: "搜尋名字、本名或其他寫法", value: q || "", "aria-label": "搜尋人名簿" });
+    var list = el("div"), box = m(), more = el("div", { class: "inline" }), cursor = null, showMerged = !!merged, which = el("div", { class: "tabs" });
+    function paintWhich() {
+      which.textContent = "";
+      [[false, "還沒註冊的"], [true, "含已綁定會員的"]].forEach(function (o) { which.appendChild(el("button", { type: "button", class: showMerged === o[0] ? "on" : "", text: o[1], onclick: function () { showMerged = o[0]; paintWhich(); load(true); } })); });
+    }
+    function facts(p) {
+      var bits = [];
+      if (p.legal_name && p.legal_name !== p.display_name) bits.push("本名 " + p.legal_name);
+      if (p.job_title && p.job_title.length) bits.push(p.job_title.join("、"));
+      if (p.education_system) bits.push(p.education_system);
+      if (p.education_center) bits.push(p.education_center);
+      if (p.join_date) bits.push(p.join_date.slice(0, 4) + " 年加入");
+      if (p.non_amway) bits.push("不是 Amway 會員");
+      return bits.join("｜");
+    }
+    function row(p) {
+      var up = [];
+      if (p.upline_platinum) up.push("上手白金 " + p.upline_platinum);
+      if (p.upline_diamond) up.push("上手鑽石 " + p.upline_diamond);
+      if (p.after_meeting_group) up.push("會後會 " + p.after_meeting_group);
+      return el("div", { class: "row cp-row" }, [
+        el("div", { class: "cp-person" }, [personIcon(!!p.merged_into), el("span", { class: "cp-name", text: p.display_name + (p.rank_label ? "（" + p.rank_label + "）" : "") }), el("span", { class: "cp-tag " + (p.merged_into ? "mem" : "guest"), text: p.merged_into ? "已綁定會員" : "未註冊" })]),
+        p.aliases && p.aliases.length ? el("div", { class: "help", text: "也寫作：" + p.aliases.join("、") }) : null,
+        facts(p) ? el("div", { class: "help", text: facts(p) }) : null,
+        up.length ? el("div", { class: "help", text: up.join("｜") }) : null,
+        p.merged_into ? null : el("div", { class: "cp-tools" }, [
+          el("button", { type: "button", class: "btn-edit", text: "編輯", onclick: function () { editPerson(p); } }),
+          el("button", { type: "button", text: "綁定會員", onclick: function () { mergePerson(p); } }),
+          el("button", { type: "button", class: "danger", text: "刪除", onclick: function () { remove(p); } })
+        ])
+      ]);
+    }
+    function load(reset) {
+      if (reset) { cursor = null; list.textContent = ""; }
+      var qs = "?limit=50" + (search.value.trim() ? "&q=" + encodeURIComponent(search.value.trim()) : "") + (showMerged ? "&merged=1" : "") + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
+      Promise.all([api("GET", "/v1/admin/people" + qs), rankLabelsReady()]).then(function (r) {
+        if (r[0].status !== 200) { say(box, false, errText(r[0])); return; }
+        r[0].body.people.forEach(function (p) { list.appendChild(row(p)); });
+        if (!list.firstChild) list.appendChild(el("p", { class: "help", text: search.value.trim() ? "找不到符合的人。" : "人名簿上還沒有人。" }));
+        cursor = r[0].body.next_cursor; more.textContent = "";
+        if (cursor) more.appendChild(el("button", { type: "button", text: "載入更多", onclick: function () { load(false); } }));
+      });
+    }
+    function remove(p) {
+      HG.confirmDanger("確定要永久刪除「" + p.display_name + "」嗎？人名簿上他的資料（含其他寫法）全部刪掉、救不回來；夫妻名單只留名字，已經存好的上手資料不會改。", function () {
+        api("DELETE", "/v1/admin/people/" + p.person_id).then(function (res) { if (res.status === 200) peopleTab(search.value, showMerged); else say(box, false, errText(res)); });
+      }, "永久刪除");
+    }
+    search.addEventListener("input", function () { clearTimeout(search._t); search._t = setTimeout(function () { load(true); }, 250); });
+    pane.appendChild(card("非會員人名簿", [
+      el("p", { class: "help", text: "還沒註冊會員的人（上台者、上手、配偶…）全生態系共用這一份，欄位和會員基本資料一樣，每個欄位都可以空白。名字與「其他寫法」整份不可重複；會員在上手欄位打了其他寫法，會自動存成正式名字。" }),
+      el("div", { class: "inline" }, [search, el("button", { type: "button", class: "primary", text: "＋新增一位", onclick: function () { editPerson(null); } })]),
+      which, box, list, more
+    ]));
+    paintWhich(); load(true);
+  }
+
+  function editPerson(x) {
+    if (!rankLabels || !centerTerms) { Promise.all([rankLabelsReady(), centersReady()]).then(function () { editPerson(x); }); return; }
+    pane.textContent = "";
+    var isNew = !x, box = m(), dirty = false;
+    x = x || {};
+    function touch() { dirty = true; }
+    function text(label, val, ph, help, max) {
+      var i = el("input", { type: "text", maxlength: max || 50, value: val || "", placeholder: ph || "", "aria-label": label });
+      i.addEventListener("input", touch);
+      i.addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); });
+      return { i: i, node: el("div", { class: "row" }, [el("label", { text: label }), i].concat(help ? [el("div", { class: "help", text: help })] : [])) };
+    }
+    var name = text("名字（正式名字）", x.display_name, "例如 林史丹", isNew ? "" : "改名時，舊名字會自動加進「其他寫法」，已存的上手資料與夫妻名單跟著換成新名字。");
+    var al = el("textarea", { rows: 3, maxlength: 1100, placeholder: "一行一個，或用「、」隔開，例如：史丹利、Stanley", "aria-label": "其他寫法" });
+    al.value = (x.aliases || []).join("\n"); al.addEventListener("input", touch);
+    var legal = text("本名", x.legal_name);
+    var job = text("職稱（可以多個，用「、」隔開）", (x.job_title || []).join("、"), "例如 講師、主持人", null, 300);
+    var rankDd = HG.dropdown({ options: [{ value: "", label: "沒有獎銜" }].concat(rankOptions), value: x.rank || "", block: true, searchable: rankOptions.length > 8, onchange: touch });
+    var sys = text("系統", x.education_system);
+    var centerOpts = [{ value: "", label: "未填" }, { value: "無", label: "無" }].concat(centerTerms.filter(function (t) { return t !== "無"; }).map(function (t) { return { value: t, label: t }; }));
+    if (x.education_center && !centerOpts.some(function (o) { return o.value === x.education_center; })) centerOpts.push({ value: x.education_center, label: x.education_center });
+    var center = HG.dropdown({ options: centerOpts, value: x.education_center || "", block: true, searchable: centerOpts.length > 8, onchange: touch });
+    var plat = text("上手白金", x.upline_platinum, "名字或夫妻，也可以填「同上」");
+    var dia = text("上手鑽石", x.upline_diamond, "名字或夫妻，也可以填「同上」");
+    var amg = text("會後會白金小組", x.after_meeting_group, "名字，或「無」「不固定」");
+    var join = text("加入年份", x.join_date, "例如 2015，或 2015-03-01", "只知道年份就填年份；之後綁定成會員時要帶入加入日期，需要完整日期。", 10);
+    var nonAmway = !!x.non_amway;
+    var na = el("button", { type: "button", class: "chk", role: "checkbox", "aria-checked": nonAmway ? "true" : "false", onclick: function () { nonAmway = !nonAmway; na.setAttribute("aria-checked", nonAmway ? "true" : "false"); touch(); } }, [el("span", { class: "box" }), el("span", { text: "不是 Amway 會員" })]);
+    function body() {
+      return {
+        display_name: name.i.value.trim(),
+        aliases: al.value.split(/[\n,，、]+/).map(function (t) { return t.trim(); }).filter(Boolean),
+        legal_name: legal.i.value.trim() || null,
+        job_title: job.i.value.trim() || null,
+        rank: rankDd.get() || null,
+        education_system: sys.i.value.trim() || null,
+        education_center: center.get() || null,
+        upline_platinum: plat.i.value.trim() || null,
+        upline_diamond: dia.i.value.trim() || null,
+        after_meeting_group: amg.i.value.trim() || null,
+        join_date: join.i.value.trim() || null,
+        non_amway: nonAmway
+      };
+    }
+    var start = body();
+    function back() {
+      if (!dirty) { peopleTab(); return; }
+      HG.ask("有修改還沒儲存，要放棄嗎？", function () { peopleTab(); }, { ok: "放棄修改", danger: true });
+    }
+    function save() {
+      var b = body(), send = b;
+      if (!b.display_name) { say(box, false, "請填寫名字"); return; }
+      if (!isNew) {
+        // 只送改過的欄位（沒改的不重新檢查）。
+        send = {};
+        Object.keys(b).forEach(function (k) { if (JSON.stringify(b[k]) !== JSON.stringify(start[k])) send[k] = b[k]; });
+        if (!Object.keys(send).length) { dirty = false; peopleTab(); return; }
+      }
+      api(isNew ? "POST" : "PUT", "/v1/admin/people" + (isNew ? "" : "/" + x.person_id), send).then(function (res) {
+        if (res.status === 200 || res.status === 201) { dirty = false; peopleTab(); return; }
+        say(box, false, errText(res));
+      });
+    }
+    pane.appendChild(card(isNew ? "新增一位（人名簿）" : "修改：" + x.display_name, [
+      name.node,
+      el("div", { class: "row" }, [el("label", { text: "其他寫法" }), al, el("div", { class: "help", text: "同一個人的其他寫法（簡稱、英文名、常見錯字）。會員在上手欄位打這些寫法，會自動存成正式名字。" })]),
+      legal.node, job.node,
+      el("div", { class: "row" }, [el("label", { text: "獎銜" }), rankDd.el]),
+      sys.node,
+      el("div", { class: "row" }, [el("label", { text: "中心" }), center.el]),
+      plat.node, dia.node, amg.node, join.node,
+      el("div", { class: "row" }, [na]),
+      box,
+      el("div", { class: "inline pair" }, [el("button", { type: "button", class: "danger", text: "取消", onclick: back }), el("button", { type: "button", class: "btn-save", text: "儲存", onclick: save })])
+    ]));
+  }
+
+  // 綁定會員：這個人已經註冊時，把人名簿上的他綁到會員帳號（不能復原）；勾選的欄位用人名簿的資料蓋掉會員的。
+  function mergePerson(p) {
+    pane.textContent = "";
+    var box = m(), target = null, seq = 0, timer = null;
+    var input = el("input", { type: "text", maxlength: 50, placeholder: "輸入會員名字", "aria-label": "要綁定的會員" });
+    var sl = el("div", { class: "sg-list", role: "listbox", hidden: true }), picked = el("div", { class: "help", text: "還沒選會員" });
+    function metaOf(x) { return [x.rank_label, x.center].filter(Boolean).join("｜"); }
+    function run() {
+      var my = ++seq, q = input.value.trim();
+      if (!q) { sl.hidden = true; return; }
+      api("GET", "/v1/admin/couples/people?q=" + encodeURIComponent(q)).then(function (r) {
+        if (my !== seq) return;
+        var items = ((r.body && r.body.items) || []).filter(function (x) { return x.member_id; });
+        sl.textContent = "";
+        items.forEach(function (x) {
+          sl.appendChild(el("button", { type: "button", role: "option", class: "pp", onmousedown: function (e) { e.preventDefault(); }, onclick: function () {
+            target = x; input.value = x.name; sl.hidden = true;
+            picked.textContent = "要綁定：" + x.name + (metaOf(x) ? "（" + metaOf(x) + "）" : "");
+          } }, [HG.bubble("sm", x.avatar_url, x.name), el("span", { class: "pp-main" }, [el("b", { text: x.name }), el("span", { class: "pp-meta", text: metaOf(x) || "會員" })])]));
+        });
+        sl.hidden = !items.length;
+      });
+    }
+    input.addEventListener("input", function () { target = null; picked.textContent = "還沒選會員"; clearTimeout(timer); timer = setTimeout(run, 200); });
+    input.addEventListener("blur", function () { setTimeout(function () { sl.hidden = true; }, 150); });
+    input.addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); });
+    var FIELDS = [["legal_name", "本名", p.legal_name], ["job_title", "職稱", (p.job_title || []).join("、")], ["rank", "獎銜", p.rank_label || p.rank], ["education_system", "系統", p.education_system], ["education_center", "中心", p.education_center], ["upline_platinum", "上手白金", p.upline_platinum], ["upline_diamond", "上手鑽石", p.upline_diamond], ["after_meeting_group", "會後會白金小組", p.after_meeting_group], ["join_date", "加入日期", p.join_date], ["non_amway", "不是 Amway 會員", p.non_amway ? "是" : ""]];
+    var take = {}, checks = el("div");
+    FIELDS.forEach(function (f) {
+      if (!f[2]) return;
+      var yearOnly = f[0] === "join_date" && !/^\d{4}-\d{2}-\d{2}$/.test(f[2]);
+      var b = el("button", { type: "button", class: "chk", role: "checkbox", "aria-checked": "false", disabled: yearOnly, onclick: function () { take[f[0]] = !take[f[0]]; b.setAttribute("aria-checked", take[f[0]] ? "true" : "false"); } }, [el("span", { class: "box" }), el("span", { text: f[1] + "：" + f[2] + (yearOnly ? "（只有年份，不能帶入）" : "") })]);
+      checks.appendChild(el("div", null, [b]));
+    });
+    function go() {
+      if (!target) { say(box, false, "請先選要綁定的會員"); return; }
+      var keys = Object.keys(take).filter(function (k) { return take[k]; });
+      HG.confirmDanger("確定把人名簿上的「" + p.display_name + "」綁定到會員「" + target.name + "」嗎？綁定後不能復原：" + (keys.length ? "勾選的資料會蓋掉會員自己的，" : "") + "人名簿上這個人的資料會清掉，夫妻名單改連到這位會員。", function () {
+        api("POST", "/v1/admin/people/" + p.person_id + "/merge", { member_id: target.member_id, take_from_person: keys }).then(function (res) { if (res.status === 200) peopleTab(); else say(box, false, errText(res)); });
+      }, "綁定");
+    }
+    pane.appendChild(card("綁定會員：" + p.display_name, [
+      el("p", { class: "help", text: "這個人已經註冊成會員時，把人名簿上的他綁到會員帳號。勾選的資料用人名簿的蓋掉會員的；沒勾的保留會員自己的。" }),
+      el("div", { class: "row" }, [el("label", { text: "要綁定的會員" }), el("div", { class: "sg" }, [input, sl]), picked]),
+      el("div", { class: "row" }, [el("label", { text: "要帶到會員的資料" }), checks.firstChild ? checks : el("p", { class: "help", text: "人名簿上沒有可以帶的資料。" })]),
+      box,
+      el("div", { class: "inline pair" }, [el("button", { type: "button", class: "danger", text: "取消", onclick: function () { peopleTab(); } }), el("button", { type: "button", class: "btn-save", text: "綁定", onclick: go })])
     ]));
   }
 

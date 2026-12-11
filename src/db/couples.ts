@@ -21,6 +21,8 @@ export interface Person {
   member_id: string | null;
   /** 這個人在夫妻顯示文字裡用的名字（杜杜龍 2026-12-11）；null＝用 name。 */
   short: string | null;
+  /** 還沒註冊、但在非會員人名簿裡：那一筆的 person_id（ADR 0058）。 */
+  person_id: string | null;
 }
 export type Side = "a" | "b";
 export interface CoupleRow {
@@ -46,6 +48,9 @@ export interface CoupleRow {
   /** 各自維持時，還沒註冊的那一位的獎銜代碼。 */
   a_rank: string | null;
   b_rank: string | null;
+  /** 沒註冊的那一位連到非會員人名簿的哪一個人（ADR 0058）。 */
+  a_person_id: string | null;
+  b_person_id: string | null;
 }
 export type RankMode = "shared" | "separate";
 export interface Couple {
@@ -80,8 +85,8 @@ export function displayOf(c: Pick<Shape, "a_name" | "b_name" | "first" | "short_
 const searchOf = (c: Shape) => [c.a_name, c.b_name, c.short_name ?? "", c.a_short ?? "", c.b_short ?? ""].map(normTerm).filter(Boolean).join(" ");
 export const toCouple = (r: CoupleRow): Couple => ({
   couple_id: r.id,
-  a: { name: r.a_name, member_id: r.a_member_id, short: r.a_short ?? null },
-  b: { name: r.b_name, member_id: r.b_member_id, short: r.b_short ?? null },
+  a: { name: r.a_name, member_id: r.a_member_id, short: r.a_short ?? null, person_id: r.a_member_id ? null : (r.a_person_id ?? null) },
+  b: { name: r.b_name, member_id: r.b_member_id, short: r.b_short ?? null, person_id: r.b_member_id ? null : (r.b_person_id ?? null) },
   first: r.first,
   short_name: r.short_name,
   display: r.display,
@@ -91,7 +96,7 @@ export const toCouple = (r: CoupleRow): Couple => ({
 });
 
 const COLS = "id, a_name, a_member_id, b_name, b_member_id, first, short_name, display, search, source, binding_id, created_at, updated_at";
-const SEL = COLS + ", rank, a_short, b_short, rank_mode, a_rank, b_rank";
+const SEL = COLS + ", rank, a_short, b_short, rank_mode, a_rank, b_rank, a_person_id, b_person_id";
 export const getCouple = (db: D1Database, id: string) => db.prepare(`SELECT ${SEL} FROM couples WHERE id = ?`).bind(id).first<CoupleRow>();
 export async function coupleOfMember(db: D1Database, memberId: string): Promise<CoupleRow | null> {
   return db.prepare(`SELECT ${SEL.split(", ").map((c) => "c." + c).join(", ")} FROM couple_keys k JOIN couples c ON c.id = k.couple_id WHERE k.key = ?`).bind("m:" + memberId).first<CoupleRow>();
@@ -259,6 +264,16 @@ export async function rewriteForCouple(db: D1Database, id: string, actor: Actor,
     stmts.push(upd.bind(JSON.stringify(c.display), ts, row.member_id, row.field_key));
     changed.set(row.member_id, [...(changed.get(row.member_id) ?? []), row.field_key]);
   }
+  // 非會員人名簿裡每個人的上手欄位也照同一個規則改（ADR 0058）。
+  const p = await db.prepare("SELECT id, upline_platinum, upline_diamond, after_meeting_group FROM people WHERE merged_into IS NULL").all<Record<string, string | null> & { id: string }>();
+  for (const row of p.results ?? []) {
+    for (const f of COUPLE_FIELDS) {
+      const v = row[f];
+      if (typeof v !== "string" || v === c.display) continue;
+      const k = normTerm(v);
+      if (displays.has(k) || (COUPLE_MODE[f] === "force" && names.has(k))) stmts.push(db.prepare(`UPDATE people SET ${f} = ?, updated_at = ? WHERE id = ?`).bind(c.display, ts, row.id));
+    }
+  }
   if (!stmts.length) return changed;
   for (const part of chunks(stmts, 50)) await db.batch(part);
   await auditOf(db, actor, "couple.values_rewritten", id, { members: String(changed.size), values: String(stmts.length) }, now).run();
@@ -280,7 +295,13 @@ async function coupleFor(db: D1Database, value: string): Promise<{ display: stri
 export async function coupleValue<T>(db: D1Database, key: string, value: T): Promise<T | string> {
   const mode = COUPLE_MODE[key];
   if (!mode || typeof value !== "string") return value;
-  const hit = await coupleFor(db, value);
+  // 非會員人名簿的「其他寫法」先換成那個人的正式名字（ADR 0058），再照夫妻名單轉換。
+  const alias = await db
+    .prepare("SELECT p.display_name AS name FROM people_keys k JOIN people p ON p.id = k.person_id WHERE k.key = ? AND k.kind = 'alias'")
+    .bind(normTerm(value))
+    .first<{ name: string }>();
+  if (alias) value = alias.name as T & string;
+  const hit = await coupleFor(db, value as string);
   if (!hit) return value;
   if (mode === "force" || hit.kind === "display" || hit.kind === "old_display") return hit.display;
   return value;
@@ -403,4 +424,77 @@ export async function backfillCouples(db: D1Database, now: Date, limit = 200): P
   // there are only a few, and the 超級管理員 sees them missing from the list and can sort it out there.
   for (const b of r.results ?? []) if (await coupleForBinding(db, b, "backfill", now)) made++;
   return made;
+}
+
+/**
+ * 夫妻名單上沒註冊、也還沒連到人名簿的那一位，名字（或其他寫法）剛好是人名簿上的某個人 → 自動連上（ADR 0058）。
+ * ids 給了只看這幾對；不給＝全部（名單很小）。
+ */
+export async function linkCouplePeople(db: D1Database, ids?: string[]): Promise<number> {
+  const rows = (
+    await db
+      .prepare(`SELECT id, a_name, a_member_id, a_person_id, b_name, b_member_id, b_person_id FROM couples WHERE ((a_member_id IS NULL AND a_person_id IS NULL) OR (b_member_id IS NULL AND b_person_id IS NULL))${ids ? ` AND id IN (${ids.map(() => "?").join(",")})` : ""} LIMIT 5000`)
+      .bind(...(ids ?? []))
+      .all<{ id: string; a_name: string; a_member_id: string | null; a_person_id: string | null; b_name: string; b_member_id: string | null; b_person_id: string | null }>()
+  ).results ?? [];
+  if (!rows.length) return 0;
+  const want = new Set<string>();
+  for (const r of rows) for (const n of [r.a_name, r.b_name]) want.add(normTerm(n));
+  const keys = [...want].filter(Boolean);
+  const owner = new Map<string, string>();
+  for (const part of chunks(keys, 90)) {
+    const r = await db.prepare(`SELECT key, person_id FROM people_keys WHERE key IN (${part.map(() => "?").join(",")})`).bind(...part).all<{ key: string; person_id: string }>();
+    for (const x of r.results ?? []) owner.set(x.key, x.person_id);
+  }
+  const stmts: D1PreparedStatement[] = [];
+  for (const r of rows) {
+    const a = !r.a_member_id && !r.a_person_id ? owner.get(normTerm(r.a_name)) : undefined;
+    const b = !r.b_member_id && !r.b_person_id ? owner.get(normTerm(r.b_name)) : undefined;
+    if (a) stmts.push(db.prepare("UPDATE couples SET a_person_id = ? WHERE id = ?").bind(a, r.id));
+    if (b && b !== a) stmts.push(db.prepare("UPDATE couples SET b_person_id = ? WHERE id = ?").bind(b, r.id));
+  }
+  for (const part of chunks(stmts, 50)) await db.batch(part);
+  return stmts.length;
+}
+
+/** 連到這個人的夫妻（a 或 b）。 */
+export async function couplesOfPerson(db: D1Database, personId: string): Promise<CoupleRow[]> {
+  return (await db.prepare(`SELECT ${SEL} FROM couples WHERE a_person_id = ? OR b_person_id = ?`).bind(personId, personId).all<CoupleRow>()).results ?? [];
+}
+
+/**
+ * 人名簿上的人改名後：連到他的夫妻跟著改名字（display 重算，已存的上手值照夫妻名單規則改寫）。回傳 會員 → 改到的欄位。
+ */
+export async function renamePersonInCouples(db: D1Database, personId: string, name: string, actor: Actor, now: Date): Promise<Map<string, string[]>> {
+  const changed = new Map<string, string[]>();
+  for (const row of await couplesOfPerson(db, personId)) {
+    const side: Side = row.a_person_id === personId ? "a" : "b";
+    const next: Shape = { a_name: row.a_name, a_member_id: row.a_member_id, b_name: row.b_name, b_member_id: row.b_member_id, first: row.first, short_name: row.short_name, a_short: row.a_short, b_short: row.b_short };
+    if (side === "a") next.a_name = name.slice(0, NAME_MAX);
+    else next.b_name = name.slice(0, NAME_MAX);
+    if (next.a_name === row.a_name && next.b_name === row.b_name) continue;
+    const r = await updateCouple(db, row, next, actor, now);
+    if (!r.ok) continue; // 名字被另一對夫妻用掉：保留原名，超級管理員在夫妻名單處理
+    for (const [m, f] of await rewriteForCouple(db, row.id, actor, now, { names: true })) changed.set(m, [...(changed.get(m) ?? []), ...f]);
+  }
+  return changed;
+}
+
+/** 人名簿上的人綁定成會員：連到他的夫妻改連會員帳號（名字不變，之後由會員資料為準）。 */
+export async function mergePersonInCouples(db: D1Database, personId: string, memberId: string, actor: Actor, now: Date): Promise<void> {
+  for (const row of await couplesOfPerson(db, personId)) {
+    const side: Side = row.a_person_id === personId ? "a" : "b";
+    const other = side === "a" ? row.b_member_id : row.a_member_id;
+    if (other === memberId) continue; // 兩位不能是同一個人：留著讓超級管理員處理
+    const next: Shape = { a_name: row.a_name, a_member_id: row.a_member_id, b_name: row.b_name, b_member_id: row.b_member_id, first: row.first, short_name: row.short_name, a_short: row.a_short, b_short: row.b_short };
+    if (side === "a") next.a_member_id = memberId;
+    else next.b_member_id = memberId;
+    const r = await updateCouple(db, row, next, actor, now);
+    if (r.ok) await db.prepare(`UPDATE couples SET ${side}_person_id = NULL, ${side}_rank = NULL WHERE id = ?`).bind(row.id).run();
+  }
+}
+
+/** 人名簿上的人被刪除：夫妻名單只留名字。 */
+export function forgetPersonStatements(db: D1Database, personId: string): D1PreparedStatement[] {
+  return [db.prepare("UPDATE couples SET a_person_id = NULL WHERE a_person_id = ?").bind(personId), db.prepare("UPDATE couples SET b_person_id = NULL WHERE b_person_id = ?").bind(personId)];
 }

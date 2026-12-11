@@ -1032,6 +1032,13 @@
                   "null"
                 ]
               },
+              "person_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Not registered but in the people registry (人名簿): that person_id"
+              },
               "rank": {
                 "type": [
                   "string",
@@ -1050,6 +1057,7 @@
               "name",
               "member_id",
               "short",
+              "person_id",
               "rank",
               "rank_label"
             ]
@@ -1072,6 +1080,13 @@
                   "null"
                 ]
               },
+              "person_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Not registered but in the people registry (人名簿): that person_id"
+              },
               "rank": {
                 "type": [
                   "string",
@@ -1090,6 +1105,7 @@
               "name",
               "member_id",
               "short",
+              "person_id",
               "rank",
               "rank_label"
             ]
@@ -1166,6 +1182,13 @@
               "null"
             ]
           },
+          "person_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "In the non-member people registry (人名簿): send it as person_id"
+          },
           "kind": {
             "type": "string",
             "enum": [
@@ -1226,6 +1249,7 @@
         "required": [
           "name",
           "member_id",
+          "person_id",
           "kind",
           "source",
           "source_label",
@@ -5734,6 +5758,11 @@
                         ],
                         "maxLength": 64
                       },
+                      "person_id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "description": "Link this person (not registered) to the non-member people registry (人名簿, ADR 0058): a person_id from GET /v1/people or the name suggestions. The name defaults to that person's display_name; their rank is the registry's."
+                      },
                       "short": {
                         "type": [
                           "string",
@@ -5766,6 +5795,11 @@
                           "null"
                         ],
                         "maxLength": 64
+                      },
+                      "person_id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "description": "Link this person (not registered) to the non-member people registry (人名簿, ADR 0058): a person_id from GET /v1/people or the name suggestions. The name defaults to that person's display_name; their rank is the registry's."
                       },
                       "short": {
                         "type": [
@@ -5942,6 +5976,11 @@
                         "type": "string",
                         "maxLength": 64
                       },
+                      "person_id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "description": "Link this person (not registered) to the non-member people registry (人名簿, ADR 0058): a person_id from GET /v1/people or the name suggestions. The name defaults to that person's display_name; their rank is the registry's."
+                      },
                       "short": {
                         "type": [
                           "string",
@@ -5971,6 +6010,11 @@
                       "member_id": {
                         "type": "string",
                         "maxLength": 64
+                      },
+                      "person_id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "description": "Link this person (not registered) to the non-member people registry (人名簿, ADR 0058): a person_id from GET /v1/people or the name suggestions. The name defaults to that person's display_name; their rank is the registry's."
                       },
                       "short": {
                         "type": [
@@ -9224,6 +9268,11 @@
                         ],
                         "maxLength": 64
                       },
+                      "person_id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "description": "Link this person (not registered) to the non-member people registry (人名簿, ADR 0058): a person_id from GET /v1/people or the name suggestions. The name defaults to that person's display_name; their rank is the registry's."
+                      },
                       "short": {
                         "type": [
                           "string",
@@ -9256,6 +9305,11 @@
                           "null"
                         ],
                         "maxLength": 64
+                      },
+                      "person_id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "description": "Link this person (not registered) to the non-member people registry (人名簿, ADR 0058): a person_id from GET /v1/people or the name suggestions. The name defaults to that person's display_name; their rank is the registry's."
                       },
                       "short": {
                         "type": [
@@ -9432,6 +9486,11 @@
                         "type": "string",
                         "maxLength": 64
                       },
+                      "person_id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "description": "Link this person (not registered) to the non-member people registry (人名簿, ADR 0058): a person_id from GET /v1/people or the name suggestions. The name defaults to that person's display_name; their rank is the registry's."
+                      },
                       "short": {
                         "type": [
                           "string",
@@ -9461,6 +9520,11 @@
                       "member_id": {
                         "type": "string",
                         "maxLength": 64
+                      },
+                      "person_id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "description": "Link this person (not registered) to the non-member people registry (人名簿, ADR 0058): a person_id from GET /v1/people or the name suggestions. The name defaults to that person's display_name; their rank is the registry's."
                       },
                       "short": {
                         "type": [
@@ -9711,6 +9775,928 @@
           },
           "429": {
             "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/people": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "List or search the non-member people registry (central back office, permission people.manage).",
+        "description": "`q` matches display_name, legal_name and other spellings (contains). Ordered by name; `limit` 1–200 (default 50); `cursor` = the previous `next_cursor` (null = last page); `merged=1` also lists people already bound to a member. Returns `{people: [...], next_cursor}`. A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ]
+            },
+            "required": false,
+            "name": "merged",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Add a person to the non-member people registry (central back office, permission people.manage).",
+        "description": "Fields (all may be blank except display_name; the same values and checks as a member's basic data): `display_name` (正式名字, required, ≤50), `aliases` (其他寫法: other spellings of the same person, e.g. [\"史丹利\", \"Stanley\"]; a list, or one text split at 、 , or new lines; ≤20, each ≤50), `legal_name` (本名, ≤50), `job_title` (職稱, several allowed: a list, or one text split at 、 or ,; same rule as the member's 頭銜), `rank` (a rank code of GET /v1/amway/field-definitions rank.options), `education_system` (系統, ≤50), `education_center` (中心: a term of the central 地區教育中心 vocabulary, or 無), `upline_platinum`, `upline_diamond` (同上 allowed), `after_meeting_group` (無 / 不固定 allowed) (≤50; saved like a member's: a spouse's name becomes the couple's display, another spelling becomes the person's name), `join_date` (加入年份: a year like 2015, or YYYY-MM-DD; not in the future), `non_amway` (true = not an Amway member). null or an empty value clears a field. A name and every other spelling belong to one person only in the whole registry (matched ignoring surrounding spaces, full/half width and letter case): one already used → 409 duplicate_name (details.person_id, details.name). Right after, saved upline values (members' and the registry's) equal to one of the other spellings become the display_name, and couples whose unregistered person has this name are linked. A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared). Audited.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "display_name": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "aliases": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "maxItems": 40
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "legal_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "job_title": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "maxItems": 20
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rank": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 60
+                  },
+                  "education_system": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "education_center": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "upline_platinum": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "upline_diamond": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "after_meeting_group": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "join_date": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 20
+                  },
+                  "non_amway": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "duplicate_name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/people/lookup": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Read many people for display, by id or by name (central back office, permission people.manage).",
+        "description": "Body `{ids?: string[], display_names?: string[]}`, together at most 200. A name matches the display_name or any other spelling. Returns `{people: [...], matched_names: [{name, person_id}], not_found: {ids, display_names}}` (matched_names: which person each asked name belongs to, so the App can map its own stored names). 120 calls a minute per App (429). A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "maxItems": 200
+                  },
+                  "display_names": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "maxItems": 200
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "People",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/people/import": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Import up to 500 people at once (moving an App's existing data, central back office, permission people.manage).",
+        "description": "Fields (all may be blank except display_name; the same values and checks as a member's basic data): `display_name` (正式名字, required, ≤50), `aliases` (其他寫法: other spellings of the same person, e.g. [\"史丹利\", \"Stanley\"]; a list, or one text split at 、 , or new lines; ≤20, each ≤50), `legal_name` (本名, ≤50), `job_title` (職稱, several allowed: a list, or one text split at 、 or ,; same rule as the member's 頭銜), `rank` (a rank code of GET /v1/amway/field-definitions rank.options), `education_system` (系統, ≤50), `education_center` (中心: a term of the central 地區教育中心 vocabulary, or 無), `upline_platinum`, `upline_diamond` (同上 allowed), `after_meeting_group` (無 / 不固定 allowed) (≤50; saved like a member's: a spouse's name becomes the couple's display, another spelling becomes the person's name), `join_date` (加入年份: a year like 2015, or YYYY-MM-DD; not in the future), `non_amway` (true = not an Amway member). null or an empty value clears a field. A name and every other spelling belong to one person only in the whole registry (matched ignoring surrounding spaces, full/half width and letter case): one already used → 409 duplicate_name (details.person_id, details.name). Body `{items: [{display_name, ...}]}`. An item whose display_name (or one of its other spellings) is already a person updates that person (only the fields it sends; other spellings are added, not replaced) instead of adding one; a person already bound to a member is not changed (failed, reason already_merged). Each item is checked on its own: good ones are saved, bad ones are listed. Returns `{results: [{index, person_id, created}], failed: [{index, display_name, field_key, reason, message}], created, updated}`. Audited (counts only).",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "minItems": 1,
+                    "maxItems": 500
+                  }
+                },
+                "required": [
+                  "items"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Imported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/people/{person_id}": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Read one person of the non-member people registry (central back office, permission people.manage).",
+        "description": "A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "required": true,
+            "name": "person_id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Change a person (only the fields sent, central back office, permission people.manage). Changing display_name renames the person.",
+        "description": "Fields (all may be blank except display_name; the same values and checks as a member's basic data): `display_name` (正式名字, required, ≤50), `aliases` (其他寫法: other spellings of the same person, e.g. [\"史丹利\", \"Stanley\"]; a list, or one text split at 、 , or new lines; ≤20, each ≤50), `legal_name` (本名, ≤50), `job_title` (職稱, several allowed: a list, or one text split at 、 or ,; same rule as the member's 頭銜), `rank` (a rank code of GET /v1/amway/field-definitions rank.options), `education_system` (系統, ≤50), `education_center` (中心: a term of the central 地區教育中心 vocabulary, or 無), `upline_platinum`, `upline_diamond` (同上 allowed), `after_meeting_group` (無 / 不固定 allowed) (≤50; saved like a member's: a spouse's name becomes the couple's display, another spelling becomes the person's name), `join_date` (加入年份: a year like 2015, or YYYY-MM-DD; not in the future), `non_amway` (true = not an Amway member). null or an empty value clears a field. A name and every other spelling belong to one person only in the whole registry (matched ignoring surrounding spaces, full/half width and letter case): one already used → 409 duplicate_name (details.person_id, details.name). Renaming: the old name becomes one of the other spellings (remove it with aliases if unwanted), saved upline values equal to the old name become the new one, and the couples linked to this person are renamed too (their display and saved values follow). New other spellings: saved upline values equal to them become the display_name. A person already bound to a member cannot be changed (409 already_merged). Audited (field names only).",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "required": true,
+            "name": "person_id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "display_name": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "aliases": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "maxItems": 40
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "legal_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "job_title": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "maxItems": 20
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rank": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 60
+                  },
+                  "education_system": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "education_center": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "upline_platinum": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "upline_diamond": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "after_meeting_group": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "join_date": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 20
+                  },
+                  "non_amway": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "duplicate_name / already_merged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Delete a person for good (central back office, permission people.manage). Nothing of it is kept; couples keep only the name; saved upline values stay.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "required": true,
+            "name": "person_id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "deleted"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/people/{person_id}/merge": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Bind a person to the member they became (central back office, permission people.manage; cannot be undone).",
+        "description": "Body `{member_id, take_from_person: [...]}`: the listed fields (legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway) overwrite the member's own values with the person's; the others keep the member's values. In one transaction the member's data is updated (as an approved change; the member is notified and their Apps get member.profile_changed) and the person is marked `merged_into = member_id`; afterwards it keeps only display_name and merged_into, everything else (other spellings too) is cleared. Couples linked to this person are linked to the member instead. `join_date` that is only a year cannot be taken (a member's 加入日期 needs a full date): 422 reason year_only. `non_amway: true` turns the member's 「我是Amway會員」 off. Already bound → 409 already_merged; unknown or inactive member → 404. Returns `{person_id, member_id, taken, member}` (`member` = the member's basic data as GET /v1/eligibility/members/{member_id}/profile returns it). Audited.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "required": true,
+            "name": "person_id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "member_id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "take_from_person": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 40
+                    },
+                    "maxItems": 20
+                  }
+                },
+                "required": [
+                  "member_id",
+                  "take_from_person"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Bound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "already_merged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
             "content": {
               "application/json": {
                 "schema": {
@@ -13634,6 +14620,928 @@
           },
           "404": {
             "description": "app_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/people": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "List or search the non-member people registry (writes: 管理非會員人名簿 permission (超級管理員 by default) with their member token in an App; reads: also any App's service token).",
+        "description": "`q` matches display_name, legal_name and other spellings (contains). Ordered by name; `limit` 1–200 (default 50); `cursor` = the previous `next_cursor` (null = last page); `merged=1` also lists people already bound to a member. Returns `{people: [...], next_cursor}`. A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ]
+            },
+            "required": false,
+            "name": "merged",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Add a person to the non-member people registry (writes: 管理非會員人名簿 permission (超級管理員 by default) with their member token in an App; reads: also any App's service token).",
+        "description": "Fields (all may be blank except display_name; the same values and checks as a member's basic data): `display_name` (正式名字, required, ≤50), `aliases` (其他寫法: other spellings of the same person, e.g. [\"史丹利\", \"Stanley\"]; a list, or one text split at 、 , or new lines; ≤20, each ≤50), `legal_name` (本名, ≤50), `job_title` (職稱, several allowed: a list, or one text split at 、 or ,; same rule as the member's 頭銜), `rank` (a rank code of GET /v1/amway/field-definitions rank.options), `education_system` (系統, ≤50), `education_center` (中心: a term of the central 地區教育中心 vocabulary, or 無), `upline_platinum`, `upline_diamond` (同上 allowed), `after_meeting_group` (無 / 不固定 allowed) (≤50; saved like a member's: a spouse's name becomes the couple's display, another spelling becomes the person's name), `join_date` (加入年份: a year like 2015, or YYYY-MM-DD; not in the future), `non_amway` (true = not an Amway member). null or an empty value clears a field. A name and every other spelling belong to one person only in the whole registry (matched ignoring surrounding spaces, full/half width and letter case): one already used → 409 duplicate_name (details.person_id, details.name). Right after, saved upline values (members' and the registry's) equal to one of the other spellings become the display_name, and couples whose unregistered person has this name are linked. A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared). Audited.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "display_name": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "aliases": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "maxItems": 40
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "legal_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "job_title": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "maxItems": 20
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rank": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 60
+                  },
+                  "education_system": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "education_center": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "upline_platinum": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "upline_diamond": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "after_meeting_group": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "join_date": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 20
+                  },
+                  "non_amway": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "duplicate_name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/people/lookup": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Read many people for display, by id or by name (writes: 管理非會員人名簿 permission (超級管理員 by default) with their member token in an App; reads: also any App's service token).",
+        "description": "Body `{ids?: string[], display_names?: string[]}`, together at most 200. A name matches the display_name or any other spelling. Returns `{people: [...], matched_names: [{name, person_id}], not_found: {ids, display_names}}` (matched_names: which person each asked name belongs to, so the App can map its own stored names). 120 calls a minute per App (429). A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "maxItems": 200
+                  },
+                  "display_names": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "maxItems": 200
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "People",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/people/import": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Import up to 500 people at once (moving an App's existing data, writes: 管理非會員人名簿 permission (超級管理員 by default) with their member token in an App; reads: also any App's service token).",
+        "description": "Fields (all may be blank except display_name; the same values and checks as a member's basic data): `display_name` (正式名字, required, ≤50), `aliases` (其他寫法: other spellings of the same person, e.g. [\"史丹利\", \"Stanley\"]; a list, or one text split at 、 , or new lines; ≤20, each ≤50), `legal_name` (本名, ≤50), `job_title` (職稱, several allowed: a list, or one text split at 、 or ,; same rule as the member's 頭銜), `rank` (a rank code of GET /v1/amway/field-definitions rank.options), `education_system` (系統, ≤50), `education_center` (中心: a term of the central 地區教育中心 vocabulary, or 無), `upline_platinum`, `upline_diamond` (同上 allowed), `after_meeting_group` (無 / 不固定 allowed) (≤50; saved like a member's: a spouse's name becomes the couple's display, another spelling becomes the person's name), `join_date` (加入年份: a year like 2015, or YYYY-MM-DD; not in the future), `non_amway` (true = not an Amway member). null or an empty value clears a field. A name and every other spelling belong to one person only in the whole registry (matched ignoring surrounding spaces, full/half width and letter case): one already used → 409 duplicate_name (details.person_id, details.name). Body `{items: [{display_name, ...}]}`. An item whose display_name (or one of its other spellings) is already a person updates that person (only the fields it sends; other spellings are added, not replaced) instead of adding one; a person already bound to a member is not changed (failed, reason already_merged). Each item is checked on its own: good ones are saved, bad ones are listed. Returns `{results: [{index, person_id, created}], failed: [{index, display_name, field_key, reason, message}], created, updated}`. Audited (counts only).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "minItems": 1,
+                    "maxItems": 500
+                  }
+                },
+                "required": [
+                  "items"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Imported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/people/{person_id}": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Read one person of the non-member people registry (writes: 管理非會員人名簿 permission (超級管理員 by default) with their member token in an App; reads: also any App's service token).",
+        "description": "A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "required": true,
+            "name": "person_id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Change a person (only the fields sent, writes: 管理非會員人名簿 permission (超級管理員 by default) with their member token in an App; reads: also any App's service token). Changing display_name renames the person.",
+        "description": "Fields (all may be blank except display_name; the same values and checks as a member's basic data): `display_name` (正式名字, required, ≤50), `aliases` (其他寫法: other spellings of the same person, e.g. [\"史丹利\", \"Stanley\"]; a list, or one text split at 、 , or new lines; ≤20, each ≤50), `legal_name` (本名, ≤50), `job_title` (職稱, several allowed: a list, or one text split at 、 or ,; same rule as the member's 頭銜), `rank` (a rank code of GET /v1/amway/field-definitions rank.options), `education_system` (系統, ≤50), `education_center` (中心: a term of the central 地區教育中心 vocabulary, or 無), `upline_platinum`, `upline_diamond` (同上 allowed), `after_meeting_group` (無 / 不固定 allowed) (≤50; saved like a member's: a spouse's name becomes the couple's display, another spelling becomes the person's name), `join_date` (加入年份: a year like 2015, or YYYY-MM-DD; not in the future), `non_amway` (true = not an Amway member). null or an empty value clears a field. A name and every other spelling belong to one person only in the whole registry (matched ignoring surrounding spaces, full/half width and letter case): one already used → 409 duplicate_name (details.person_id, details.name). Renaming: the old name becomes one of the other spellings (remove it with aliases if unwanted), saved upline values equal to the old name become the new one, and the couples linked to this person are renamed too (their display and saved values follow). New other spellings: saved upline values equal to them become the display_name. A person already bound to a member cannot be changed (409 already_merged). Audited (field names only).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "required": true,
+            "name": "person_id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "display_name": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "aliases": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "maxItems": 40
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "legal_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "job_title": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "maxItems": 20
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rank": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 60
+                  },
+                  "education_system": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "education_center": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "upline_platinum": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "upline_diamond": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "after_meeting_group": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  },
+                  "join_date": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 20
+                  },
+                  "non_amway": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "duplicate_name / already_merged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Delete a person for good (writes: 管理非會員人名簿 permission (超級管理員 by default) with their member token in an App; reads: also any App's service token). Nothing of it is kept; couples keep only the name; saved upline values stay.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "required": true,
+            "name": "person_id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "deleted"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/people/{person_id}/merge": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Bind a person to the member they became (writes: 管理非會員人名簿 permission (超級管理員 by default) with their member token in an App; reads: also any App's service token; cannot be undone).",
+        "description": "Body `{member_id, take_from_person: [...]}`: the listed fields (legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway) overwrite the member's own values with the person's; the others keep the member's values. In one transaction the member's data is updated (as an approved change; the member is notified and their Apps get member.profile_changed) and the person is marked `merged_into = member_id`; afterwards it keeps only display_name and merged_into, everything else (other spellings too) is cleared. Couples linked to this person are linked to the member instead. `join_date` that is only a year cannot be taken (a member's 加入日期 needs a full date): 422 reason year_only. `non_amway: true` turns the member's 「我是Amway會員」 off. Already bound → 409 already_merged; unknown or inactive member → 404. Returns `{person_id, member_id, taken, member}` (`member` = the member's basic data as GET /v1/eligibility/members/{member_id}/profile returns it). Audited.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "required": true,
+            "name": "person_id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "member_id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "take_from_person": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 40
+                    },
+                    "maxItems": 20
+                  }
+                },
+                "required": [
+                  "member_id",
+                  "take_from_person"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Bound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "already_merged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
             "content": {
               "application/json": {
                 "schema": {

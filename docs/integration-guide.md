@@ -402,3 +402,11 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - API：`POST /v1/me/spouse` 多 `rank_mode`；新增 `PATCH /v1/me/spouse {rank_mode}`；夫妻名單 POST／PATCH 多 `rank_mode`、`a.rank`／`b.rank`（已註冊的直接改本人獎銜）；回傳多 `rank_mode`、`rank_label`、`label`，人多 `rank`、`rank_label`；`/v1/couples/resolve` 多 `label`、`rank_mode`。
 - 中央後台：編輯頁「夫妻的獎銜要共用，還是各自維持？」二選一（新綁定必選），各自維持時兩人各一個獎銜下拉；清單標題用 label。
 - 檢查清單第 73 項（回報改為第 74 項）。ADR 0057。
+
+## 6.51 非會員人名簿（2026-12-11.7）
+- 杜杜龍 2026-12-11：還沒註冊會員的人（上台者、上手、配偶…）全生態系共用一份，存在中央，取代「只存 App 本地」（ADR 0053）。
+- 資料：`people`（display_name、aliases、legal_name、job_title（JSON 陣列）、rank、education_system、education_center、upline_platinum、upline_diamond、after_meeting_group、join_date（年份或日期）、non_amway、merged_into、source_app）、`people_keys`（名字與其他寫法的比對鍵，整份不可重複）、`couples.a_person_id`／`b_person_id`（migration 0061）。
+- API：`/v1/people`（App：讀取可用服務 Token，寫入要 `people.manage` 的會員 Token）與 `/v1/admin/people`（中央後台），兩邊同一套：清單、新增、讀一筆、修改、刪除、`lookup`、`import`（最多 500 筆）、`{person_id}/merge`（綁定會員）。
+- 整合：上手欄位輸入其他寫法存成正式名字；改名時舊名字變成其他寫法、已存值與夫妻名單跟著改；夫妻沒註冊的一位依名字自動連到人名簿；夫妻名字關聯詞多列「人名簿」來源（帶 person_id）。
+- 中央後台：新頁「人名簿」（搜尋、新增、修改、刪除要打 ok、綁定會員要打 ok）；夫妻名單編輯頁可選人名簿的人。
+- 檢查清單第 74 項（回報改為第 75 項）。ADR 0058。

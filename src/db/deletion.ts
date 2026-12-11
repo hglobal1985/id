@@ -49,6 +49,8 @@ export async function deleteAccount(db: D1Database, memberId: string, now: Date,
     db.prepare("DELETE FROM member_avatars WHERE member_id = ?").bind(m),
     db.prepare("DELETE FROM social_links WHERE member_id = ?").bind(m),
     db.prepare("DELETE FROM member_badge_sets WHERE member_id = ?").bind(m),
+    // 已綁定到這位會員的人名簿那一筆只剩名字＋merged_into，一起刪掉，不留這個人的名字（ADR 0058）
+    db.prepare("DELETE FROM people WHERE merged_into = ?").bind(m),
     // 夫妻名單：手動建立的那對只留名字，不再連到這個帳號（ADR 0054）
     ...forgetMemberStatements(db, m),
     db.prepare("UPDATE login_sessions SET revoked_epoch = ? WHERE member_id = ? AND revoked_epoch IS NULL").bind(t, m),
