@@ -1051,6 +1051,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "rank_label_short": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "rank_label shortened for display (GAR / EDC / F.)"
               }
             },
             "required": [
@@ -1059,7 +1066,8 @@
               "short",
               "person_id",
               "rank",
-              "rank_label"
+              "rank_label",
+              "rank_label_short"
             ]
           },
           "b": {
@@ -1099,6 +1107,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "rank_label_short": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "rank_label shortened for display (GAR / EDC / F.)"
               }
             },
             "required": [
@@ -1107,7 +1122,8 @@
               "short",
               "person_id",
               "rank",
-              "rank_label"
+              "rank_label",
+              "rank_label_short"
             ]
           },
           "rank_mode": {
@@ -1123,6 +1139,13 @@
               "null"
             ],
             "description": "shared: the couple's rank label; separate: null (see a.rank_label / b.rank_label)"
+          },
+          "rank_label_short": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "rank_label shortened for display (GAR / EDC / F.)"
           },
           "label": {
             "type": "string",
@@ -1162,6 +1185,7 @@
           "b",
           "rank_mode",
           "rank_label",
+          "rank_label_short",
           "label",
           "first",
           "short_name",
@@ -1204,6 +1228,12 @@
             "type": "string"
           },
           "rank_label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rank_label_short": {
             "type": [
               "string",
               "null"
@@ -1254,6 +1284,7 @@
           "source",
           "source_label",
           "rank_label",
+          "rank_label_short",
           "center",
           "avatar_url",
           "note",
@@ -1806,6 +1837,13 @@
                     "null"
                   ],
                   "description": "Only when `rank` is in `fields`: the Chinese wording of the member's approved rank (same text as GET /v1/amway/field-definitions rank.options), or null."
+                },
+                "rank_label_short": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Only when `rank` is in `fields`: rank_label shortened for display (全球獎銜→GAR , 執行專才鑽石→EDC, 創辦人→F.; short_label in rank.options), or null. Display only, never store."
                 },
                 "rank_label_en": {
                   "type": [
@@ -3735,7 +3773,7 @@
         "tags": [
           "amway"
         ],
-        "summary": "Amway field definitions and option lists in the order the super admin set (cache up to 5 minutes). Rank options are in ladder order; each `value` is the official English name with `_` (`Founders_Platinum`) and carries `label_en` (the same name with spaces for display, e.g. `Founders Platinum`; `12% Basic` for the percent ranks; null for none), `badge_url` (the public absolute address of its badge picture, or null when the rank has none) and `badge` ({set, width, height, art_top, art_bottom, art_left, art_right, plate_width, plate_display, ref_height}: the picture's own size, where the artwork sits in it (top, bottom, left and right edge; Apps show only the artwork, ADR 0049), the badge's own width along its tilted edge and how wide that is shown for its set on the App base width 48 (ADR 0051), the range including the soft shadow `full_left`/`full_top`/`full_right`/`full_bottom` (alpha > 0; Apps show it whole, never clipped, ADR 0052), and the tallest picture of its badge set, or null) for the calling member's badge set (`badge_set`); `badges` gives the same for every set in set order (`[{set, badge_url, badge}]`, null where that set has no picture). Top level `badge_set` (the member's set) and `badge_sets` (every set, default first marked). Apps only read these; they keep no badge gallery of their own.",
+        "summary": "Amway field definitions and option lists in the order the super admin set (cache up to 5 minutes). Rank options are in ladder order; each `value` is the official English name with `_` (`Founders_Platinum`) and carries `short_label` (the label shortened for display, 杜杜龍 2026-12-11: 全球獎銜→GAR , 執行專才鑽石→EDC, 創辦人→F.; e.g. 全球獎銜創辦人執行專才鑽石 → GAR F.EDC; use it in lists, filters and dropdowns, the full label on a member's own card; never store it), `label_en` (the same name with spaces for display, e.g. `Founders Platinum`; `12% Basic` for the percent ranks; null for none), `badge_url` (the public absolute address of its badge picture, or null when the rank has none) and `badge` ({set, width, height, art_top, art_bottom, art_left, art_right, plate_width, plate_display, ref_height}: the picture's own size, where the artwork sits in it (top, bottom, left and right edge; Apps show only the artwork, ADR 0049), the badge's own width along its tilted edge and how wide that is shown for its set on the App base width 48 (ADR 0051), the range including the soft shadow `full_left`/`full_top`/`full_right`/`full_bottom` (alpha > 0; Apps show it whole, never clipped, ADR 0052), and the tallest picture of its badge set, or null) for the calling member's badge set (`badge_set`); `badges` gives the same for every set in set order (`[{set, badge_url, badge}]`, null where that set has no picture). Top level `badge_set` (the member's set) and `badge_sets` (every set, default first marked). Apps only read these; they keep no badge gallery of their own.",
         "security": [
           {
             "bearer": []
@@ -4849,7 +4887,7 @@
           "eligibility"
         ],
         "summary": "Read one member's basic data as a 協助窗口 (same access rule as the PUT). The caller's own member token.",
-        "description": "Same callers as the PUT: 超級管理員 and 總部秘書 (any active member), or a 協助窗口 for a member inside their scopes (never their own record). Returns member_id, display_name, legal_name, avatar_url, joined_at, education_center, rank, rank_label, rank_label_en (official English name with spaces), education_system, upline_platinum, upline_diamond, after_meeting_group, join_date, job_title. No email, phone or member number. Amway fields are null when the member has the Amway area off. The calling App must have `display_name` ticked in the back office. Audited (caller, App, member).",
+        "description": "Same callers as the PUT: 超級管理員 and 總部秘書 (any active member), or a 協助窗口 for a member inside their scopes (never their own record). Returns member_id, display_name, legal_name, avatar_url, joined_at, education_center, rank, rank_label, rank_label_short (shortened for display: GAR / EDC / F.), rank_label_en (official English name with spaces), education_system, upline_platinum, upline_diamond, after_meeting_group, join_date, job_title. No email, phone or member number. Amway fields are null when the member has the Amway area off. The calling App must have `display_name` ticked in the back office. Audited (caller, App, member).",
         "security": [
           {
             "bearer": []
@@ -5506,7 +5544,7 @@
           "eligibility"
         ],
         "summary": "The members the caller helps (paged), with the fields the helper may see.",
-        "description": "Ordered by when the member joined the central system (`order=newest` default, or `oldest`), paged with `limit` (default 20, at most 50) and `cursor`. Optional `scope_type`+`scope_value` limit to one of the caller's scopes (a scope the caller does not hold is 403; the administrators may use any group); `q` (1–30 characters) searches the display name. The caller themself is never listed. Each member: member_id, display_name, legal_name, avatar_url, joined_at, education_center, rank, rank_label, rank_label_en (official English name with spaces), education_system, upline_platinum, upline_diamond, after_meeting_group, join_date, job_title. No email, phone or member number. Amway fields are null when the member has the Amway area off. The calling App must have `display_name` ticked in the back office.",
+        "description": "Ordered by when the member joined the central system (`order=newest` default, or `oldest`), paged with `limit` (default 20, at most 50) and `cursor`. Optional `scope_type`+`scope_value` limit to one of the caller's scopes (a scope the caller does not hold is 403; the administrators may use any group); `q` (1–30 characters) searches the display name. The caller themself is never listed. Each member: member_id, display_name, legal_name, avatar_url, joined_at, education_center, rank, rank_label, rank_label_short (shortened for display: GAR / EDC / F.), rank_label_en (official English name with spaces), education_system, upline_platinum, upline_diamond, after_meeting_group, join_date, job_title. No email, phone or member number. Amway fields are null when the member has the Amway area off. The calling App must have `display_name` ticked in the back office.",
         "security": [
           {
             "bearer": []
@@ -9792,7 +9830,7 @@
           "people"
         ],
         "summary": "List or search the non-member people registry (central back office, permission people.manage).",
-        "description": "`q` matches display_name, legal_name and other spellings (contains). Ordered by name; `limit` 1–200 (default 50); `cursor` = the previous `next_cursor` (null = last page); `merged=1` also lists people already bound to a member. Returns `{people: [...], next_cursor}`. A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
+        "description": "`q` matches display_name, legal_name and other spellings (contains). Ordered by name; `limit` 1–200 (default 50); `cursor` = the previous `next_cursor` (null = last page); `merged=1` also lists people already bound to a member. Returns `{people: [...], next_cursor}`. A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_short` (shortened for display: GAR / EDC / F.), `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
         "security": [
           {
             "session": []
@@ -9889,7 +9927,7 @@
           "people"
         ],
         "summary": "Add a person to the non-member people registry (central back office, permission people.manage).",
-        "description": "Fields (all may be blank except display_name; the same values and checks as a member's basic data): `display_name` (正式名字, required, ≤50), `aliases` (其他寫法: other spellings of the same person, e.g. [\"史丹利\", \"Stanley\"]; a list, or one text split at 、 , or new lines; ≤20, each ≤50), `legal_name` (本名, ≤50), `job_title` (職稱, several allowed: a list, or one text split at 、 or ,; same rule as the member's 頭銜), `rank` (a rank code of GET /v1/amway/field-definitions rank.options), `education_system` (系統, ≤50), `education_center` (中心: a term of the central 地區教育中心 vocabulary, or 無), `upline_platinum`, `upline_diamond` (同上 allowed), `after_meeting_group` (無 / 不固定 allowed) (≤50; saved like a member's: a spouse's name becomes the couple's display, another spelling becomes the person's name), `join_date` (加入年份: a year like 2015, or YYYY-MM-DD; not in the future), `non_amway` (true = not an Amway member). null or an empty value clears a field. A name and every other spelling belong to one person only in the whole registry (matched ignoring surrounding spaces, full/half width and letter case): one already used → 409 duplicate_name (details.person_id, details.name). Right after, saved upline values (members' and the registry's) equal to one of the other spellings become the display_name, and couples whose unregistered person has this name are linked. A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared). Audited.",
+        "description": "Fields (all may be blank except display_name; the same values and checks as a member's basic data): `display_name` (正式名字, required, ≤50), `aliases` (其他寫法: other spellings of the same person, e.g. [\"史丹利\", \"Stanley\"]; a list, or one text split at 、 , or new lines; ≤20, each ≤50), `legal_name` (本名, ≤50), `job_title` (職稱, several allowed: a list, or one text split at 、 or ,; same rule as the member's 頭銜), `rank` (a rank code of GET /v1/amway/field-definitions rank.options), `education_system` (系統, ≤50), `education_center` (中心: a term of the central 地區教育中心 vocabulary, or 無), `upline_platinum`, `upline_diamond` (同上 allowed), `after_meeting_group` (無 / 不固定 allowed) (≤50; saved like a member's: a spouse's name becomes the couple's display, another spelling becomes the person's name), `join_date` (加入年份: a year like 2015, or YYYY-MM-DD; not in the future), `non_amway` (true = not an Amway member). null or an empty value clears a field. A name and every other spelling belong to one person only in the whole registry (matched ignoring surrounding spaces, full/half width and letter case): one already used → 409 duplicate_name (details.person_id, details.name). Right after, saved upline values (members' and the registry's) equal to one of the other spellings become the display_name, and couples whose unregistered person has this name are linked. A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_short` (shortened for display: GAR / EDC / F.), `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared). Audited.",
         "security": [
           {
             "session": []
@@ -10073,7 +10111,7 @@
           "people"
         ],
         "summary": "Read many people for display, by id or by name (central back office, permission people.manage).",
-        "description": "Body `{ids?: string[], display_names?: string[]}`, together at most 200. A name matches the display_name or any other spelling. Returns `{people: [...], matched_names: [{name, person_id}], not_found: {ids, display_names}}` (matched_names: which person each asked name belongs to, so the App can map its own stored names). 120 calls a minute per App (429). A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
+        "description": "Body `{ids?: string[], display_names?: string[]}`, together at most 200. A name matches the display_name or any other spelling. Returns `{people: [...], matched_names: [{name, person_id}], not_found: {ids, display_names}}` (matched_names: which person each asked name belongs to, so the App can map its own stored names). 120 calls a minute per App (429). A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_short` (shortened for display: GAR / EDC / F.), `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
         "security": [
           {
             "session": []
@@ -10251,7 +10289,7 @@
           "people"
         ],
         "summary": "Read one person of the non-member people registry (central back office, permission people.manage).",
-        "description": "A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
+        "description": "A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_short` (shortened for display: GAR / EDC / F.), `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
         "security": [
           {
             "session": []
@@ -14637,7 +14675,7 @@
           "people"
         ],
         "summary": "List or search the non-member people registry (writes: 管理非會員人名簿 permission (超級管理員 by default) with their member token in an App; reads: also any App's service token).",
-        "description": "`q` matches display_name, legal_name and other spellings (contains). Ordered by name; `limit` 1–200 (default 50); `cursor` = the previous `next_cursor` (null = last page); `merged=1` also lists people already bound to a member. Returns `{people: [...], next_cursor}`. A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
+        "description": "`q` matches display_name, legal_name and other spellings (contains). Ordered by name; `limit` 1–200 (default 50); `cursor` = the previous `next_cursor` (null = last page); `merged=1` also lists people already bound to a member. Returns `{people: [...], next_cursor}`. A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_short` (shortened for display: GAR / EDC / F.), `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
         "security": [
           {
             "bearer": []
@@ -14734,7 +14772,7 @@
           "people"
         ],
         "summary": "Add a person to the non-member people registry (writes: 管理非會員人名簿 permission (超級管理員 by default) with their member token in an App; reads: also any App's service token).",
-        "description": "Fields (all may be blank except display_name; the same values and checks as a member's basic data): `display_name` (正式名字, required, ≤50), `aliases` (其他寫法: other spellings of the same person, e.g. [\"史丹利\", \"Stanley\"]; a list, or one text split at 、 , or new lines; ≤20, each ≤50), `legal_name` (本名, ≤50), `job_title` (職稱, several allowed: a list, or one text split at 、 or ,; same rule as the member's 頭銜), `rank` (a rank code of GET /v1/amway/field-definitions rank.options), `education_system` (系統, ≤50), `education_center` (中心: a term of the central 地區教育中心 vocabulary, or 無), `upline_platinum`, `upline_diamond` (同上 allowed), `after_meeting_group` (無 / 不固定 allowed) (≤50; saved like a member's: a spouse's name becomes the couple's display, another spelling becomes the person's name), `join_date` (加入年份: a year like 2015, or YYYY-MM-DD; not in the future), `non_amway` (true = not an Amway member). null or an empty value clears a field. A name and every other spelling belong to one person only in the whole registry (matched ignoring surrounding spaces, full/half width and letter case): one already used → 409 duplicate_name (details.person_id, details.name). Right after, saved upline values (members' and the registry's) equal to one of the other spellings become the display_name, and couples whose unregistered person has this name are linked. A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared). Audited.",
+        "description": "Fields (all may be blank except display_name; the same values and checks as a member's basic data): `display_name` (正式名字, required, ≤50), `aliases` (其他寫法: other spellings of the same person, e.g. [\"史丹利\", \"Stanley\"]; a list, or one text split at 、 , or new lines; ≤20, each ≤50), `legal_name` (本名, ≤50), `job_title` (職稱, several allowed: a list, or one text split at 、 or ,; same rule as the member's 頭銜), `rank` (a rank code of GET /v1/amway/field-definitions rank.options), `education_system` (系統, ≤50), `education_center` (中心: a term of the central 地區教育中心 vocabulary, or 無), `upline_platinum`, `upline_diamond` (同上 allowed), `after_meeting_group` (無 / 不固定 allowed) (≤50; saved like a member's: a spouse's name becomes the couple's display, another spelling becomes the person's name), `join_date` (加入年份: a year like 2015, or YYYY-MM-DD; not in the future), `non_amway` (true = not an Amway member). null or an empty value clears a field. A name and every other spelling belong to one person only in the whole registry (matched ignoring surrounding spaces, full/half width and letter case): one already used → 409 duplicate_name (details.person_id, details.name). Right after, saved upline values (members' and the registry's) equal to one of the other spellings become the display_name, and couples whose unregistered person has this name are linked. A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_short` (shortened for display: GAR / EDC / F.), `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared). Audited.",
         "security": [
           {
             "bearer": []
@@ -14918,7 +14956,7 @@
           "people"
         ],
         "summary": "Read many people for display, by id or by name (writes: 管理非會員人名簿 permission (超級管理員 by default) with their member token in an App; reads: also any App's service token).",
-        "description": "Body `{ids?: string[], display_names?: string[]}`, together at most 200. A name matches the display_name or any other spelling. Returns `{people: [...], matched_names: [{name, person_id}], not_found: {ids, display_names}}` (matched_names: which person each asked name belongs to, so the App can map its own stored names). 120 calls a minute per App (429). A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
+        "description": "Body `{ids?: string[], display_names?: string[]}`, together at most 200. A name matches the display_name or any other spelling. Returns `{people: [...], matched_names: [{name, person_id}], not_found: {ids, display_names}}` (matched_names: which person each asked name belongs to, so the App can map its own stored names). 120 calls a minute per App (429). A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_short` (shortened for display: GAR / EDC / F.), `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
         "security": [
           {
             "bearer": []
@@ -15096,7 +15134,7 @@
           "people"
         ],
         "summary": "Read one person of the non-member people registry (writes: 管理非會員人名簿 permission (超級管理員 by default) with their member token in an App; reads: also any App's service token).",
-        "description": "A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
+        "description": "A person is `{person_id, display_name, aliases, legal_name, job_title, rank, education_system, education_center, upline_platinum, upline_diamond, after_meeting_group, join_date, non_amway, merged_into, source_app, created_at, updated_at}` plus `rank_label`, `rank_label_short` (shortened for display: GAR / EDC / F.), `rank_label_en`, `rank_badge` (the same format as members/lookup, default badge set) and `badge_set`. merged_into = the member it was bound to (then everything else is cleared).",
         "security": [
           {
             "bearer": []

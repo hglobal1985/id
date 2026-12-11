@@ -284,7 +284,7 @@ describe("member data for Apps (hidden fields included)", () => {
     expect((await allow(["legal_name", "phone", "education_system", "rank"])).status).toBe(200);
     r = await lookup([m.id], ["legal_name", "phone", "education_system", "rank"], "display");
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ members: [{ member_id: m.id, fields: { legal_name: "王小明", phone: "+886912345678", education_system: "其他體系", rank: null }, rank_label: null, rank_label_en: null, rank_badge: null, badge_set: "2019_A60_PHOTO", award_synced_with: null }], not_found: [] });
+    expect(await r.json()).toEqual({ members: [{ member_id: m.id, fields: { legal_name: "王小明", phone: "+886912345678", education_system: "其他體系", rank: null }, rank_label: null, rank_label_short: null, rank_label_en: null, rank_badge: null, badge_set: "2019_A60_PHOTO", award_synced_with: null }], not_found: [] });
     // a field the owner did not allow is still refused, and unknown fields are invalid
     expect((await lookup([m.id], ["birthday"])).status).toBe(403);
     expect((await lookup([m.id], ["nope"])).status).toBe(422);

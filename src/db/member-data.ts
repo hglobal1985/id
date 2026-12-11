@@ -1,6 +1,7 @@
 // Members' data for Apps registered in the Hglobal ecosystem (ADR 0022). The member's 公開／隱藏 switch decides what the
 // public page shows; it does not limit the Apps of the ecosystem: an App reads any field the owner allowed it, for
 // members who signed in to that App. Every call is audited (App, count, field NAMES, use; never values).
+import { shortRank } from "../amway/rank-short";
 import { rankPartners } from "./rank-sync";
 import { rankEnglishName } from "../amway/rank-codes";
 import { getAmwayField } from "../amway/fields";
@@ -15,7 +16,7 @@ export const MEMBER_LOOKUP_MAX = 100;
 
 export type RankBadge = { badge_url: string; badge: { set: string; width: number; height: number; art_top: number; art_bottom: number; ref_height: number } };
 /** `rank_label`, `rank_badge` and `badge_set` are present only when `rank` was asked for (ADR 0034): null when the member has no approved rank or the rank has no picture. `rank_badge` is always in the default badge set (`badge_set`): a member's chosen set only changes what that member sees (ADR 0049). */
-export type MemberData = { member_id: string; fields: Record<string, unknown>; award_synced_with?: string | null; rank_label?: string | null; rank_label_en?: string | null; rank_badge?: RankBadge | null; badge_set?: string | null };
+export type MemberData = { member_id: string; fields: Record<string, unknown>; award_synced_with?: string | null; rank_label?: string | null; rank_label_short?: string | null; rank_label_en?: string | null; rank_badge?: RankBadge | null; badge_set?: string | null };
 
 const parse = (s: string | null): unknown => {
   try {
@@ -116,6 +117,7 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
       if (wantRank) {
         const code = rankOf(out.rank);
         entry.rank_label = code ? ((rankLabels?.get("rank") ?? []).find((o) => o.value === code)?.label ?? null) : null;
+        entry.rank_label_short = shortRank(entry.rank_label);
         entry.rank_label_en = entry.rank_label ? rankEnglishName(code as string) : null;
         // 獎章樣式只有自己看得到（杜杜龍 2026-12-09，ADR 0049）：別人的獎章一律用預設版本；App 要用看的人自己選的版本時，拿 fields.rank 去對照看的人自己的 field-definitions。
         const set = rankBadges ? rankBadges.defaultSet : "";
