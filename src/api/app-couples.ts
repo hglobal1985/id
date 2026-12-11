@@ -1,0 +1,263 @@
+// 夫妻名單（杜杜龍 2026-12-11，ADR 0054）：
+//   · 管理：/v1/eligibility/assist/couples（列出、新增、修改、解除），只限超級管理員，用他在 App 內登入的會員 Token。
+//   · 讀取：GET /v1/couples/resolve?name=，App 的服務 Token，把自己存的單人名字換成夫妻的 display。
+import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
+import type { Context } from "hono";
+import type { AppBindings } from "../env";
+import type { Deps } from "../deps";
+import { errorBody, json, err } from "../errors";
+import { missingScope } from "./auth";
+import { rolesOf } from "../db/staff";
+import { getMember } from "../db/identity";
+import { auditStatement } from "../db/audit";
+import { resolveIssuer } from "../oidc/config";
+import { checkServiceToken } from "../db/service";
+import { allowed } from "../lib/ratelimit";
+import { unbindSpouse, type BindingRow } from "../db/spouse";
+import { notifyProfileChanged } from "../webhooks/notify";
+import { normTerm } from "../vocab/terms";
+import {
+  COUPLE_LIST_MAX,
+  DISPLAY_MAX,
+  NAME_MAX,
+  backfillCouples,
+  cleanName,
+  createCouple,
+  deleteCoupleStatements,
+  displayOf,
+  getCouple,
+  listCouples,
+  memberName,
+  resolveCouple,
+  rewriteForCouple,
+  toCouple,
+  updateCouple,
+  type Actor,
+  type Conflict,
+  type CoupleRow,
+} from "../db/couples";
+
+type C = Context<AppBindings>;
+const security = [{ bearer: [] }];
+const PersonSchema = z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).nullable().optional() }).strict();
+const CoupleSchema = z
+  .object({
+    couple_id: z.string(),
+    a: z.object({ name: z.string(), member_id: z.string().nullable() }),
+    b: z.object({ name: z.string(), member_id: z.string().nullable() }),
+    first: z.enum(["a", "b"]),
+    short_name: z.string().nullable(),
+    display: z.string(),
+    source: z.enum(["member_number", "manual"]),
+    updated_at: z.string(),
+  })
+  .openapi("Couple");
+const IdParam = z.object({ couple_id: z.string().max(64) });
+const RULES =
+  " `display` = `short_name`, otherwise the first person's name, `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give a short name). Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.";
+
+const listRoute = createRoute({
+  method: "get",
+  path: "/v1/eligibility/assist/couples",
+  tags: ["couples"],
+  summary: "The couple list (超級管理員 only, their member token in an App).",
+  description: "`q` matches both names and the short name. Ordered by display; `limit` 1–100 (default 50); `cursor` = the previous `next_cursor` (null = last page). Returns `{items: [{couple_id, a: {name, member_id}, b: {name, member_id}, first, short_name, display, source, updated_at}], next_cursor}`. `source` is member_number (two members sharing a member number bound themselves; added automatically) or manual.",
+  security,
+  request: { query: z.object({ q: z.string().max(60).optional(), limit: z.coerce.number().int().min(1).max(COUPLE_LIST_MAX).optional(), cursor: z.string().max(300).optional() }) },
+  responses: { 200: { description: "Couples", content: json(z.object({ items: z.array(CoupleSchema), next_cursor: z.string().nullable() })) }, 401: err("unauthenticated"), 403: err("forbidden"), 422: err("invalid_field") },
+});
+const createRoute_ = createRoute({
+  method: "post",
+  path: "/v1/eligibility/assist/couples",
+  tags: ["couples"],
+  summary: "Add a couple (超級管理員 only).",
+  description:
+    "Body `{a: {name, member_id?}, b: {name, member_id?}, first?: \"a\"|\"b\" (default a), short_name?}`. With a member_id the name defaults to that member's display name; someone not registered has only a name. Right after, saved 上手白金 and 上手鑽石 values equal to either name become the couple's display (會後會小組 is left alone), and the members' Apps get member.profile_changed." +
+    RULES,
+  security,
+  request: { body: { required: true, content: json(z.object({ a: PersonSchema, b: PersonSchema, first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional() }).strict()) } },
+  responses: { 201: { description: "Added", content: json(CoupleSchema) }, 401: err("unauthenticated"), 403: err("forbidden"), 404: err("not_found (member)"), 409: err("already_in_couple / duplicate_display"), 422: err("invalid_field") },
+});
+const patchRoute = createRoute({
+  method: "patch",
+  path: "/v1/eligibility/assist/couples/{couple_id}",
+  tags: ["couples"],
+  summary: "Change a couple: order, short name, names (超級管理員 only).",
+  description:
+    "Body (any of) `{first, short_name (null = remove, back to 甲&乙), a: {name}, b: {name}}`. When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later." +
+    RULES,
+  security,
+  request: { params: IdParam, body: { required: true, content: json(z.object({ first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), a: z.object({ name: z.string().max(200) }).strict().optional(), b: z.object({ name: z.string().max(200) }).strict().optional() }).strict()) } },
+  responses: { 200: { description: "Saved", content: json(CoupleSchema) }, 401: err("unauthenticated"), 403: err("forbidden"), 404: err("not_found"), 409: err("already_in_couple / duplicate_display"), 422: err("invalid_field") },
+});
+const deleteRoute = createRoute({
+  method: "delete",
+  path: "/v1/eligibility/assist/couples/{couple_id}",
+  tags: ["couples"],
+  summary: "Remove a couple from the list (超級管理員 only). Saved values stay as they are; later input is no longer converted.",
+  description: "For source member_number this is the spouse unbinding itself (the same as DELETE /v1/me/spouse: the member who started the binding gets a new random member number, both spouses get a notice). Audited.",
+  security,
+  request: { params: IdParam },
+  responses: { 200: { description: "Removed", content: json(z.object({ deleted: z.literal(true), unbound: z.boolean() })) }, 401: err("unauthenticated"), 403: err("forbidden"), 404: err("not_found") },
+});
+const resolveRoute = createRoute({
+  method: "get",
+  path: "/v1/couples/resolve",
+  tags: ["couples"],
+  summary: "The couple's display for a name (this App's service token): to turn single names an App stored itself into the couple's display.",
+  description: "`name` is a person's name or a display (current or earlier), matched ignoring surrounding spaces, full/half width and letter case. Returns `{display}`, or 404 when the name is in no couple. 120 calls a minute per App (429).",
+  security,
+  request: { query: z.object({ name: z.string().min(1).max(200) }) },
+  responses: { 200: { description: "Display", content: json(z.object({ display: z.string() })) }, 401: err("unauthenticated"), 404: err("not_found"), 429: err("rate_limited") },
+});
+
+export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
+  /** The caller must be a 超級管理員 signed in to an App; refusals are audited. */
+  async function admin(c: C, action: string): Promise<{ res: Response } | { actor: Actor & { actorId: string }; db: D1Database; rid: string }> {
+    const db = c.env.DB;
+    const auth = c.get("auth");
+    const rid = c.get("requestId");
+    c.header("cache-control", "no-store");
+    const refuse = async (reason: string, message: string) => {
+      await auditStatement(db, { actorType: "member", actorId: auth.memberId, action, result: "denied", appId: auth.appId ?? null, requestId: rid, detail: { reason } }, deps.now()).run();
+      return { res: c.json(errorBody("forbidden", message, rid), 403) };
+    };
+    if (!auth.appId) return refuse("not_an_app", "只有 App 內登入的會員可以使用");
+    const me = await getMember(db, auth.memberId);
+    if (!me || me.status !== "active") return refuse("inactive", "帳號不可用");
+    if (!(await rolesOf(db, auth.memberId)).includes("super_admin")) return refuse("no_permission", "只有超級管理員可以管理夫妻名單");
+    return { actor: { actorType: "staff", actorId: auth.memberId, appId: auth.appId, requestId: rid }, db, rid };
+  }
+  const bad = (c: C, field: string, reason: string, message: string) => c.json(errorBody("invalid_field", message, c.get("requestId"), { field_key: field, reason }), 422);
+  const conflict = (c: C, x: Conflict) =>
+    x.who === "display"
+      ? c.json(errorBody("duplicate_display", "另一對夫妻已經用這個顯示文字", c.get("requestId"), { couple_id: x.couple_id }), 409)
+      : c.json(errorBody("already_in_couple", `${x.who === "a" ? "第一位" : "第二位"}已經在另一對夫妻裡`, c.get("requestId"), { who: x.who, couple_id: x.couple_id }), 409);
+  const nameOk = (n: string) => n.length > 0 && [...n].length <= NAME_MAX;
+  const shortOf = (raw: string | null | undefined) => (raw == null ? null : cleanName(raw) || null);
+  async function notifyChanged(c: C, changed: Map<string, string[]>) {
+    for (const [m, fields] of changed) await notifyProfileChanged(c, deps, m, fields);
+  }
+
+  app.openapi(listRoute, async (c) => {
+    const denied = missingScope(c, ["amway.read"]);
+    if (denied) return denied as never;
+    const w = await admin(c, "couple.list");
+    if ("res" in w) return w.res as never;
+    await backfillCouples(w.db, deps.now(), 50);
+    const q = c.req.valid("query");
+    const r = await listCouples(w.db, q.q ?? "", q.limit ?? 50, q.cursor ?? null);
+    if (!r) return bad(c, "cursor", "format", "cursor 不正確") as never;
+    return c.json({ items: r.items.map(toCouple), next_cursor: r.next_cursor }, 200);
+  });
+
+  app.openapi(
+    createRoute_,
+    async (c) => {
+      const denied = missingScope(c, ["amway.read"]);
+      if (denied) return denied as never;
+      const w = await admin(c, "couple.create");
+      if ("res" in w) return w.res as never;
+      const now = deps.now();
+      const b = c.req.valid("json");
+      const people: { name: string; member_id: string | null }[] = [];
+      for (const [who, p] of [["a", b.a], ["b", b.b]] as const) {
+        let name = p.name != null ? cleanName(p.name) : "";
+        const mid = p.member_id ?? null;
+        if (mid) {
+          const n = await memberName(w.db, mid);
+          if (n === null) return c.json(errorBody("not_found", `找不到${who === "a" ? "第一位" : "第二位"}會員`, w.rid, { who }), 404) as never;
+          if (!name) name = n;
+        }
+        if (!nameOk(name)) return bad(c, `${who}.name`, name ? "too_long" : "required", name ? `名字最多 ${NAME_MAX} 字` : "請填寫名字") as never;
+        people.push({ name, member_id: mid });
+      }
+      const [pa, pb] = people as [{ name: string; member_id: string | null }, { name: string; member_id: string | null }];
+      if (normTerm(pa.name) === normTerm(pb.name) || (pa.member_id && pa.member_id === pb.member_id)) return bad(c, "b", "same_person", "兩位不能是同一個人") as never;
+      const shape = { a_name: pa.name, a_member_id: pa.member_id, b_name: pb.name, b_member_id: pb.member_id, first: b.first ?? ("a" as const), short_name: shortOf(b.short_name) };
+      if (shape.short_name && [...shape.short_name].length > DISPLAY_MAX) return bad(c, "short_name", "too_long", `簡稱最多 ${DISPLAY_MAX} 字`) as never;
+      if ([...displayOf(shape)].length > DISPLAY_MAX) return bad(c, "short_name", "display_too_long", `兩人名字合起來超過 ${DISPLAY_MAX} 字，請填寫簡稱`) as never;
+      const r = await createCouple(w.db, { ...shape, source: "manual", binding_id: null }, w.actor, now);
+      if (!r.ok) return conflict(c, r.conflict) as never;
+      await notifyChanged(c, await rewriteForCouple(w.db, r.couple.id, w.actor, now, { names: true }));
+      return c.json(toCouple(r.couple), 201);
+    },
+    (result, c) => (result.success ? undefined : (c.json(errorBody("invalid_field", "請求內容不正確", c.get("requestId"), { reason: "format" }), 422) as never)),
+  );
+
+  app.openapi(
+    patchRoute,
+    async (c) => {
+      const denied = missingScope(c, ["amway.read"]);
+      if (denied) return denied as never;
+      const w = await admin(c, "couple.update");
+      if ("res" in w) return w.res as never;
+      const now = deps.now();
+      const row = await getCouple(w.db, c.req.valid("param").couple_id);
+      if (!row) return c.json(errorBody("not_found", "找不到這對夫妻", w.rid), 404) as never;
+      const b = c.req.valid("json");
+      const next: Pick<CoupleRow, "a_name" | "a_member_id" | "b_name" | "b_member_id" | "first" | "short_name"> = {
+        a_name: b.a ? cleanName(b.a.name) : row.a_name,
+        a_member_id: row.a_member_id,
+        b_name: b.b ? cleanName(b.b.name) : row.b_name,
+        b_member_id: row.b_member_id,
+        first: b.first ?? row.first,
+        short_name: b.short_name === undefined ? row.short_name : shortOf(b.short_name),
+      };
+      for (const who of ["a", "b"] as const) {
+        const n = who === "a" ? next.a_name : next.b_name;
+        if (!nameOk(n)) return bad(c, `${who}.name`, n ? "too_long" : "required", n ? `名字最多 ${NAME_MAX} 字` : "請填寫名字") as never;
+      }
+      if (normTerm(next.a_name) === normTerm(next.b_name)) return bad(c, "b", "same_person", "兩位不能是同一個人") as never;
+      if (next.short_name && [...next.short_name].length > DISPLAY_MAX) return bad(c, "short_name", "too_long", `簡稱最多 ${DISPLAY_MAX} 字`) as never;
+      if ([...displayOf(next)].length > DISPLAY_MAX) return bad(c, "short_name", "display_too_long", `兩人名字合起來超過 ${DISPLAY_MAX} 字，請填寫簡稱`) as never;
+      const r = await updateCouple(w.db, row, next, w.actor, now);
+      if (!r.ok) return conflict(c, r.conflict) as never;
+      if (r.couple.display !== row.display || next.a_name !== row.a_name || next.b_name !== row.b_name) {
+        await notifyChanged(c, await rewriteForCouple(w.db, row.id, w.actor, now, { names: next.a_name !== row.a_name || next.b_name !== row.b_name }));
+      }
+      return c.json(toCouple(r.couple), 200);
+    },
+    (result, c) => (result.success ? undefined : (c.json(errorBody("invalid_field", "請求內容不正確", c.get("requestId"), { reason: "format" }), 422) as never)),
+  );
+
+  app.openapi(deleteRoute, async (c) => {
+    const denied = missingScope(c, ["amway.read"]);
+    if (denied) return denied as never;
+    const w = await admin(c, "couple.delete");
+    if ("res" in w) return w.res as never;
+    const now = deps.now();
+    const row = await getCouple(w.db, c.req.valid("param").couple_id);
+    if (!row) return c.json(errorBody("not_found", "找不到這對夫妻", w.rid), 404) as never;
+    const binding = row.binding_id
+      ? await w.db.prepare("SELECT id, initiator_id, partner_id, created_at FROM spouse_bindings WHERE id = ? AND ended_at IS NULL").bind(row.binding_id).first<BindingRow>()
+      : null;
+    if (binding) {
+      // 相同會員編號綁定的夫妻：解除＝現有的解除夫妻綁定（同一套後續處理；名單上的這一筆一起刪除）。
+      const starter = await getMember(w.db, binding.initiator_id);
+      await unbindSpouse(w.db, { memberId: binding.initiator_id, binding, fallbackCountry: starter?.registration_country ?? "TW", appId: w.actor.appId, requestId: w.rid, now, staffId: w.actor.actorId });
+    }
+    await w.db.batch([
+      ...deleteCoupleStatements(w.db, row.id),
+      auditStatement(w.db, { actorType: "staff", actorId: w.actor.actorId, action: "couple.delete", targetType: "couple", targetId: row.id, result: "success", appId: w.actor.appId, requestId: w.rid, detail: { source: row.source, unbound: binding ? "yes" : "no" } }, now),
+    ]);
+    return c.json({ deleted: true as const, unbound: !!binding }, 200);
+  });
+
+  app.openapi(resolveRoute, async (c) => {
+    c.header("cache-control", "no-store");
+    const rid = c.get("requestId");
+    const appId = await checkServiceToken(c.env, deps, resolveIssuer(c.env, c.req.url), c.req.header("authorization"));
+    if (!appId) {
+      c.header("www-authenticate", 'Bearer realm="hglobal-id"');
+      return c.json(errorBody("unauthenticated", "A valid service token is required", rid), 401) as never;
+    }
+    if (!(await allowed(c.env.RL_READ, `svc-couples:${appId}`))) {
+      c.header("retry-after", "60");
+      return c.json(errorBody("rate_limited", "Too many requests", rid, { retry_after: 60 }), 429) as never;
+    }
+    const display = await resolveCouple(c.env.DB, c.req.valid("query").name);
+    if (!display) return c.json(errorBody("not_found", "這個名字不在夫妻名單裡", rid), 404) as never;
+    return c.json({ display }, 200);
+  });
+}

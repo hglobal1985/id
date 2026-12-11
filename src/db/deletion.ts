@@ -5,6 +5,7 @@ import { epochSeconds, taipeiIso } from "../lib/time";
 import { auditStatement } from "./audit";
 import { enqueueStatements } from "./webhooks";
 import { getActiveBinding, unbindSpouse } from "./spouse";
+import { forgetMemberStatements } from "./couples";
 
 export type DeleteResult = "deleted" | "not_found" | "last_super_admin";
 
@@ -48,6 +49,8 @@ export async function deleteAccount(db: D1Database, memberId: string, now: Date,
     db.prepare("DELETE FROM member_avatars WHERE member_id = ?").bind(m),
     db.prepare("DELETE FROM social_links WHERE member_id = ?").bind(m),
     db.prepare("DELETE FROM member_badge_sets WHERE member_id = ?").bind(m),
+    // 夫妻名單：手動建立的那對只留名字，不再連到這個帳號（ADR 0054）
+    ...forgetMemberStatements(db, m),
     db.prepare("UPDATE login_sessions SET revoked_epoch = ? WHERE member_id = ? AND revoked_epoch IS NULL").bind(t, m),
     db.prepare("UPDATE oauth_refresh_tokens SET revoked_epoch = ? WHERE member_id = ? AND revoked_epoch IS NULL").bind(t, m),
     db.prepare("UPDATE app_sessions SET revoked_epoch = ?, revoke_reason = 'deleted' WHERE member_id = ? AND revoked_epoch IS NULL").bind(t, m),

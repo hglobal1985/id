@@ -1,3 +1,4 @@
+import { backfillCouples } from "./db/couples";
 import { createApp } from "./app";
 import type { Env } from "./env";
 import { runCleanup } from "./jobs/cleanup";
@@ -21,6 +22,8 @@ export default {
         console.log(JSON.stringify({ job: "webhooks", delivered: r.delivered, retried: r.retried, failed: r.failed, paused: r.paused }));
       }),
     );
+    // 夫妻名單：已綁定、還沒進名單的夫妻補建進去（ADR 0054；沒有就只跑一個查詢）。
+    ctx.waitUntil(backfillCouples(env.DB, now).then((n) => { if (n) console.log(JSON.stringify({ job: "couples_backfill", added: n })); }, () => console.log(JSON.stringify({ job: "couples_backfill", error: true }))));
     ctx.waitUntil(requeueUnreviewed(env.DB, now).then((n) => { if (n) console.log(JSON.stringify({ job: "requeue", requeued: n })); }, () => undefined));
     ctx.waitUntil(moveAvatarsToR2(env.DB, env.FILES).then(
         (r) => { if (r.moved || r.failed.length) console.log(JSON.stringify({ job: "avatars_to_r2", moved: r.moved, failed: r.failed })); },

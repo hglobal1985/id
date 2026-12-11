@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-11.1";
-export const HANDOFF_UPDATED = "2026-12-11 22:30（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-11.2";
+export const HANDOFF_UPDATED = "2026-12-11 23:30（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -219,6 +219,15 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 範圍：誤觸會造成大損失的動作——重新產生或撤銷金鑰、永久刪除資料或檔案、還原資料、整批刪除或重壓、刪除帳號、影響全體使用者的設定。一般的單筆刪除（刪一則留言、從清單移除）維持一般確認即可。",
     "   - 永久規定（杜杜龍 2026-11-28）：全生態系統取消「為了安全再要求重新登入 Google（二次登入）」的做法，包含會員刪除帳號；新增功能不要再加這類要求，一律改用輸入 ok。",
     "   - 做法：確認面板多一個輸入框，使用者手動輸入「ok」（不分大小寫、去前後空白）後「確定」鈕才能按，沒輸入前確定鈕是停用的；不可用瀏覽器內建對話框（confirm／alert）；面板要在手機上不被鍵盤遮住。新增高度危險功能時一定要套用。",
+    "21. 夫妻名單與上手欄位顯示夫妻二人（平台功能，杜杜龍 2026-12-11，2026-12-11.2 新增；所有有上手白金、上手鑽石、會後會小組白金領導人欄位的 App 都要照做，管理頁由行動大學做）：",
+    "   - 夫妻名單全平台共用一份，存在中央。每對一筆：couple_id、a 與 b（{name, member_id}：名字必填，已註冊會員才有 member_id，否則 null）、first（\"a\" 或 \"b\"，哪一位排前面）、short_name（自訂簡稱，最多 50 字，可空白）、display（實際顯示的文字：有 short_name 用 short_name，否則「排前面的名字&排後面的名字」，半形 & 不加空格，最多 50 字）、source（member_number＝兩個會員填相同會員編號而綁定的，自動加入；manual＝管理頁手動建立）、updated_at。一個人（同一個 member_id 或同一個名字）同時只能在一對夫妻裡。",
+    "   - 中央在所有寫入路徑自動套用（會員自己改 PUT /v1/me/amway/fields/<欄位>、窗口代改 PUT /v1/eligibility/members/<member_id>/profile、中央網站的編輯畫面），**App 不用自己轉換**：上手白金 upline_platinum、上手鑽石 upline_diamond 強制——輸入的值等於某對夫妻任一人的名字、或該對目前或以前的 display，一律存成目前的 display（例如輸入「王小明」存「王小明&李小美」）；會後會小組白金領導人 after_meeting_group 不強制——輸入單人名字就存單人，輸入或選了夫妻的 display（含舊的）就存目前的 display。比對忽略前後空白、全形半形與英文大小寫。存檔回傳的 value 是實際存的值，畫面請用回傳值更新。",
+    "   - 關聯詞建議：GET /v1/amway/field-definitions 的這三個欄位多了 couple_mode（upline_platinum、upline_diamond 是 \"force\"，after_meeting_group 是 \"optional\"，其他欄位沒有這個屬性）。App 呼叫 GET /v1/vocab/suggestions 時照欄位定義帶 &couple=<couple_mode>，不要寫死：force＝夫妻裡的人只顯示夫妻的 display、不顯示單人；optional＝單人名字和夫妻的 display 都顯示，讓會員自己選；沒帶 couple 時當作 optional。member_suggestions 在 force 時也換成 display。",
+    "   - 夫妻的 display 改變（換順序、改簡稱、改名字）時，所有會員存的上手白金、上手鑽石、會後會小組裡等於舊 display 的值，中央自動改成新 display（單人名字不動），並送 member.profile_changed；建立一對夫妻時，上手白金、上手鑽石裡等於兩人任一名字的值也自動改成 display（會後會不動）。解除夫妻：已經存好的值不動，之後新輸入不再轉換。之前已用相同會員編號綁定的夫妻，中央已自動補建進名單。",
+    `   - 管理（只限超級管理員，用他在 App 內登入的會員 Token，scope 要有 amway.read；其他人回 403）：(1) GET ${origin}/v1/eligibility/assist/couples?q=&limit=&cursor=，q 比對兩人名字與簡稱，limit 1～100（預設 50），依 display 排序，回 {items:[{couple_id, a:{name, member_id}, b:{name, member_id}, first, short_name, display, source, updated_at}], next_cursor}（null＝最後一頁）；(2) POST 同網址新增，body {a:{name, member_id?}, b:{name, member_id?}, first?:"a"|"b"（預設 a）, short_name?}，有 member_id 時 name 可省略，預設用該會員的顯示名稱，回 201 與這一筆；(3) PATCH .../couples/<couple_id>，body 可帶 first、short_name（null＝清除，改回「甲&乙」）、a:{name}、b:{name}；(4) DELETE .../couples/<couple_id>，回 {deleted:true, unbound}，source 是 member_number 的那種，解除＝等同會員自己按「解除夫妻綁定」（發起綁定的人換新的隨機會員編號、兩人都收到通知），unbound 為 true。`,
+    "   - 錯誤格式照中央一貫的 {error:{code,message,request_id,details}}：同一個人已在另一對夫妻裡回 409 already_in_couple（details.who 是 \"a\" 或 \"b\"、details.couple_id 是那一對）；display 和另一對相同回 409 duplicate_display；名字空白或太長回 422 invalid_field（details.field_key 例如 \"a.name\"）；兩人名字合起來超過 50 字又沒有簡稱回 422（field_key \"short_name\"、reason \"display_too_long\"）；兩位是同一人回 422 reason \"same_person\"；找不到回 404。新增、修改、解除與自動改值都記稽核。管理頁的「解除」是高度危險動作，要照三、20 打字輸入 ok。",
+    `   - 讀取（顯示用）：members/lookup 照舊回會員存的文字（已經是 display），App 不用另外轉換。App 自己存的舊資料（例如課程上台者的上手）要把單人名字換成夫妻 display 時，用服務 Token 呼叫 GET ${origin}/v1/couples/resolve?name=<名字>，回 {"display":"…"}，不在任何一對夫妻裡回 404；名字也可以是舊的 display。每個 App 每分鐘 120 次（429）。結果可以快取最多 10 分鐘。`,
+    "   - 不變：members/lookup、assist/member、resolve-code（相同編號的夫妻回兩位）、/v1/me/spouse 的格式都沒有改。",
     "",
     "## 四、規則",
     "- 不要自行改用原生 Google 登入或舊的 OIDC（/oauth/authorize）流程；這款 App 不需要也不應持有 client secret。如果現有程式或 Worker 設定裡還有 HGLOBAL_ID_CLIENT_SECRET 之類的機密，改用本指令的登入方式後就不再讀取它，並回報杜杜龍（移除機密需要杜杜龍核准，不要自己刪）。",
@@ -304,7 +313,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "66. 獎章本身一樣寬（2026-12-09.15，三、13）：檢查：(1) badge 多了 plate_width（獎章本身沿斜邊的真實寬度）與 plate_display（這套樣式要顯示多寬：實拍版 34、平面版 34、2016 版 58，以基準寬 48 換算）；(2) 縮放比例改成 s = (plate_display × B ÷ 48) ÷ plate_width，不再是「外框寬度一樣 W」（第 65 項的寬度規則由這項取代，置中、不切掉、同一個 B 照舊）；(3) 高度上限 80 × B ÷ 48，超過等比例縮小；(4) 欄位寬 60 × B ÷ 48，獎章在欄位裡上下左右置中、整排同一條中線；(5) 兩個數字都照讀中央，不要自己量或寫死。",
     "67. 獎章完整顯示含陰影（2026-12-09.16，三、13）：檢查：(1) 獎章外框和外層（卡片、清單列、欄位）都沒有 overflow hidden；(2) 平面版右下、實拍版左下的陰影完整看得到，不像被裁切；(3) 大小、置中、整排中線和改之前一樣（排版仍只算本體），要預留陰影空間時用 badge.full_left／full_top／full_right／full_bottom 算；(4) 獎章那一層 pointer-events none，旁邊的按鈕、整列點擊都正常；(5) 顯示寬度改成實拍版 34、平面版 34、2016 版 58（照讀 plate_display，不寫死），欄位寬 60 × B ÷ 48。",
     "68. 2026-12-11.1：guest-profiles 已取消，各 App 不需處理（杜杜龍 2026-12-11 更正：還沒註冊會員的上台者等資料只存在各 App 自己這邊，不存進中央；原本的 /v1/apps/<app_id>/guest-profiles 網址已移除）。這個版本沒有其他變動，已符合 2026-12-09.16 的 App 直接回報 2026-12-11.1 即可。",
-    "69. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "69. 夫妻名單與上手欄位顯示夫妻二人（2026-12-11.2，三、21）：檢查：(1) 上手白金、上手鑽石、會後會小組的建議清單照 field-definitions 的 couple_mode 帶 &couple=force 或 &couple=optional，不寫死；(2) 存檔後用回傳的 value 更新畫面（中央可能已把單人名字換成夫妻的 display），App 不自己轉換；(3) 顯示會員的上手照舊用 members/lookup 的值；App 自己存的舊上手名字（例如上台者資料）用 GET /v1/couples/resolve 換成 display；(4) 做管理頁的 App（行動大學）：只給超級管理員，列出、新增、修改（換順序、簡稱、名字）、解除用 /v1/eligibility/assist/couples；解除要打字輸入 ok；顯示 409 already_in_couple、duplicate_display 與 422 的中文訊息。沒有上手欄位的 App 回報「不適用」。",
+    "70. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }

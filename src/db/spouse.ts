@@ -4,6 +4,7 @@ import { taipeiIso } from "../lib/time";
 import { auditStatement } from "./audit";
 import { newRandomNumber, readNumbers, replaceNumbersStatements } from "./member-numbers";
 import { whoGetsNewNumber, type MemberNumberEntry } from "../profile/member-number";
+import { deleteBindingCoupleStatements } from "./couples";
 
 export interface BindingRow {
   id: string;
@@ -66,19 +67,23 @@ export async function bindSpouses(
  */
 export async function unbindSpouse(
   db: D1Database,
-  p: { memberId: string; binding: BindingRow; fallbackCountry: string; appId: string | null; requestId: string; now: Date },
+  p: { memberId: string; binding: BindingRow; fallbackCountry: string; appId: string | null; requestId: string; now: Date; staffId?: string },
 ): Promise<{ renumbered: string; number: MemberNumberEntry }> {
   const renumbered = whoGetsNewNumber(p.binding);
   const current = await readNumbers(db, renumbered);
   const entry = await newRandomNumber(db, current[0]?.country ?? p.fallbackCountry);
   const ts = taipeiIso(p.now);
   const other = otherSide(p.binding, p.memberId);
+  // A 超級管理員 ending it from the couple list (ADR 0054): both spouses are told; otherwise the other one.
+  const told = p.staffId ? [p.binding.initiator_id, p.binding.partner_id] : [other];
   await db.batch([
-    db.prepare("UPDATE spouse_bindings SET ended_at = ?, ended_by = ? WHERE id = ? AND ended_at IS NULL").bind(ts, p.memberId, p.binding.id),
+    db.prepare("UPDATE spouse_bindings SET ended_at = ?, ended_by = ? WHERE id = ? AND ended_at IS NULL").bind(ts, p.staffId ?? p.memberId, p.binding.id),
     db.prepare("DELETE FROM spouse_members WHERE binding_id = ?").bind(p.binding.id),
     ...replaceNumbersStatements(db, renumbered, [entry], p.now),
-    notificationStatement(db, other, "spouse.unbound", { binding_id: p.binding.id }, p.now),
-    auditStatement(db, { actorType: "member", actorId: p.memberId, action: "spouse.unbind", targetType: "member", targetId: other, result: "success", appId: p.appId, requestId: p.requestId, detail: { binding_id: p.binding.id } }, p.now),
+    ...told.map((m) => notificationStatement(db, m, "spouse.unbound", { binding_id: p.binding.id }, p.now)),
+    // The couple leaves the couple list; values already saved in upline fields stay as they are.
+    ...deleteBindingCoupleStatements(db, p.binding.id),
+    auditStatement(db, { actorType: p.staffId ? "staff" : "member", actorId: p.staffId ?? p.memberId, action: "spouse.unbind", targetType: "member", targetId: other, result: "success", appId: p.appId, requestId: p.requestId, detail: { binding_id: p.binding.id } }, p.now),
     auditStatement(db, { actorType: "system", action: "member_number.assign", targetType: "member", targetId: renumbered, result: "success", requestId: p.requestId, detail: { reason: "spouse_unbind" } }, p.now),
   ]);
   return { renumbered, number: entry };
