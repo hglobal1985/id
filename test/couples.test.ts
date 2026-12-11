@@ -298,6 +298,10 @@ describe("couple list", () => {
       seen.push({ url, auth: new Headers(init?.headers).get("authorization") });
       return new Response(JSON.stringify({ items: [{ name: "王小芳", note: "上台者" }, { name: "王大同", note: "上台者" }, { name: 5 }] }), { headers: { "content-type": "application/json" } });
     }) as typeof fetch;
+    const nick = await person("n", "Amy");
+    db.raw.prepare("INSERT INTO profile_field_values (member_id, field_key, value, updated_at) VALUES (?, 'legal_name', ?, 'x')").run(nick, JSON.stringify("林美君"));
+    const full = await suggestPeople(db, withKey, "美君", now, (async () => new Response("{}")) as unknown as typeof fetch);
+    expect(full.find((i) => i.member_id === nick)).toMatchObject({ name: "林美君", note: "暱稱 Amy" }); // 全名，不是暱稱
     const items = await suggestPeople(db, withKey, "王", now, fetcher);
     expect(seen).toEqual([{ url: "https://learn.example.com/people?q=%E7%8E%8B&limit=10", auth: `Bearer ${secret}` }]);
     expect(items.map((i) => [i.name, i.kind, i.source])).toEqual([

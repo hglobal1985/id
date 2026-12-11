@@ -9,7 +9,6 @@ import { auditStatement } from "./audit";
 import { bridgeVersion } from "./webhooks";
 import { deriveBridgeSecret } from "../webhooks/events";
 import { memberBriefs } from "./member-bulk";
-import { searchMemberIds } from "./member-scope";
 import { listApps } from "./apps";
 import { cleanName, NAME_MAX } from "./couples";
 import { normTerm } from "../vocab/terms";
@@ -117,7 +116,14 @@ export async function suggestPeople(db: D1Database, env: Env, q: string, now: Da
   const needle = cleanName(q).slice(0, 60);
   const secret = env.WEBHOOK_SIGNING_KEY ? await deriveBridgeSecret(env.WEBHOOK_SIGNING_KEY, await bridgeVersion(db)) : null;
   const [memberIds, guests, sources, apps] = await Promise.all([
-    searchMemberIds(db, { all: true, hglobal: false, center: null, labels: [] }, { q: needle || undefined, limit: PEOPLE_PER_SOURCE }),
+    // 會員依顯示名稱或本名（全名）比對（杜杜龍 2026-12-11：關聯詞顯示全名，不是暱稱）。
+    db
+      .prepare(
+        `SELECT m.id AS id FROM members m WHERE m.status = 'active'${needle ? ` AND (m.display_name LIKE ?1 ESCAPE '\\' OR EXISTS (SELECT 1 FROM profile_field_values v WHERE v.member_id = m.id AND v.field_key IN ('display_name', 'legal_name') AND v.value LIKE ?1 ESCAPE '\\'))` : ""} ORDER BY m.created_at DESC, m.id LIMIT ${PEOPLE_PER_SOURCE}`,
+      )
+      .bind(...(needle ? [`%${likeEscape(needle)}%`] : []))
+      .all<{ id: string }>()
+      .then((x) => ({ ids: (x.results ?? []).map((y) => y.id) })),
     db
       .prepare(
         `SELECT name FROM (SELECT a_name AS name FROM couples WHERE a_member_id IS NULL UNION ALL SELECT b_name AS name FROM couples WHERE b_member_id IS NULL)
@@ -132,7 +138,20 @@ export async function suggestPeople(db: D1Database, env: Env, q: string, now: Da
   const asked = await Promise.all((sources?.results ?? []).map(async (s) => ({ s, r: await askApp(s.url, secret!, needle, fetcher) })));
 
   const ids = memberIds.ids;
-  const [briefs, ladder] = await Promise.all([memberBriefs(db, ids), db.prepare("SELECT value, label FROM amway_options WHERE field_key = 'rank'").all<{ value: string; label: string }>()]);
+  const [briefs, ladder, legals] = await Promise.all([
+    memberBriefs(db, ids),
+    db.prepare("SELECT value, label FROM amway_options WHERE field_key = 'rank'").all<{ value: string; label: string }>(),
+    ids.length ? db.prepare(`SELECT member_id, value FROM profile_field_values WHERE field_key = 'legal_name' AND member_id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<{ member_id: string; value: string }>() : Promise.resolve({ results: [] as { member_id: string; value: string }[] }),
+  ]);
+  const legal = new Map<string, string>();
+  for (const x of legals.results ?? []) {
+    try {
+      const v = JSON.parse(x.value) as unknown;
+      if (typeof v === "string" && v.trim()) legal.set(x.member_id, cleanName(v));
+    } catch {
+      /* skip */
+    }
+  }
   const rankLabel = new Map((ladder.results ?? []).map((r) => [r.value, r.label]));
   const out: PersonSuggestion[] = [];
   for (const id of ids) {
@@ -140,7 +159,8 @@ export async function suggestPeople(db: D1Database, env: Env, q: string, now: Da
     if (!b?.member || b.member.status !== "active") continue;
     const rank = text(b.amway.get("rank")?.value ?? null);
     out.push({
-      name: b.display_name ?? "會員",
+      // 全名（本名）優先；沒填本名才用顯示名稱。暱稱和全名不同時放在 note。
+      name: legal.get(id) ?? b.display_name ?? "會員",
       member_id: id,
       kind: "member",
       source: "central",
@@ -148,7 +168,7 @@ export async function suggestPeople(db: D1Database, env: Env, q: string, now: Da
       rank_label: rank ? (rankLabel.get(rank) ?? rank) : null,
       center: text(b.amway.get("education_center")?.value ?? null),
       avatar_url: b.member.avatar_url ?? null,
-      note: null,
+      note: legal.has(id) && b.display_name && cleanName(b.display_name) !== legal.get(id) ? [...`暱稱 ${b.display_name}`].slice(0, 30).join("") : null,
       couple: null,
     });
   }
