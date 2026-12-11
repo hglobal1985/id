@@ -1,6 +1,7 @@
 // 夫妻名字關聯詞（杜杜龍 2026-12-11，ADR 0056）：綁定夫妻時，名字欄位一打字就列出三種人——
 //   1. 已註冊會員（中央）：帶 member_id、獎銜、中心、頭像，選了就連到會員帳號；
-//   2. 夫妻名單上還沒註冊的人（中央 couples 只存名字）；
+//   2. 非會員人名簿（中央 people，ADR 0058）：帶 person_id、獎銜、中心，選了就連到人名簿上的這個人（名字或其他寫法都比對）；
+//   2b. 夫妻名單上還沒註冊、也不在人名簿的人（只有名字）；
 //   3. 各 App 自己保存的未註冊人名（例如行動大學的未註冊上台者）：資料不存中央，中央用全體平台共用金鑰
 //      當場呼叫該 App 登記的人名網址（app_people_sources），結果只在這次回應裡用，不保存、不寫日誌。
 import type { Env } from "../env";
@@ -22,6 +23,8 @@ export interface PersonSuggestion {
   name: string;
   /** 已註冊會員才有。 */
   member_id: string | null;
+  /** 非會員人名簿上的人才有（ADR 0058）。 */
+  person_id: string | null;
   /** member＝已註冊會員；guest＝還沒註冊（只有名字）。 */
   kind: "member" | "guest";
   /** central＝中央（會員或夫妻名單），否則是提供這個名字的 App 的 app_id。 */
@@ -115,7 +118,7 @@ const text = (v: unknown) => (typeof v === "string" ? v : v && typeof v === "obj
 export async function suggestPeople(db: D1Database, env: Env, q: string, now: Date, fetcher: typeof fetch = fetch): Promise<PersonSuggestion[]> {
   const needle = cleanName(q).slice(0, 60);
   const secret = env.WEBHOOK_SIGNING_KEY ? await deriveBridgeSecret(env.WEBHOOK_SIGNING_KEY, await bridgeVersion(db)) : null;
-  const [memberIds, guests, sources, apps] = await Promise.all([
+  const [memberIds, guests, sources, apps, registry] = await Promise.all([
     // 會員依顯示名稱或本名（全名）比對（杜杜龍 2026-12-11：關聯詞顯示全名，不是暱稱）。
     db
       .prepare(
@@ -133,6 +136,13 @@ export async function suggestPeople(db: D1Database, env: Env, q: string, now: Da
       .all<{ name: string }>(),
     secret ? db.prepare("SELECT app_id, url, updated_at FROM app_people_sources ORDER BY app_id").all<PeopleSource>() : Promise.resolve(null),
     listApps(db, now),
+    // 非會員人名簿：名字、本名、其他寫法都比對。
+    db
+      .prepare(
+        `SELECT p.id AS id, p.display_name AS name, p.rank AS rank, p.education_center AS center, p.aliases AS aliases FROM people p WHERE p.merged_into IS NULL${needle ? " AND (p.display_name LIKE ?1 ESCAPE '\\' OR p.legal_name LIKE ?1 ESCAPE '\\' OR p.aliases LIKE ?1 ESCAPE '\\')" : ""} ORDER BY p.updated_at DESC, p.id LIMIT ${PEOPLE_PER_SOURCE}`,
+      )
+      .bind(...(needle ? [`%${likeEscape(needle)}%`] : []))
+      .all<{ id: string; name: string; rank: string | null; center: string | null; aliases: string }>(),
   ]);
   const appName = new Map(apps.apps.map((a) => [a.app_id, a.name]));
   const asked = await Promise.all((sources?.results ?? []).map(async (s) => ({ s, r: await askApp(s.url, secret!, needle, fetcher) })));
@@ -162,6 +172,7 @@ export async function suggestPeople(db: D1Database, env: Env, q: string, now: Da
       // 全名（本名）優先；沒填本名才用顯示名稱。暱稱和全名不同時放在 note。
       name: legal.get(id) ?? b.display_name ?? "會員",
       member_id: id,
+      person_id: null,
       kind: "member",
       source: "central",
       source_label: "會員",
@@ -173,17 +184,51 @@ export async function suggestPeople(db: D1Database, env: Env, q: string, now: Da
     });
   }
   const seen = new Set<string>();
+  // 人名簿上的人先列，他的名字與其他寫法都不再重複出現在後面的來源。
+  for (const p of registry.results ?? []) {
+    let aliases: string[] = [];
+    try {
+      const a = JSON.parse(p.aliases || "[]") as unknown;
+      if (Array.isArray(a)) aliases = a.filter((x): x is string => typeof x === "string");
+    } catch {
+      /* none */
+    }
+    for (const n of [p.name, ...aliases]) seen.add(normTerm(n));
+    out.push({
+      name: p.name,
+      member_id: null,
+      person_id: p.id,
+      kind: "guest",
+      source: "central",
+      source_label: "人名簿",
+      rank_label: p.rank ? (rankLabel.get(p.rank) ?? p.rank) : null,
+      center: p.center,
+      avatar_url: null,
+      note: aliases.length ? [...`也寫作 ${aliases.join("、")}`].slice(0, 30).join("") : null,
+      couple: null,
+    });
+  }
   const guest = (name: string, source: string, label: string, note: string | null) => {
     const k = normTerm(name);
     if (!k || seen.has(k)) return;
     seen.add(k);
-    out.push({ name, member_id: null, kind: "guest", source, source_label: label, rank_label: null, center: null, avatar_url: null, note, couple: null });
+    out.push({ name, member_id: null, person_id: null, kind: "guest", source, source_label: label, rank_label: null, center: null, avatar_url: null, note, couple: null });
   };
   for (const g of guests.results ?? []) guest(g.name, "central", "夫妻名單", null);
   for (const { s, r } of asked) for (const p of r.people) guest(p.name, s.app_id, appName.get(s.app_id) ?? s.app_id, p.note);
 
   const keyOf = (p: PersonSuggestion) => (p.member_id ? "m:" + p.member_id : "n:" + normTerm(p.name));
+  // 人名簿上的人連在哪一對夫妻（couple_keys 只有名字鍵；連結記在 couples.a_person_id／b_person_id）。
+  const pids = out.filter((p) => p.person_id).map((p) => p.person_id!);
+  const byPerson = new Map<string, { couple_id: string; display: string }>();
+  if (pids.length) {
+    const r = await db
+      .prepare(`SELECT id, display, a_person_id, b_person_id FROM couples WHERE a_person_id IN (${pids.map(() => "?").join(",")}) OR b_person_id IN (${pids.map(() => "?").join(",")})`)
+      .bind(...pids, ...pids)
+      .all<{ id: string; display: string; a_person_id: string | null; b_person_id: string | null }>();
+    for (const x of r.results ?? []) for (const pid of [x.a_person_id, x.b_person_id]) if (pid) byPerson.set(pid, { couple_id: x.id, display: x.display });
+  }
   const couples = await coupleOfKeys(db, [...new Set(out.map(keyOf))]);
-  for (const p of out) p.couple = couples.get(keyOf(p)) ?? null;
+  for (const p of out) p.couple = (p.person_id ? byPerson.get(p.person_id) : undefined) ?? couples.get(keyOf(p)) ?? null;
   return out;
 }

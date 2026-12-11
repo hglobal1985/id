@@ -15,6 +15,7 @@ import { registerAmwayRoutes } from "./api/amway";
 import { registerEligibilityRoutes } from "./api/eligibility";
 import { registerAdminRoutes } from "./api/admin";
 import { registerCoupleOfficeRoutes } from "./api/app-couples";
+import { registerPeopleOfficeRoutes, registerPeopleRoutes } from "./api/people";
 import { registerDeletionRoutes } from "./api/deletion";
 import { registerSiteRoutes } from "./web/site";
 import { registerAppAuthRoutes } from "./api/app-auth";
@@ -113,6 +114,7 @@ export function createApp(overrides: Partial<Deps> = {}) {
   registerEligibilityRoutes(app, deps);
   registerAdminRoutes(app, deps);
   registerCoupleOfficeRoutes(app, deps); // after the /v1/admin/* sign-in check
+  registerPeopleOfficeRoutes(app, deps); // 非會員人名簿（ADR 0058）
   registerSocialRoutes(app, deps);
   registerDeletionRoutes(app, deps);
   registerAppAuthRoutes(app, deps);
@@ -120,6 +122,7 @@ export function createApp(overrides: Partial<Deps> = {}) {
   registerAppRoutes(app, deps);
   registerEcoFeatureRoutes(app, deps);
   registerPlatformRoutes(app, deps);
+  registerPeopleRoutes(app, deps);
   registerPasskeyRoutes(app, deps);
 
   // Last: the public profile route matches /<member number>.

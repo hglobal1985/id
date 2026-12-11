@@ -355,17 +355,26 @@ export async function decideReview(db: D1Database, requestId: string, decision: 
 
 /** Reviewer adjusts one of the six fields directly: treated as approved, audited, member notified. */
 export async function staffAdjust(db: D1Database, memberId: string, key: string, value: AmwayValue, staffId: string, ctx: Ctx): Promise<string[]> {
+  const r = await staffAdjustStatements(db, memberId, key, value, staffId, ctx);
+  await db.batch(r.stmts);
+  return r.holders;
+}
+
+/** The statements of staffAdjust, for a caller that saves several things in one transaction (人名簿綁定會員, ADR 0058). */
+export async function staffAdjustStatements(db: D1Database, memberId: string, key: string, value: AmwayValue, staffId: string, ctx: Ctx): Promise<{ stmts: D1PreparedStatement[]; holders: string[] }> {
   value = (await coupleValue(db, key, value)) as AmwayValue; // 上手欄位跟著夫妻名單（ADR 0054）
   const ts = taipeiIso(ctx.now);
   const holders = key === "rank" ? await rankHolders(db, memberId) : [memberId];
-  await db.batch([
-    ...holders.map((h) => supersedePending(db, h, key, ts)),
-    ...holders.map((h) => upsertRow(db, h, key, { value, pending_value: null, status: "approved", value_approved: true }, ts, staffId)),
-    notificationStatement(db, memberId, "amway.review.adjusted", { field_key: key }, ctx.now),
-    auditStatement(db, { actorType: "staff", actorId: staffId, action: "amway.review.adjust", targetType: "member", targetId: memberId, result: "success", requestId: ctx.requestId, detail: { field_key: key } }, ctx.now),
-    ...(key === "rank" ? await rankSyncStatements(db, holders, memberId, value, ctx) : []),
-  ]);
-  return holders;
+  return {
+    holders,
+    stmts: [
+      ...holders.map((h) => supersedePending(db, h, key, ts)),
+      ...holders.map((h) => upsertRow(db, h, key, { value, pending_value: null, status: "approved", value_approved: true }, ts, staffId)),
+      notificationStatement(db, memberId, "amway.review.adjusted", { field_key: key }, ctx.now),
+      auditStatement(db, { actorType: "staff", actorId: staffId, action: "amway.review.adjust", targetType: "member", targetId: memberId, result: "success", requestId: ctx.requestId, detail: { field_key: key } }, ctx.now),
+      ...(key === "rank" ? await rankSyncStatements(db, holders, memberId, value, ctx) : []),
+    ],
+  };
 }
 
 /** On spouse binding the couple starts sharing one rank: the higher effective rank (ladder order) wins. */
