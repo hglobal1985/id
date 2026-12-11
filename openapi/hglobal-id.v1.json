@@ -720,7 +720,15 @@
                   "string",
                   "null"
                 ],
-                "description": "Shared reviewed rank label, or null"
+                "description": "The spouse's reviewed rank label (the same as mine with rank_mode shared), or null"
+              },
+              "rank_mode": {
+                "type": "string",
+                "enum": [
+                  "shared",
+                  "separate"
+                ],
+                "description": "shared = 共用獎銜 (always the same rank); separate = 各自維持 (ADR 0057)"
               },
               "bound_at": {
                 "type": "string"
@@ -733,6 +741,7 @@
               "display_name",
               "avatar_url",
               "rank",
+              "rank_mode",
               "bound_at",
               "bound_by_me"
             ]
@@ -1022,12 +1031,27 @@
                   "string",
                   "null"
                 ]
+              },
+              "rank": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "shared: the couple's rank; separate: this person's own (a member's reviewed rank, or the rank kept for someone not registered)"
+              },
+              "rank_label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
               "name",
               "member_id",
-              "short"
+              "short",
+              "rank",
+              "rank_label"
             ]
           },
           "b": {
@@ -1047,13 +1071,46 @@
                   "string",
                   "null"
                 ]
+              },
+              "rank": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "shared: the couple's rank; separate: this person's own (a member's reviewed rank, or the rank kept for someone not registered)"
+              },
+              "rank_label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
               "name",
               "member_id",
-              "short"
+              "short",
+              "rank",
+              "rank_label"
             ]
+          },
+          "rank_mode": {
+            "type": "string",
+            "enum": [
+              "shared",
+              "separate"
+            ]
+          },
+          "rank_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "shared: the couple's rank label; separate: null (see a.rank_label / b.rank_label)"
+          },
+          "label": {
+            "type": "string",
+            "description": "What to show for the couple (ADR 0057): shared = display; separate = each shown name with the rank in brackets, 「曾采婕（執行專才鑽石）&陳泰榮（翡翠）」. Never stored in upline fields (those keep display)."
           },
           "first": {
             "type": "string",
@@ -1087,6 +1144,9 @@
           "rank",
           "a",
           "b",
+          "rank_mode",
+          "rank_label",
+          "label",
           "first",
           "short_name",
           "display",
@@ -3094,6 +3154,7 @@
             "bearer": []
           }
         ],
+        "description": "Ask the member first (杜杜龍 2026-12-11, ADR 0057): 「夫妻共用一個獎銜」(rank_mode shared: from now on both always have the same rank; the higher one is taken now) or 「各自維持自己的獎銜」(separate: nothing changes; the couple shows each name with （獎銜）). Default shared (older Apps).",
         "requestBody": {
           "required": true,
           "content": {
@@ -3104,6 +3165,13 @@
                   "candidate_id": {
                     "type": "string",
                     "maxLength": 64
+                  },
+                  "rank_mode": {
+                    "type": "string",
+                    "enum": [
+                      "shared",
+                      "separate"
+                    ]
                   }
                 },
                 "required": [
@@ -3156,6 +3224,81 @@
           },
           "409": {
             "description": "spouse_already_bound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "spouse"
+        ],
+        "summary": "Change 共用獎銜 / 各自維持 later (ADR 0057). separate → shared: both take the higher of the two ranks now (both Apps get member.profile_changed).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "rank_mode": {
+                    "type": "string",
+                    "enum": [
+                      "shared",
+                      "separate"
+                    ]
+                  }
+                },
+                "required": [
+                  "rank_mode"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Spouse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found (not bound)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5564,7 +5707,7 @@
           "couples"
         ],
         "summary": "Add a couple (超級管理員 only, their member token in an App).",
-        "description": "Body `{a: {name, member_id?}, b: {name, member_id?}, first?: \"a\"|\"b\" (default a), short_name?}`. With a member_id the name defaults to that member's display name; someone not registered has only a name. Right after, saved 上手白金 and 上手鑽石 values equal to either name become the couple's display (會後會小組 is left alone), and the members' Apps get member.profile_changed. `display` = the first person's shown name (`short`, else `name`), `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give shorter shown names). Each person's `short` can be changed on its own (杜杜龍 2026-12-11); `short_name` (one text for the whole couple) is kept for older Apps only and wins when set. Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
+        "description": "Body `{a: {name, member_id?, short?, rank?}, b: {…}, first?: \"a\"|\"b\" (default a), rank_mode?: \"shared\"|\"separate\" (ask: 共用獎銜 or 各自維持; default shared), award?}`. With a member_id the name defaults to that member's display name; someone not registered has only a name. Right after, saved 上手白金 and 上手鑽石 values equal to either name become the couple's display (會後會小組 is left alone), and the members' Apps get member.profile_changed. `display` = the first person's shown name (`short`, else `name`), `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give shorter shown names). Each person's `short` can be changed on its own (杜杜龍 2026-12-11); `short_name` (one text for the whole couple) is kept for older Apps only and wins when set. Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
         "security": [
           {
             "bearer": []
@@ -5598,6 +5741,14 @@
                         ],
                         "maxLength": 200,
                         "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
+                      },
+                      "rank": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 60,
+                        "description": "Only with rank_mode separate (各自維持獎銜, ADR 0057; with shared → 422 reason shared_mode, use award): this person's rank code (field-definitions rank.options), null = none. For a registered member it changes that member's own rank right away (only theirs; their Apps get member.profile_changed), as a 超級管理員 adjustment (杜杜龍 2026-12-11)."
                       }
                     },
                     "additionalProperties": false
@@ -5623,6 +5774,14 @@
                         ],
                         "maxLength": 200,
                         "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
+                      },
+                      "rank": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 60,
+                        "description": "Only with rank_mode separate (各自維持獎銜, ADR 0057; with shared → 422 reason shared_mode, use award): this person's rank code (field-definitions rank.options), null = none. For a registered member it changes that member's own rank right away (only theirs; their Apps get member.profile_changed), as a 超級管理員 adjustment (杜杜龍 2026-12-11)."
                       }
                     },
                     "additionalProperties": false
@@ -5644,7 +5803,15 @@
                   "award": {
                     "type": "string",
                     "maxLength": 60,
-                    "description": "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch."
+                    "description": "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch. Ignored with rank_mode separate."
+                  },
+                  "rank_mode": {
+                    "type": "string",
+                    "enum": [
+                      "shared",
+                      "separate"
+                    ],
+                    "description": "共用獎銜 (shared: both always have the same rank, set with award) or 各自維持 (separate: each keeps their own rank and label shows it in brackets after the name). Ask it every time a couple is bound (杜杜龍 2026-12-11, ADR 0057); default shared."
                   }
                 },
                 "required": [
@@ -5726,7 +5893,7 @@
           "couples"
         ],
         "summary": "Change a couple: order, short name, names, link a member (超級管理員 only, their member token in an App).",
-        "description": "Body (any of) `{first, a: {name?, short?}, b: {name?, short?}}` (`short` null = back to the name; a registered member's name is theirs, but their `short` can be set here). When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later. `display` = the first person's shown name (`short`, else `name`), `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give shorter shown names). Each person's `short` can be changed on its own (杜杜龍 2026-12-11); `short_name` (one text for the whole couple) is kept for older Apps only and wins when set. Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
+        "description": "Body (any of) `{first, a: {name?, short?, rank?}, b: {name?, short?, rank?}, rank_mode?, award?}`. rank_mode separate → shared: both get one rank (409 award_mismatch when they differ: send award); shared → separate: each keeps the rank they have now. (`short` null = back to the name; a registered member's name is theirs, but their `short` can be set here). When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later. `display` = the first person's shown name (`short`, else `name`), `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give shorter shown names). Each person's `short` can be changed on its own (杜杜龍 2026-12-11); `short_name` (one text for the whole couple) is kept for older Apps only and wins when set. Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
         "security": [
           {
             "bearer": []
@@ -5782,6 +5949,14 @@
                         ],
                         "maxLength": 200,
                         "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
+                      },
+                      "rank": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 60,
+                        "description": "Only with rank_mode separate (各自維持獎銜, ADR 0057; with shared → 422 reason shared_mode, use award): this person's rank code (field-definitions rank.options), null = none. For a registered member it changes that member's own rank right away (only theirs; their Apps get member.profile_changed), as a 超級管理員 adjustment (杜杜龍 2026-12-11)."
                       }
                     },
                     "additionalProperties": false
@@ -5804,6 +5979,14 @@
                         ],
                         "maxLength": 200,
                         "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
+                      },
+                      "rank": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 60,
+                        "description": "Only with rank_mode separate (各自維持獎銜, ADR 0057; with shared → 422 reason shared_mode, use award): this person's rank code (field-definitions rank.options), null = none. For a registered member it changes that member's own rank right away (only theirs; their Apps get member.profile_changed), as a 超級管理員 adjustment (杜杜龍 2026-12-11)."
                       }
                     },
                     "additionalProperties": false
@@ -5811,7 +5994,15 @@
                   "award": {
                     "type": "string",
                     "maxLength": 60,
-                    "description": "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch."
+                    "description": "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch. Ignored with rank_mode separate."
+                  },
+                  "rank_mode": {
+                    "type": "string",
+                    "enum": [
+                      "shared",
+                      "separate"
+                    ],
+                    "description": "共用獎銜 (shared: both always have the same rank, set with award) or 各自維持 (separate: each keeps their own rank and label shows it in brackets after the name). Ask it every time a couple is bound (杜杜龍 2026-12-11, ADR 0057); default shared."
                   }
                 },
                 "additionalProperties": false
@@ -6075,10 +6266,23 @@
                   "properties": {
                     "display": {
                       "type": "string"
+                    },
+                    "label": {
+                      "type": "string",
+                      "description": "What to show (ADR 0057): the display, or with 各自維持獎銜 each name followed by （獎銜）. Store display, show label."
+                    },
+                    "rank_mode": {
+                      "type": "string",
+                      "enum": [
+                        "shared",
+                        "separate"
+                      ]
                     }
                   },
                   "required": [
-                    "display"
+                    "display",
+                    "label",
+                    "rank_mode"
                   ]
                 }
               }
@@ -8993,7 +9197,7 @@
           "couples"
         ],
         "summary": "Add a couple (central back office, permission couples.manage).",
-        "description": "Body `{a: {name, member_id?}, b: {name, member_id?}, first?: \"a\"|\"b\" (default a), short_name?}`. With a member_id the name defaults to that member's display name; someone not registered has only a name. Right after, saved 上手白金 and 上手鑽石 values equal to either name become the couple's display (會後會小組 is left alone), and the members' Apps get member.profile_changed. `display` = the first person's shown name (`short`, else `name`), `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give shorter shown names). Each person's `short` can be changed on its own (杜杜龍 2026-12-11); `short_name` (one text for the whole couple) is kept for older Apps only and wins when set. Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
+        "description": "Body `{a: {name, member_id?, short?, rank?}, b: {…}, first?: \"a\"|\"b\" (default a), rank_mode?: \"shared\"|\"separate\" (ask: 共用獎銜 or 各自維持; default shared), award?}`. With a member_id the name defaults to that member's display name; someone not registered has only a name. Right after, saved 上手白金 and 上手鑽石 values equal to either name become the couple's display (會後會小組 is left alone), and the members' Apps get member.profile_changed. `display` = the first person's shown name (`short`, else `name`), `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give shorter shown names). Each person's `short` can be changed on its own (杜杜龍 2026-12-11); `short_name` (one text for the whole couple) is kept for older Apps only and wins when set. Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
         "security": [
           {
             "session": []
@@ -9027,6 +9231,14 @@
                         ],
                         "maxLength": 200,
                         "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
+                      },
+                      "rank": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 60,
+                        "description": "Only with rank_mode separate (各自維持獎銜, ADR 0057; with shared → 422 reason shared_mode, use award): this person's rank code (field-definitions rank.options), null = none. For a registered member it changes that member's own rank right away (only theirs; their Apps get member.profile_changed), as a 超級管理員 adjustment (杜杜龍 2026-12-11)."
                       }
                     },
                     "additionalProperties": false
@@ -9052,6 +9264,14 @@
                         ],
                         "maxLength": 200,
                         "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
+                      },
+                      "rank": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 60,
+                        "description": "Only with rank_mode separate (各自維持獎銜, ADR 0057; with shared → 422 reason shared_mode, use award): this person's rank code (field-definitions rank.options), null = none. For a registered member it changes that member's own rank right away (only theirs; their Apps get member.profile_changed), as a 超級管理員 adjustment (杜杜龍 2026-12-11)."
                       }
                     },
                     "additionalProperties": false
@@ -9073,7 +9293,15 @@
                   "award": {
                     "type": "string",
                     "maxLength": 60,
-                    "description": "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch."
+                    "description": "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch. Ignored with rank_mode separate."
+                  },
+                  "rank_mode": {
+                    "type": "string",
+                    "enum": [
+                      "shared",
+                      "separate"
+                    ],
+                    "description": "共用獎銜 (shared: both always have the same rank, set with award) or 各自維持 (separate: each keeps their own rank and label shows it in brackets after the name). Ask it every time a couple is bound (杜杜龍 2026-12-11, ADR 0057); default shared."
                   }
                 },
                 "required": [
@@ -9155,7 +9383,7 @@
           "couples"
         ],
         "summary": "Change a couple: order, short name, names, link a member (central back office, permission couples.manage).",
-        "description": "Body (any of) `{first, a: {name?, short?}, b: {name?, short?}}` (`short` null = back to the name; a registered member's name is theirs, but their `short` can be set here). When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later. `display` = the first person's shown name (`short`, else `name`), `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give shorter shown names). Each person's `short` can be changed on its own (杜杜龍 2026-12-11); `short_name` (one text for the whole couple) is kept for older Apps only and wins when set. Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
+        "description": "Body (any of) `{first, a: {name?, short?, rank?}, b: {name?, short?, rank?}, rank_mode?, award?}`. rank_mode separate → shared: both get one rank (409 award_mismatch when they differ: send award); shared → separate: each keeps the rank they have now. (`short` null = back to the name; a registered member's name is theirs, but their `short` can be set here). When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later. `display` = the first person's shown name (`short`, else `name`), `&`, the other's (`王小明&李小美`, no spaces), at most 50 characters (longer → 422 field short_name, reason display_too_long: give shorter shown names). Each person's `short` can be changed on its own (杜杜龍 2026-12-11); `short_name` (one text for the whole couple) is kept for older Apps only and wins when set. Names are matched ignoring surrounding spaces, full/half width and letter case. One person (the same member_id, or the same name) is in at most one couple: 409 already_in_couple (`details.who` a / b, `details.couple_id`); a display another couple shows → 409 duplicate_display. Audited.",
         "security": [
           {
             "session": []
@@ -9211,6 +9439,14 @@
                         ],
                         "maxLength": 200,
                         "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
+                      },
+                      "rank": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 60,
+                        "description": "Only with rank_mode separate (各自維持獎銜, ADR 0057; with shared → 422 reason shared_mode, use award): this person's rank code (field-definitions rank.options), null = none. For a registered member it changes that member's own rank right away (only theirs; their Apps get member.profile_changed), as a 超級管理員 adjustment (杜杜龍 2026-12-11)."
                       }
                     },
                     "additionalProperties": false
@@ -9233,6 +9469,14 @@
                         ],
                         "maxLength": 200,
                         "description": "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &."
+                      },
+                      "rank": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 60,
+                        "description": "Only with rank_mode separate (各自維持獎銜, ADR 0057; with shared → 422 reason shared_mode, use award): this person's rank code (field-definitions rank.options), null = none. For a registered member it changes that member's own rank right away (only theirs; their Apps get member.profile_changed), as a 超級管理員 adjustment (杜杜龍 2026-12-11)."
                       }
                     },
                     "additionalProperties": false
@@ -9240,7 +9484,15 @@
                   "award": {
                     "type": "string",
                     "maxLength": 60,
-                    "description": "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch."
+                    "description": "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch. Ignored with rank_mode separate."
+                  },
+                  "rank_mode": {
+                    "type": "string",
+                    "enum": [
+                      "shared",
+                      "separate"
+                    ],
+                    "description": "共用獎銜 (shared: both always have the same rank, set with award) or 各自維持 (separate: each keeps their own rank and label shows it in brackets after the name). Ask it every time a couple is bound (杜杜龍 2026-12-11, ADR 0057); default shared."
                   }
                 },
                 "additionalProperties": false

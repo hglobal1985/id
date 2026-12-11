@@ -39,9 +39,15 @@ export interface CoupleRow {
   binding_id: string | null;
   created_at: string;
   updated_at: string;
-  /** 這對夫妻的獎銜代碼（ADR 0055）；配偶還沒註冊時記在這裡。 */
+  /** 這對夫妻的獎銜代碼（ADR 0055）；配偶還沒註冊時記在這裡。共用獎銜時才有意義。 */
   rank: string | null;
+  /** shared＝兩人共用一個獎銜；separate＝各自維持自己的獎銜（杜杜龍 2026-12-11，ADR 0057）。 */
+  rank_mode: RankMode;
+  /** 各自維持時，還沒註冊的那一位的獎銜代碼。 */
+  a_rank: string | null;
+  b_rank: string | null;
 }
+export type RankMode = "shared" | "separate";
 export interface Couple {
   couple_id: string;
   a: Person;
@@ -85,7 +91,7 @@ export const toCouple = (r: CoupleRow): Couple => ({
 });
 
 const COLS = "id, a_name, a_member_id, b_name, b_member_id, first, short_name, display, search, source, binding_id, created_at, updated_at";
-const SEL = COLS + ", rank, a_short, b_short";
+const SEL = COLS + ", rank, a_short, b_short, rank_mode, a_rank, b_rank";
 export const getCouple = (db: D1Database, id: string) => db.prepare(`SELECT ${SEL} FROM couples WHERE id = ?`).bind(id).first<CoupleRow>();
 export async function coupleOfMember(db: D1Database, memberId: string): Promise<CoupleRow | null> {
   return db.prepare(`SELECT ${SEL.split(", ").map((c) => "c." + c).join(", ")} FROM couple_keys k JOIN couples c ON c.id = k.couple_id WHERE k.key = ?`).bind("m:" + memberId).first<CoupleRow>();
@@ -352,12 +358,13 @@ export async function withCouples(db: D1Database, words: string[], q: string, mo
  * A spouse binding (same member number) puts the couple on the list (best effort; the binding never fails because of it):
  * both already in one couple → that couple is linked to the binding; either in another couple or a name taken → skipped.
  */
-export async function coupleForBinding(db: D1Database, b: { id: string; initiator_id: string; partner_id: string }, requestId: string, now: Date): Promise<{ id: string; changed: Map<string, string[]> } | null> {
+export async function coupleForBinding(db: D1Database, b: { id: string; initiator_id: string; partner_id: string; rank_mode?: RankMode }, requestId: string, now: Date): Promise<{ id: string; changed: Map<string, string[]> } | null> {
   const [ca, cb] = await Promise.all([coupleOfMember(db, b.initiator_id), coupleOfMember(db, b.partner_id)]);
   const actor: Actor = { actorType: "system", appId: null, requestId };
   if (ca || cb) {
     if (ca && cb && ca.id === cb.id) {
-      await db.prepare("UPDATE couples SET source = 'member_number', binding_id = ?, updated_at = ? WHERE id = ?").bind(b.id, taipeiIso(now), ca.id).run();
+      // 會員綁定時選的獎銜方式也套到名單上這一筆（ADR 0057）。
+      await db.prepare("UPDATE couples SET source = 'member_number', binding_id = ?, rank_mode = ?, updated_at = ? WHERE id = ?").bind(b.id, b.rank_mode ?? "shared", taipeiIso(now), ca.id).run();
       return { id: ca.id, changed: await rewriteForCouple(db, ca.id, actor, now, { names: true }) };
     }
     return null;
@@ -368,11 +375,16 @@ export async function coupleForBinding(db: D1Database, b: { id: string; initiato
   if ([...displayOf(shape)].length > DISPLAY_MAX) return null;
   const r = await createCouple(db, { ...shape, source: "member_number", binding_id: b.id }, actor, now);
   if (!r.ok) return null;
-  // The spouses already share one rank (shareRankOnBind); the couple keeps it too (ADR 0055).
-  await db
-    .prepare("UPDATE couples SET rank = (SELECT CASE WHEN json_valid(value) THEN json_extract(value, '$') END FROM amway_field_values WHERE member_id = ? AND field_key = 'rank') WHERE id = ?")
-    .bind(b.initiator_id, r.couple.id)
-    .run();
+  if ((b.rank_mode ?? "shared") === "separate") {
+    // 各自維持獎銜（ADR 0057）：兩人都是會員，各用自己的獎銜，這一筆不記共同獎銜。
+    await db.prepare("UPDATE couples SET rank_mode = 'separate' WHERE id = ?").bind(r.couple.id).run();
+  } else {
+    // The spouses already share one rank (shareRankOnBind); the couple keeps it too (ADR 0055).
+    await db
+      .prepare("UPDATE couples SET rank = (SELECT CASE WHEN json_valid(value) THEN json_extract(value, '$') END FROM amway_field_values WHERE member_id = ? AND field_key = 'rank') WHERE id = ?")
+      .bind(b.initiator_id, r.couple.id)
+      .run();
+  }
   return { id: r.couple.id, changed: await rewriteForCouple(db, r.couple.id, actor, now, { names: true }) };
 }
 
@@ -380,12 +392,12 @@ export async function coupleForBinding(db: D1Database, b: { id: string; initiato
 export async function backfillCouples(db: D1Database, now: Date, limit = 200): Promise<number> {
   const r = await db
     .prepare(
-      `SELECT b.id, b.initiator_id, b.partner_id FROM spouse_bindings b
+      `SELECT b.id, b.initiator_id, b.partner_id, b.rank_mode FROM spouse_bindings b
        WHERE b.ended_at IS NULL AND NOT EXISTS (SELECT 1 FROM couples c WHERE c.binding_id = b.id)
        ORDER BY b.created_at LIMIT ?`,
     )
     .bind(limit)
-    .all<{ id: string; initiator_id: string; partner_id: string }>();
+    .all<{ id: string; initiator_id: string; partner_id: string; rank_mode: RankMode }>();
   let made = 0;
   // A binding that cannot be listed (a name already used by another couple, names too long) is simply tried again next time:
   // there are only a few, and the 超級管理員 sees them missing from the list and can sort it out there.

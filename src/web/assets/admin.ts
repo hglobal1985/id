@@ -245,8 +245,8 @@ export const ADMIN_JS = String.raw`
     if (member) add("path", { d: "M16 9.5l2.2 2.2L22.5 7.4", class: "pi-check" });
     return svg;
   }
-  function personLine(p) {
-    return el("div", { class: "cp-person" }, [personIcon(!!p.member_id), el("span", { class: "cp-name", text: p.name }), el("span", { class: "cp-tag " + (p.member_id ? "mem" : "guest"), text: p.member_id ? "會員" : "未註冊" }), p.short && p.short !== p.name ? el("span", { class: "help", text: "顯示為「" + p.short + "」" }) : null]);
+  function personLine(p, withRank) {
+    return el("div", { class: "cp-person" }, [personIcon(!!p.member_id), el("span", { class: "cp-name", text: p.name + (withRank && p.rank_label ? "（" + p.rank_label + "）" : "") }), el("span", { class: "cp-tag " + (p.member_id ? "mem" : "guest"), text: p.member_id ? "會員" : "未註冊" }), p.short && p.short !== p.name ? el("span", { class: "help", text: "顯示為「" + p.short + "」" }) : null]);
   }
   // One name field with person suggestions. o.get() = {name, member_id}; o.exclude() = the other field's person (not offered).
   function personField(label, init, opts) {
@@ -314,9 +314,11 @@ export const ADMIN_JS = String.raw`
     function row(x) {
       var other = x.first === "a" ? "b" : "a";
       return el("div", { class: "row cp-row" }, [
-        el("div", { class: "cp-title", text: x.display }),
-        personLine(x[x.first]), personLine(x[other]),
-        el("div", { class: "cp-rank" + (x.rank ? "" : " none"), text: "共同獎銜：" + (x.rank ? (rankLabels[x.rank] || x.rank) : "未設定") }),
+        el("div", { class: "cp-title", text: x.label || x.display }),
+        personLine(x[x.first], x.rank_mode === "separate"), personLine(x[other], x.rank_mode === "separate"),
+        x.rank_mode === "separate"
+          ? el("div", { class: "cp-rank", text: "獎銜：各自維持" })
+          : el("div", { class: "cp-rank" + (x.rank ? "" : " none"), text: "共同獎銜：" + (x.rank ? (rankLabels[x.rank] || x.rank) : "未設定") }),
         x.source === "member_number" ? el("div", { class: "help", text: "相同會員編號綁定" }) : null,
         el("div", { class: "cp-tools" }, [
           el("button", { type: "button", class: "btn-edit", text: "編輯", onclick: function () { editCouple(x); } }),
@@ -343,7 +345,7 @@ export const ADMIN_JS = String.raw`
     }
     search.addEventListener("input", function () { clearTimeout(search._t); search._t = setTimeout(function () { load(true); }, 250); });
     pane.appendChild(card("夫妻名單", [
-      el("p", { class: "help", text: "上手白金、上手鑽石一律顯示夫妻二人；會後會小組可選單人或夫妻。夫妻的獎銜永遠相同，改一人另一人跟著改。" }),
+      el("p", { class: "help", text: "上手白金、上手鑽石一律顯示夫妻二人；會後會小組可選單人或夫妻。夫妻的獎銜可以「共用」（改一人另一人跟著改），也可以「各自維持」（名字後面用括弧顯示各自的獎銜）。" }),
       el("div", { class: "inline" }, [search, el("button", { type: "button", class: "primary", text: "＋綁定一對夫妻", onclick: function () { editCouple(null); } })]),
       box, list, more
     ]));
@@ -361,11 +363,31 @@ export const ADMIN_JS = String.raw`
     var order = el("div", { class: "tabs" }), pv = el("p", { class: "help" });
     // 共同獎銜（杜杜龍 2026-12-11）：可新增或變更；儲存時兩位已註冊的配偶一起改成這個獎銜並收到通知。
     var rankStart = x && x.rank ? x.rank : "", rankDd = HG.dropdown({ options: [{ value: "", label: x && x.rank ? "不變更" : "不設定（依兩人目前的獎銜）" }].concat(rankOptions), value: rankStart, block: true, searchable: rankOptions.length > 8, onchange: function () { touch(); } });
+    // 獎銜方式（杜杜龍 2026-12-11，ADR 0057）：共用獎銜，或各自維持（可分別設定兩人的獎銜）。新綁定一定要選。
+    var mode = x ? (x.rank_mode || "shared") : "", modeTabs = el("div", { class: "tabs" });
+    // 起始值＝兩人現在的獎銜（共用時就是共同獎銜）；只有改過的才送出。
+    var aStart = x ? (x.a.rank || "") : "", bStart = x ? (x.b.rank || "") : "";
+    function ownDd(start) { return HG.dropdown({ options: [{ value: "", label: isNew ? "不設定（已註冊的用他目前的獎銜）" : "沒有獎銜" }].concat(rankOptions), value: start, block: true, searchable: rankOptions.length > 8, onchange: function () { touch(); } }); }
+    var rankA = ownDd(aStart), rankB = ownDd(bStart);
+    var labA = el("label", { class: "cp-sub" }), labB = el("label", { class: "cp-sub" });
+    var sharedBox = el("div", { class: "row" }, [el("label", { text: "共同獎銜" }), rankDd.el, el("div", { class: "help", text: "共用：儲存後兩位已註冊的配偶都改成這個獎銜，並收到通知；還沒註冊的一方之後連上帳號時自動套用。" })]);
+    var sepBox = el("div", { class: "row" }, [labA, rankA.el, labB, rankB.el, el("div", { class: "help", text: "各自維持：兩人的獎銜分開，顯示時名字後面加括弧（獎銜）。已註冊會員的獎銜在這裡改了就直接生效，並通知他本人。" })]);
+    function paintMode() {
+      modeTabs.textContent = "";
+      [["shared", "共用獎銜"], ["separate", "各自維持獎銜"]].forEach(function (o) { modeTabs.appendChild(el("button", { type: "button", class: mode === o[0] ? "on" : "", text: o[1], onclick: function () { mode = o[0]; paintMode(); touch(); } })); });
+      sharedBox.hidden = mode !== "shared"; sepBox.hidden = mode !== "separate";
+    }
     function preview() {
       var a = A.get().name || "第一位", b = B.get().name || "第二位";
       order.textContent = "";
       [["a", a], ["b", b]].forEach(function (o) { order.appendChild(el("button", { type: "button", class: first === o[0] ? "on" : "", text: o[1], onclick: function () { first = o[0]; touch(); } })); });
       var sa = A.get().short || a, sb = B.get().short || b;
+      if (mode === "separate") {
+        var ra = rankA.get(), rb = rankB.get();
+        if (ra) sa += "（" + (rankLabels[ra] || ra) + "）";
+        if (rb) sb += "（" + (rankLabels[rb] || rb) + "）";
+      }
+      labA.textContent = a + "的獎銜"; labB.textContent = b + "的獎銜";
       pv.textContent = "顯示為：" + (first === "a" ? sa + "&" + sb : sb + "&" + sa) + "（實際以儲存後的為準）";
     }
     function back() {
@@ -380,6 +402,13 @@ export const ADMIN_JS = String.raw`
         out.a = { short: a.short || null }; out.b = { short: b.short || null };
         if (!x.a.member_id) { out.a.name = a.name; if (a.member_id) out.a.member_id = a.member_id; }
         if (!x.b.member_id) { out.b.name = b.name; if (b.member_id) out.b.member_id = b.member_id; }
+      }
+      out.rank_mode = mode;
+      if (mode === "separate") {
+        var ra = rankA.get(), rb = rankB.get();
+        if (isNew ? ra : ra !== aStart) out.a.rank = ra || null;
+        if (isNew ? rb : rb !== bStart) out.b.rank = rb || null;
+        return out;
       }
       var picked = rankDd.get();
       if (award) out.award = award;
@@ -397,19 +426,21 @@ export const ADMIN_JS = String.raw`
     function save(award) {
       var a = A.get(), b = B.get();
       if (!a.name || !b.name) { say(box, false, "請填寫兩位的名字"); return; }
+      if (!mode) { say(box, false, "請選擇夫妻的獎銜要「共用」還是「各自維持」"); return; }
       api(isNew ? "POST" : "PATCH", "/v1/admin/couples" + (isNew ? "" : "/" + x.couple_id), body(award)).then(function (res) {
         if (res.status === 200 || res.status === 201) { dirty = false; couplesTab(); return; }
         if (res.status === 409 && res.body && res.body.error && res.body.error.code === "award_mismatch") { chooseAward(res.body.error.details || {}); return; }
         say(box, false, errText(res));
       });
     }
-    preview();
+    paintMode(); preview();
     pane.appendChild(card(isNew ? "綁定一對夫妻" : "修改夫妻：" + x.display, [
       el("p", { class: "help", text: "名字欄打字會列出會員（選了就連到他的帳號）、夫妻名單上和各 App 裡還沒註冊的人。灰色的人已經在另一對夫妻裡。" }),
       A.node, B.node,
       el("div", { class: "row" }, [el("label", { text: "誰的名字在前面" }), order]),
       el("div", { class: "row" }, [pv]),
-      el("div", { class: "row" }, [el("label", { text: "共同獎銜" }), rankDd.el, el("div", { class: "help", text: "夫妻的獎銜永遠相同：儲存後兩位已註冊的配偶都改成這個獎銜，並收到通知；還沒註冊的一方之後連上帳號時自動套用。" })]),
+      el("div", { class: "row" }, [el("label", { text: "夫妻的獎銜要共用，還是各自維持？" }), modeTabs]),
+      sharedBox, sepBox,
       box,
       el("div", { class: "inline pair" }, [el("button", { type: "button", class: "danger", text: "取消", onclick: back }), el("button", { type: "button", class: "btn-save", text: "儲存", onclick: function () { save(null); } })])
     ]));

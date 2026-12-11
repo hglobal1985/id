@@ -10,6 +10,7 @@ import { missingScope } from "./auth";
 import { grantsOfMember, rolesOf } from "../db/staff";
 import { can } from "../admin/roles";
 import { suggestPeople } from "../db/couple-people";
+import { viewCouple, viewCouples } from "../db/couple-view";
 import { getMember } from "../db/identity";
 import { auditStatement } from "../db/audit";
 import { resolveIssuer } from "../oidc/config";
@@ -33,22 +34,27 @@ import {
   memberName,
   resolveCouple,
   rewriteForCouple,
-  toCouple,
   updateCouple,
   type Actor,
   type Conflict,
   type CoupleRow,
+  type RankMode,
 } from "../db/couples";
 
 type C = Context<AppBindings>;
 const security = [{ bearer: [] }];
-const PersonSchema = z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).nullable().optional(), short: z.string().max(200).nullable().optional().openapi({ description: "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &." }) }).strict();
+const PersonSchema = z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).nullable().optional(), short: z.string().max(200).nullable().optional().openapi({ description: "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &." }), rank: z.string().max(60).nullable().optional().openapi({ description: "Only with rank_mode separate (各自維持獎銜, ADR 0057; with shared → 422 reason shared_mode, use award): this person's rank code (field-definitions rank.options), null = none. For a registered member it changes that member's own rank right away (only theirs; their Apps get member.profile_changed), as a 超級管理員 adjustment (杜杜龍 2026-12-11)." }) }).strict();
+const RankModeSchema = z.enum(["shared", "separate"]).openapi({ description: "共用獎銜 (shared: both always have the same rank, set with award) or 各自維持 (separate: each keeps their own rank and label shows it in brackets after the name). Ask it every time a couple is bound (杜杜龍 2026-12-11, ADR 0057); default shared." });
+const PersonOutSchema = z.object({ name: z.string(), member_id: z.string().nullable(), short: z.string().nullable(), rank: z.string().nullable().openapi({ description: "shared: the couple's rank; separate: this person's own (a member's reviewed rank, or the rank kept for someone not registered)" }), rank_label: z.string().nullable() });
 const CoupleSchema = z
   .object({
     couple_id: z.string(),
     rank: z.string().nullable().openapi({ description: "The couple's rank code (ADR 0055): both registered spouses always have it; kept here for a spouse not registered yet." }),
-    a: z.object({ name: z.string(), member_id: z.string().nullable(), short: z.string().nullable() }),
-    b: z.object({ name: z.string(), member_id: z.string().nullable(), short: z.string().nullable() }),
+    a: PersonOutSchema,
+    b: PersonOutSchema,
+    rank_mode: z.enum(["shared", "separate"]),
+    rank_label: z.string().nullable().openapi({ description: "shared: the couple's rank label; separate: null (see a.rank_label / b.rank_label)" }),
+    label: z.string().openapi({ description: "What to show for the couple (ADR 0057): shared = display; separate = each shown name with the rank in brackets, 「曾采婕（執行專才鑽石）&陳泰榮（翡翠）」. Never stored in upline fields (those keep display)." }),
     first: z.enum(["a", "b"]),
     short_name: z.string().nullable(),
     display: z.string(),
@@ -92,10 +98,10 @@ function coupleRoutes(base: string, sec: { [k: string]: string[] }[], who: strin
   tags: ["couples"],
   summary: `Add a couple (${who}).`,
   description:
-    "Body `{a: {name, member_id?}, b: {name, member_id?}, first?: \"a\"|\"b\" (default a), short_name?}`. With a member_id the name defaults to that member's display name; someone not registered has only a name. Right after, saved 上手白金 and 上手鑽石 values equal to either name become the couple's display (會後會小組 is left alone), and the members' Apps get member.profile_changed." +
+    "Body `{a: {name, member_id?, short?, rank?}, b: {…}, first?: \"a\"|\"b\" (default a), rank_mode?: \"shared\"|\"separate\" (ask: 共用獎銜 or 各自維持; default shared), award?}`. With a member_id the name defaults to that member's display name; someone not registered has only a name. Right after, saved 上手白金 and 上手鑽石 values equal to either name become the couple's display (會後會小組 is left alone), and the members' Apps get member.profile_changed." +
     RULES,
   security: sec,
-  request: { body: { required: true, content: json(z.object({ a: PersonSchema, b: PersonSchema, first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), award: z.string().max(60).optional().openapi({ description: "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch." }) }).strict()) } },
+  request: { body: { required: true, content: json(z.object({ a: PersonSchema, b: PersonSchema, first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), award: z.string().max(60).optional().openapi({ description: "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch. Ignored with rank_mode separate." }), rank_mode: RankModeSchema.optional() }).strict()) } },
   responses: { 201: { description: "Added", content: json(CoupleSchema) }, 401: err("unauthenticated"), 403: err("forbidden"), 404: err("not_found (member)"), 409: err("already_in_couple / duplicate_display"), 422: err("invalid_field") },
 });
   const patchRoute = createRoute({
@@ -104,10 +110,10 @@ function coupleRoutes(base: string, sec: { [k: string]: string[] }[], who: strin
   tags: ["couples"],
   summary: `Change a couple: order, short name, names, link a member (${who}).`,
   description:
-    "Body (any of) `{first, a: {name?, short?}, b: {name?, short?}}` (`short` null = back to the name; a registered member's name is theirs, but their `short` can be set here). When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later." +
+    "Body (any of) `{first, a: {name?, short?, rank?}, b: {name?, short?, rank?}, rank_mode?, award?}`. rank_mode separate → shared: both get one rank (409 award_mismatch when they differ: send award); shared → separate: each keeps the rank they have now. (`short` null = back to the name; a registered member's name is theirs, but their `short` can be set here). When the display changes, every saved 上手白金, 上手鑽石 and 會後會小組白金領導人 value equal to the old display becomes the new one (single names are left alone), and the old display still converts when typed later." +
     RULES,
   security: sec,
-  request: { params: IdParam, body: { required: true, content: json(z.object({ first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), a: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional(), short: z.string().max(200).nullable().optional().openapi({ description: "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &." }) }).strict().optional(), b: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional(), short: z.string().max(200).nullable().optional().openapi({ description: "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &." }) }).strict().optional(), award: z.string().max(60).optional().openapi({ description: "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch." }) }).strict()) } },
+  request: { params: IdParam, body: { required: true, content: json(z.object({ first: z.enum(["a", "b"]).optional(), short_name: z.string().max(200).nullable().optional(), a: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional(), short: z.string().max(200).nullable().optional().openapi({ description: "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &." }), rank: z.string().max(60).nullable().optional().openapi({ description: "Only with rank_mode separate (各自維持獎銜, ADR 0057; with shared → 422 reason shared_mode, use award): this person's rank code (field-definitions rank.options), null = none. For a registered member it changes that member's own rank right away (only theirs; their Apps get member.profile_changed), as a 超級管理員 adjustment (杜杜龍 2026-12-11)." }) }).strict().optional(), b: z.object({ name: z.string().max(200).optional(), member_id: z.string().max(64).optional(), short: z.string().max(200).nullable().optional().openapi({ description: "This person's name in the couple's display (顯示名稱, 杜杜龍 2026-12-11); null or empty = the name. display = the two shown names joined by &." }), rank: z.string().max(60).nullable().optional().openapi({ description: "Only with rank_mode separate (各自維持獎銜, ADR 0057; with shared → 422 reason shared_mode, use award): this person's rank code (field-definitions rank.options), null = none. For a registered member it changes that member's own rank right away (only theirs; their Apps get member.profile_changed), as a 超級管理員 adjustment (杜杜龍 2026-12-11)." }) }).strict().optional(), award: z.string().max(60).optional().openapi({ description: "The couple's shared rank (共同獎銜, 杜杜龍 2026-12-11): a rank code of field-definitions rank.options, or \"higher\" (the higher of the two). Optional at any time (sets the rank of both registered spouses and of the couple record); needed after 409 award_mismatch. Ignored with rank_mode separate." }), rank_mode: RankModeSchema.optional() }).strict()) } },
   responses: { 200: { description: "Saved", content: json(CoupleSchema) }, 401: err("unauthenticated"), 403: err("forbidden"), 404: err("not_found"), 409: err("already_in_couple / duplicate_display"), 422: err("invalid_field") },
 });
   const deleteRoute = createRoute({
@@ -143,7 +149,7 @@ const resolveRoute = createRoute({
   description: "`name` is a person's name or a display (current or earlier), matched ignoring surrounding spaces, full/half width and letter case. Returns `{display}`, or 404 when the name is in no couple. 120 calls a minute per App (429).",
   security,
   request: { query: z.object({ name: z.string().min(1).max(200) }) },
-  responses: { 200: { description: "Display", content: json(z.object({ display: z.string() })) }, 401: err("unauthenticated"), 404: err("not_found"), 429: err("rate_limited") },
+  responses: { 200: { description: "Display", content: json(z.object({ display: z.string(), label: z.string().openapi({ description: "What to show (ADR 0057): the display, or with 各自維持獎銜 each name followed by （獎銜）. Store display, show label." }), rank_mode: z.enum(["shared", "separate"]) })) }, 401: err("unauthenticated"), 404: err("not_found"), 429: err("rate_limited") },
 });
 
 type W = { actor: Actor & { actorId: string }; db: D1Database; rid: string };
@@ -158,6 +164,33 @@ function registerCoupleSet(app: OpenAPIHono<AppBindings>, deps: Deps, R: ReturnT
       : c.json(errorBody("already_in_couple", `${x.who === "a" ? "第一位" : "第二位"}已經在另一對夫妻裡`, c.get("requestId"), { who: x.who, couple_id: x.couple_id }), 409);
   const nameOk = (n: string) => n.length > 0 && [...n].length <= NAME_MAX;
   const shortOf = (raw: string | null | undefined) => (raw == null ? null : cleanName(raw) || null);
+  /**
+   * 各自維持獎銜（ADR 0057）時，這一位的獎銜：undefined＝不改；還沒註冊的記在名單上；已註冊的直接改他本人的獎銜（杜杜龍 2026-12-11：後台可分別設定兩人）。共用獎銜時用 award。
+   * Returns the code to keep (null = none) or a 422.
+   */
+  async function sideRank(c: C, db: D1Database, who: "a" | "b", raw: string | null | undefined, mode: RankMode): Promise<{ v: string | null | undefined } | { res: Response }> {
+    if (raw === undefined) return { v: undefined };
+    if (mode === "shared") return { res: bad(c, `${who}.rank`, "shared_mode", "共用獎銜時請用「共同獎銜」設定") };
+    if (raw === null || raw === "") return { v: null };
+    const options = (await listOptions(db)).get("rank") ?? [];
+    if (!options.some((o) => o.value === raw)) return { res: bad(c, `${who}.rank`, "not_an_option", "請從獎銜選項中選擇") };
+    return { v: raw };
+  }
+  /** 各自維持時，後台幫已註冊的人改他自己的獎銜（只改他一個人；值一樣就不動），他的 App 收到 member.profile_changed。 */
+  async function setOwnRank(c: C, w: W, memberId: string | null, v: string | null | undefined, now: Date) {
+    if (!memberId || v === undefined) return;
+    const cur = await w.db.prepare("SELECT value FROM amway_field_values WHERE member_id = ? AND field_key = 'rank'").bind(memberId).first<{ value: string | null }>();
+    if ((cur?.value ?? null) === (v === null ? null : JSON.stringify(v))) return;
+    await staffAdjust(w.db, memberId, "rank", v, w.actor.actorId, { appId: w.actor.appId, requestId: w.rid, now });
+    await notifyProfileChanged(c, deps, memberId, ["rank"]);
+  }
+  /** Saves the rank mode and the ranks kept for people not registered; a couple from a spouse binding keeps the binding in step. */
+  async function saveRankMode(w: W, row: Pick<CoupleRow, "id" | "binding_id" | "rank_mode">, mode: RankMode, aRank: string | null, bRank: string | null, now: Date) {
+    const stmts = [w.db.prepare("UPDATE couples SET rank_mode = ?, a_rank = ?, b_rank = ?" + (mode === "separate" ? ", rank = NULL" : "") + " WHERE id = ?").bind(mode, aRank, bRank, row.id)];
+    if (row.binding_id) stmts.push(w.db.prepare("UPDATE spouse_bindings SET rank_mode = ? WHERE id = ?").bind(mode, row.binding_id));
+    if (row.rank_mode !== mode) stmts.push(auditStatement(w.db, { actorType: "staff", actorId: w.actor.actorId, action: "couple.rank_mode", targetType: "couple", targetId: row.id, result: "success", appId: w.actor.appId, requestId: w.rid, detail: { from: row.rank_mode, to: mode } }, now));
+    await w.db.batch(stmts);
+  }
   async function notifyChanged(c: C, changed: Map<string, string[]>) {
     for (const [m, fields] of changed) await notifyProfileChanged(c, deps, m, fields);
   }
@@ -166,7 +199,7 @@ function registerCoupleSet(app: OpenAPIHono<AppBindings>, deps: Deps, R: ReturnT
    * 夫妻獎銜同步（ADR 0055）：兩人（與這對夫妻記著的獎銜）不一樣時先回 409 award_mismatch，details 附各自的獎銜；
    * 超級管理員選好後帶 award（獎銜代碼，或 "higher"＝較高的那個）重送。
    */
-  async function planRank(db: D1Database, ids: (string | null)[], coupleRank: string | null, award: string | undefined): Promise<{ rank: string | null | undefined } | { res: (c: C) => Response }> {
+  async function planRank(db: D1Database, ids: (string | null)[], coupleRank: string | null, award: string | undefined, extras: (string | null)[] = []): Promise<{ rank: string | null | undefined } | { res: (c: C) => Response }> {
     const members = ids.filter((x): x is string => !!x);
     const ranks = new Map<string, string | null>();
     for (const m of members) {
@@ -175,7 +208,7 @@ function registerCoupleSet(app: OpenAPIHono<AppBindings>, deps: Deps, R: ReturnT
       try { v = r?.value ? JSON.parse(r.value) : null; } catch { v = null; }
       ranks.set(m, typeof v === "string" ? v : null);
     }
-    const values = [...new Set([...ranks.values(), coupleRank].filter((x): x is string => !!x))];
+    const values = [...new Set([...ranks.values(), coupleRank, ...extras].filter((x): x is string => !!x))];
     const options = (await listOptions(db)).get("rank") ?? [];
     const label = (v: string | null) => (v ? (options.find((o) => o.value === v)?.label ?? v) : null);
     if (award !== undefined) {
@@ -221,7 +254,7 @@ function registerCoupleSet(app: OpenAPIHono<AppBindings>, deps: Deps, R: ReturnT
     const q = c.req.valid("query");
     const r = await listCouples(w.db, q.q ?? "", q.limit ?? 50, q.cursor ?? null);
     if (!r) return bad(c, "cursor", "format", "cursor 不正確") as never;
-    return c.json({ items: r.items.map(toCouple), next_cursor: r.next_cursor }, 200);
+    return c.json({ items: await viewCouples(w.db, r.items), next_cursor: r.next_cursor }, 200);
   });
 
   app.openapi(
@@ -252,13 +285,23 @@ function registerCoupleSet(app: OpenAPIHono<AppBindings>, deps: Deps, R: ReturnT
       const shape = { a_name: pa.name, a_member_id: pa.member_id, b_name: pb.name, b_member_id: pb.member_id, first: b.first ?? ("a" as const), short_name: shortOf(b.short_name), a_short: shortOf(b.a.short), b_short: shortOf(b.b.short) };
       if (shape.short_name && [...shape.short_name].length > DISPLAY_MAX) return bad(c, "short_name", "too_long", `簡稱最多 ${DISPLAY_MAX} 字`) as never;
       if ([...displayOf(shape)].length > DISPLAY_MAX) return bad(c, "short_name", "display_too_long", `兩人的顯示名稱合起來超過 ${DISPLAY_MAX} 字，請改短一點`) as never;
-      const plan = await planRank(w.db, [shape.a_member_id, shape.b_member_id], null, b.award);
-      if ("res" in plan) return plan.res(c) as never;
+      const mode: RankMode = b.rank_mode ?? "shared";
+      const ra = await sideRank(c, w.db, "a", b.a.rank, mode);
+      if ("res" in ra) return ra.res as never;
+      const rb = await sideRank(c, w.db, "b", b.b.rank, mode);
+      if ("res" in rb) return rb.res as never;
+      const plan = mode === "shared" ? await planRank(w.db, [shape.a_member_id, shape.b_member_id], null, b.award) : null;
+      if (plan && "res" in plan) return plan.res(c) as never;
       const r = await createCouple(w.db, { ...shape, source: "manual", binding_id: null }, w.actor, now);
       if (!r.ok) return conflict(c, r.conflict) as never;
-      await applyRank({ ...w, c }, r.couple.id, [shape.a_member_id, shape.b_member_id], plan.rank, now);
+      if (mode === "separate") {
+        await saveRankMode(w, { id: r.couple.id, binding_id: null, rank_mode: "shared" }, mode, shape.a_member_id ? null : (ra.v ?? null), shape.b_member_id ? null : (rb.v ?? null), now);
+        await setOwnRank(c, w, shape.a_member_id, ra.v, now);
+        await setOwnRank(c, w, shape.b_member_id, rb.v, now);
+      }
+      if (plan) await applyRank({ ...w, c }, r.couple.id, [shape.a_member_id, shape.b_member_id], plan.rank, now);
       await notifyChanged(c, await rewriteForCouple(w.db, r.couple.id, w.actor, now, { names: true }));
-      return c.json(toCouple((await getCouple(w.db, r.couple.id))!), 201);
+      return c.json(await viewCouple(w.db, (await getCouple(w.db, r.couple.id))!), 201);
     },
     (result, c) => (result.success ? undefined : (c.json(errorBody("invalid_field", "請求內容不正確", c.get("requestId"), { reason: "format" }), 422) as never)),
   );
@@ -306,15 +349,34 @@ function registerCoupleSet(app: OpenAPIHono<AppBindings>, deps: Deps, R: ReturnT
       }
       if ([...displayOf(next)].length > DISPLAY_MAX) return bad(c, "short_name", "display_too_long", `兩人的顯示名稱合起來超過 ${DISPLAY_MAX} 字，請改短一點`) as never;
       const linking = next.a_member_id !== row.a_member_id || next.b_member_id !== row.b_member_id;
-      const plan = linking || b.award !== undefined ? await planRank(w.db, [next.a_member_id, next.b_member_id], row.rank, b.award) : null;
+      const oldMode: RankMode = row.rank_mode === "separate" ? "separate" : "shared";
+      const mode: RankMode = b.rank_mode ?? oldMode;
+      // 各自維持：還沒註冊的人留著自己的獎銜（從共用改過來時先帶入原本的共同獎銜）；連上會員帳號就改用他自己的。
+      const ra = await sideRank(c, w.db, "a", b.a?.rank, mode);
+      if ("res" in ra) return ra.res as never;
+      const rb = await sideRank(c, w.db, "b", b.b?.rank, mode);
+      if ("res" in rb) return rb.res as never;
+      const keep = (v: string | null | undefined, old: string | null, mid: string | null) => (mode === "shared" || mid ? null : v !== undefined ? v : oldMode === "shared" ? row.rank : old);
+      const aRank = keep(ra.v, row.a_rank, next.a_member_id);
+      const bRank = keep(rb.v, row.b_rank, next.b_member_id);
+      const joining = mode === "shared" && oldMode === "separate";
+      const plan =
+        mode === "shared" && (linking || joining || b.award !== undefined)
+          ? await planRank(w.db, [next.a_member_id, next.b_member_id], joining ? null : row.rank, b.award, joining ? [next.a_member_id ? null : row.a_rank, next.b_member_id ? null : row.b_rank] : [])
+          : null;
       if (plan && "res" in plan) return plan.res(c) as never;
       const r = await updateCouple(w.db, row, next, w.actor, now);
       if (!r.ok) return conflict(c, r.conflict) as never;
+      if (mode !== oldMode || aRank !== (row.a_rank ?? null) || bRank !== (row.b_rank ?? null)) await saveRankMode(w, row, mode, aRank, bRank, now);
       if (plan) await applyRank({ ...w, c }, row.id, [next.a_member_id, next.b_member_id], plan.rank, now);
+      if (mode === "separate") {
+        await setOwnRank(c, w, next.a_member_id, ra.v, now);
+        await setOwnRank(c, w, next.b_member_id, rb.v, now);
+      }
       if (r.couple.display !== row.display || next.a_name !== row.a_name || next.b_name !== row.b_name) {
         await notifyChanged(c, await rewriteForCouple(w.db, row.id, w.actor, now, { names: next.a_name !== row.a_name || next.b_name !== row.b_name }));
       }
-      return c.json(toCouple((await getCouple(w.db, row.id))!), 200);
+      return c.json(await viewCouple(w.db, (await getCouple(w.db, row.id))!), 200);
     },
     (result, c) => (result.success ? undefined : (c.json(errorBody("invalid_field", "請求內容不正確", c.get("requestId"), { reason: "format" }), 422) as never)),
   );
@@ -387,7 +449,10 @@ export function registerCoupleRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
     }
     const display = await resolveCouple(c.env.DB, c.req.valid("query").name);
     if (!display) return c.json(errorBody("not_found", "這個名字不在夫妻名單裡", rid), 404) as never;
-    return c.json({ display }, 200);
+    const row = await c.env.DB.prepare("SELECT id FROM couples WHERE display = ? LIMIT 1").bind(display).first<{ id: string }>();
+    const full = row ? await getCouple(c.env.DB, row.id) : null;
+    const v = full ? await viewCouple(c.env.DB, full) : null;
+    return c.json({ display, label: v?.label ?? display, rank_mode: v?.rank_mode ?? "shared" }, 200);
   });
 }
 
