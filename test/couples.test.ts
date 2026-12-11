@@ -131,7 +131,7 @@ describe("couple list", () => {
     expect(value(m, "upline_platinum")).toBe("李小美&王小明");
     // resolve with the service token
     const svc = await serviceToken();
-    expect(await (await call(svc, "GET", `/v1/couples/resolve?name=${encodeURIComponent("王小明")}`)).json()).toEqual({ display: "李小美&王小明" });
+    expect(await (await call(svc, "GET", `/v1/couples/resolve?name=${encodeURIComponent("王小明")}`)).json()).toEqual({ display: "李小美&王小明", label: "李小美&王小明", rank_mode: "shared" });
     expect((await call(svc, "GET", `/v1/couples/resolve?name=${encodeURIComponent("路人")}`)).status).toBe(404);
     expect((await call(t, "GET", `/v1/couples/resolve?name=x`)).status).toBe(401);
     // delete: values stay, new input no longer converts
@@ -348,6 +348,64 @@ describe("couple list", () => {
     expect(((await back.json()) as Couple).display).toBe("陳維德&Ruby");
     expect(value(m, "upline_diamond")).toBe("陳維德&Ruby");
     expect((await call(sa, "PATCH", `${BASE}/${c.couple_id}`, { a: { short: "很".repeat(51) } })).status).toBe(422);
+  });
+  it("各自維持獎銜 (ADR 0057): ranks stay separate, the label shows each in brackets, and each can be set here", async () => {
+    const sa = await token(await person("sa", "超管", ["super_admin"]));
+    const ladder = (db.raw.prepare("SELECT value, label FROM amway_options WHERE field_key = 'rank' AND active = 1 AND value != 'none' ORDER BY sort_order").all() as { value: string; label: string }[]);
+    const [L, H, T] = [ladder[2]!, ladder[6]!, ladder[4]!];
+    const x = await person("x", "張大同");
+    const y = await person("y", "會員乙");
+    setValue(x, "rank", L.value);
+    setValue(y, "rank", H.value);
+    db.raw.prepare("UPDATE amway_field_values SET value_approved = 1 WHERE field_key = 'rank'").run();
+    type V = Couple & { rank_mode: string; label: string; rank: string | null; a: { rank: string | null; rank_label: string | null }; b: { rank: string | null; rank_label: string | null } };
+    // a shared couple cannot take a per-person rank
+    expect((await errOf(await call(sa, "POST", BASE, { a: { member_id: x }, b: { name: "陳美玲", rank: H.value } }))).details?.reason).toBe("shared_mode");
+    const made = await call(sa, "POST", BASE, { a: { member_id: x }, b: { name: "陳美玲", rank: H.value }, rank_mode: "separate" });
+    expect(made.status).toBe(201);
+    const c = (await made.json()) as V;
+    expect(c).toMatchObject({ rank_mode: "separate", display: "張大同&陳美玲", label: `張大同（${L.label}）&陳美玲（${H.label}）`, rank: null, a: { rank: L.value }, b: { rank: H.value, rank_label: H.label } });
+    // the member's rank is theirs alone now: nothing follows, no sync
+    expect((await call(sa, "PUT", `/v1/eligibility/members/${x}/profile`, { rank: T.value })).status).toBe(200);
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'amway.rank.synced'").get()).toEqual({ n: 0 });
+    expect(((await (await call(await token(x), "GET", "/v1/me/amway")).json()) as { award_synced_with: string | null }).award_synced_with).toBeNull();
+    // the back office sets each one: a member's own rank changes right away (only theirs)
+    const p = await call(sa, "PATCH", `${BASE}/${c.couple_id}`, { a: { rank: L.value }, b: { rank: T.value } });
+    expect(((await p.json()) as V).label).toBe(`張大同（${L.label}）&陳美玲（${T.label}）`);
+    expect(value(x, "rank")).toBe(L.value);
+    // separate → shared: they differ, so pick one; then both have it
+    expect((await errOf(await call(sa, "PATCH", `${BASE}/${c.couple_id}`, { rank_mode: "shared" }))).code).toBe("award_mismatch");
+    const sh = (await (await call(sa, "PATCH", `${BASE}/${c.couple_id}`, { rank_mode: "shared", award: "higher" })).json()) as V;
+    expect(sh).toMatchObject({ rank_mode: "shared", rank: T.value, label: "張大同&陳美玲" });
+    expect(value(x, "rank")).toBe(T.value);
+    // shared → separate: the one not registered keeps the shared rank
+    const sp = (await (await call(sa, "PATCH", `${BASE}/${c.couple_id}`, { rank_mode: "separate" })).json()) as V;
+    expect(sp.b.rank).toBe(T.value);
+    expect(db.raw.prepare("SELECT action FROM audit_log WHERE action = 'couple.rank_mode'").all()).toHaveLength(3);
+    // resolve gives the label too
+    expect(await (await call(await serviceToken(), "GET", `/v1/couples/resolve?name=${encodeURIComponent("張大同")}`)).json()).toEqual({ display: "張大同&陳美玲", label: `張大同（${T.label}）&陳美玲（${T.label}）`, rank_mode: "separate" });
+    void y;
+  });
+
+  it("a member binding a spouse chooses 共用 or 各自維持, and can change it later", async () => {
+    const ladder = (db.raw.prepare("SELECT value FROM amway_options WHERE field_key = 'rank' AND active = 1 AND value != 'none' ORDER BY sort_order").all() as { value: string }[]).map((o) => o.value);
+    const x = await person("x", "張大同");
+    const y = await person("y", "陳美玲");
+    setValue(x, "rank", ladder[2]!);
+    setValue(y, "rank", ladder[6]!);
+    await bindSpouses(db, { initiatorId: x, partnerId: y, shared: [{ country: "TW", number: "1234567" }], appId: null, requestId: "r", now, rankMode: "separate" });
+    expect(await backfillCouples(db, now)).toBe(1);
+    expect(db.raw.prepare("SELECT rank_mode, rank FROM couples").get()).toEqual({ rank_mode: "separate", rank: null });
+    const tx = await token(x);
+    // separate: changing one leaves the other alone
+    expect((await call(tx, "PUT", "/v1/me/amway/fields/rank", { value: ladder[3] })).status).toBeLessThan(300);
+    expect(value(y, "rank")).toBe(ladder[6]);
+    expect(((await (await call(tx, "GET", "/v1/me/spouse")).json()) as { spouse: { rank_mode: string } }).spouse.rank_mode).toBe("separate");
+    // later they choose to share: the higher one is taken by both
+    const r = await call(tx, "PATCH", "/v1/me/spouse", { rank_mode: "shared" });
+    expect(((await r.json()) as { spouse: { rank_mode: string } }).spouse.rank_mode).toBe("shared");
+    expect([value(x, "rank"), value(y, "rank")]).toEqual([ladder[6], ladder[6]]);
+    expect(db.raw.prepare("SELECT rank_mode, rank FROM couples").get()).toEqual({ rank_mode: "shared", rank: ladder[6] });
   });
 });
 

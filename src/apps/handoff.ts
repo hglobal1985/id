@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-11.5";
-export const HANDOFF_UPDATED = "2026-12-11 10:45（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-11.6";
+export const HANDOFF_UPDATED = "2026-12-11 10:49（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -233,6 +233,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 【2026-12-11.4 獎銜同步事件】配偶被連帶改獎銜時（任何寫入途徑），中央送他用過的 App 兩則事件，和這次寫入同一筆排入：member.profile_changed（fields [\"rank\"]）與新的 member.rank_synced（fields [\"rank\"]，member_id＝被連帶改的那一位；改的本人不會收到 rank_synced）。App 收到 member.rank_synced 才顯示「獎銜已與配偶同步」的通知或提示；不要用 member.profile_changed 去猜是不是同步（它不帶原因，一分鐘內的多次變動還會合併成一則）。新獎銜一律重新讀取，事件不帶值。中央同時已在會員的中央通知裡寫「您的獎銜已與配偶同步為○○」，App 若已顯示中央通知，就不要再重複顯示一則。",
     "   - 【2026-12-11.4 綁定時的名字關聯詞】GET /v1/eligibility/assist/couples/people?q=<打的字>（同夫妻管理：超級管理員本人在 App 的 Token，amway.read）回 {items: [{name, member_id, kind, source, source_label, rank_label, center, avatar_url, note, couple}]}：先列已註冊會員（kind member，帶 member_id、獎銜、中心、頭像；選了就把 member_id 一起送出，夫妻就連到他的帳號），再列還沒註冊的人（kind guest，只有名字）：夫妻名單上的（source central）與各 App 自己保存的（source＝那款 App 的 app_id，例如行動大學的未註冊上台者，中央當場去問、不保存）。couple 有值＝這個人已經在某對夫妻裡（畫面變灰、寫「已和○○綁定」，硬送會 409 already_in_couple）。q 空白＝最新會員。每種來源最多 10 筆；每人每分鐘 120 次（429）。夫妻管理頁的兩個名字欄都要用它（打字就列出，150～250 毫秒防抖），並排除另一欄已選的人；使用者選了會員之後又手動改字，就取消連結（只送名字）。",
     "   - 【2026-12-11.4 App 提供未註冊人名（人名網址，選做）】App 自己保存、還沒註冊的人名（例如上台者）要出現在中央與各 App 的夫妻名字關聯詞時，App 開一個伺服器網址給中央呼叫：GET <網址>?q=<文字>&limit=10，Authorization: Bearer <全體平台共用金鑰 APP_BRIDGE_SECRET>（三、19；常數時間比對，沒設或不對 401）；回 200 {\"items\": [{\"name\": \"王大同\", \"note\": \"上台者\"}]}：最多 10 筆，name 最長 50 字，note 選填、最長 30 字；q 空白回最近常用的；只回名字與簡短說明，不回獎銜、中心、聯絡方式等其他資料；已綁定會員的人不要回（中央會用會員資料列出）；2.5 秒內回，逾時中央就略過這款 App。網址做好後在回報裡寫明，杜杜龍（或中央 AI）在中央後台「App › 平台設定 › 人名網址」填入並按「測試」。中央不保存這些名字，只有超級管理員綁定時用到的那個名字會存進夫妻名單（同手動輸入）。",
+    "   - 【2026-12-11.6 夫妻獎銜「共用」或「各自維持」】杜杜龍 2026-12-11：夫妻的獎銜可以共用（原本的做法），也可以各自維持。(1) 會員自己綁定配偶（POST /v1/me/spouse）時，App 一定要先問「夫妻共用一個獎銜」還是「各自維持自己的獎銜」，送 rank_mode: \"shared\"｜\"separate\"（沒帶＝shared，只為舊版保留）；之後可用 PATCH /v1/me/spouse {rank_mode} 改（改成共用時兩人取較高的那個，兩人的 App 都收到 member.profile_changed）；GET /v1/me/spouse 的 spouse 多 rank_mode。(2) 夫妻名單 API（新增 POST／修改 PATCH）多 rank_mode，新增一對夫妻時也要先問；各自維持時 a／b 可帶 rank（獎銜代碼，null＝沒有）：還沒註冊的記在名單上，已註冊的直接改他本人的獎銜（只改他一個，他的 App 收到 member.profile_changed）；共用時帶 a.rank／b.rank 回 422 shared_mode（請用 award）。從各自改成共用時兩人不同會回 409 award_mismatch（帶 award 重送）；從共用改成各自時，每人留著現在的獎銜。(3) 回傳的 Couple 多 rank_mode、rank_label、label，a／b 多 rank、rank_label；label＝要顯示的文字：共用＝display；各自維持＝每個人的顯示名稱後面加括弧獎銜，例如「曾采婕（執行專才鑽石）&陳泰榮（翡翠）」（沒獎銜的只顯示名字）。上手白金／上手鑽石等欄位存的仍是 display（不含獎銜），顯示時要帶獎銜就用 GET /v1/couples/resolve 回的 label（也多了 rank_mode）。(4) 各自維持的夫妻，獎銜不再互相同步（不發 member.rank_synced，award_synced_with 是 null）。",
     "   - 【2026-12-11.5 兩人各自的顯示名稱】原本整對夫妻一個「簡稱」（short_name），改成兩人各自可改顯示名稱，系統一樣用 & 相連：a、b 多一個 short（null＝用名字），display＝排前面那位的 short（沒填用 name）&另一位的。新增 POST 的 a／b 可帶 {short}；修改 PATCH 帶 a:{short}、b:{short}（null 或空字串＝改回名字；已註冊會員的 name 不能改，但 short 可以改），每個最長 50 字（422 field a.short／b.short），兩個合起來超過 50 字回 422 display_too_long。display 改變時，已存的上手白金、上手鑽石、會後會小組裡等於舊 display 的值照舊自動改成新的。short_name 只為舊版保留（有值時仍優先），新畫面不要再顯示「簡稱」欄位、儲存時送 short_name: null。中央後台夫妻名單也可設定或變更「共同獎銜」：PATCH 隨時可帶 award（獎銜代碼或 \"higher\"），兩位已註冊配偶一起改並收到通知。",
     "   - 【2026-12-11.4 中央後台】中央後台多一頁「夫妻名單」（權限「管理夫妻名單」，預設只有超級管理員），功能與 App 的夫妻管理頁相同，資料是同一份；App 的夫妻管理頁也改用這個權限判斷（目前仍只有超級管理員）。",
     "",
@@ -324,7 +325,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "70. 夫妻獎銜同步（2026-12-11.3，三、21）：App 端只做三件事，不做任何同步邏輯、不存副本：(1) 獎銜旁依 award_synced_with（members/lookup、/v1/me/amway、協助資料、審核清單）顯示「與配偶同步」，審核畫面寫明「夫妻二人同步」；(2) 做夫妻名單管理頁的 App（行動大學）處理 409 award_mismatch：列出 details.members 兩人各自的獎銜，讓超級管理員選一個（或「取較高的」），再帶 award 重送；配偶之後註冊時用 PATCH 帶 {member_id} 連上帳號；(3) 儲存獎銜後依回應的 updated_members 更新畫面（含配偶），不自己推算。沒有獎銜欄位的 App 回報「不適用」。",
     "71. 夫妻名字關聯詞與獎銜同步事件（2026-12-11.4，三、21）：(1) 有 webhook 的 App 處理 member.rank_synced：顯示「獎銜已與配偶同步」並重新讀取獎銜（不要用 member.profile_changed 猜原因；已顯示中央通知的不要重複）；(2) 做夫妻名單管理頁的 App（行動大學）兩個名字欄改用 GET .../couples/people 的關聯詞：會員與未註冊者用標籤分開、選會員就帶 member_id、已在夫妻裡的變灰、排除另一欄已選的人、手動改字就取消連結；(3) 有自己保存未註冊人名的 App（行動大學的上台者）照「App 提供未註冊人名」開人名網址，做好後回報網址。沒有這些功能的 App 回報「不適用」。",
     "72. 夫妻兩人各自的顯示名稱（2026-12-11.5，三、21）：做夫妻管理頁的 App（行動大學）把「簡稱」欄拿掉，改成兩個名字欄下方各一個「顯示名稱（可不填）」，送 a.short／b.short（儲存時 short_name 送 null）；預覽＝兩人顯示名稱用 & 相連；清單上名字旁顯示「顯示為○○」；另在編輯面板加「共同獎銜」下拉（可新增或變更，送 award）。沒有夫妻管理頁的 App 回報「不適用」。",
-    "73. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "73. 夫妻獎銜共用或各自維持（2026-12-11.6，三、21）：(a) 會員綁定配偶的畫面，按「綁定」前先問「夫妻共用一個獎銜／各自維持自己的獎銜」，送 rank_mode；配偶資訊頁可改（PATCH /v1/me/spouse）。(b) 夫妻管理頁（行動大學）：新增時必選「共用獎銜／各自維持獎銜」；共用＝顯示「共同獎銜」下拉（送 award）；各自維持＝兩個名字下方各一個獎銜下拉（送 a.rank／b.rank，只送改過的），預覽與清單用 label（名字後面括弧獎銜）。(c) 所有顯示夫妻的地方（例如上手白金／上手鑽石）想帶獎銜時用 label，存資料仍用 display。沒有這些畫面的 App 回報「不適用」。",
+    "74. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }

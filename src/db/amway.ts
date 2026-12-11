@@ -140,14 +140,15 @@ export function notificationStatement(db: D1Database, memberId: string, kind: st
 /**
  * Who shares this member's rank: the member, a spouse bound by member number, and the registered partner on the couple list
  * (杜杜龍 2026-12-11, ADR 0055: a couple's rank is always the same; every rank write goes to all of them in one batch).
+ * A couple that keeps separate ranks (rank_mode separate, ADR 0057) shares nothing: only the member.
  */
 export async function rankHolders(db: D1Database, memberId: string): Promise<string[]> {
   const [b, c] = await Promise.all([
     getActiveBinding(db, memberId),
-    db.prepare("SELECT c.a_member_id AS a, c.b_member_id AS b FROM couple_keys k JOIN couples c ON c.id = k.couple_id WHERE k.key = ?").bind("m:" + memberId).first<{ a: string | null; b: string | null }>(),
+    db.prepare("SELECT c.a_member_id AS a, c.b_member_id AS b FROM couple_keys k JOIN couples c ON c.id = k.couple_id WHERE k.key = ? AND c.rank_mode = 'shared'").bind("m:" + memberId).first<{ a: string | null; b: string | null }>(),
   ]);
   const out = new Set([memberId]);
-  if (b) out.add(otherSide(b, memberId));
+  if (b && (b.rank_mode ?? "shared") === "shared") out.add(otherSide(b, memberId));
   for (const x of [c?.a, c?.b]) if (x) out.add(x);
   return [...out];
 }
@@ -158,7 +159,7 @@ export async function rankHolders(db: D1Database, memberId: string): Promise<str
  */
 export async function rankSyncStatements(db: D1Database, holders: string[], memberId: string, value: AmwayValue, ctx: Ctx): Promise<D1PreparedStatement[]> {
   const v = typeof value === "string" ? value : null;
-  const out = [db.prepare("UPDATE couples SET rank = ? WHERE a_member_id = ? OR b_member_id = ?").bind(v, memberId, memberId)];
+  const out = [db.prepare("UPDATE couples SET rank = ? WHERE (a_member_id = ? OR b_member_id = ?) AND rank_mode = 'shared'").bind(v, memberId, memberId)];
   for (const h of holders) {
     if (h === memberId) continue;
     out.push(notificationStatement(db, h, "amway.rank.synced", { rank: v ?? "" }, ctx.now));

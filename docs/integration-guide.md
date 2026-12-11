@@ -394,3 +394,11 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - API：a／b 多 `short`；POST、PATCH 可帶；已註冊會員的 name 鎖住但 short 可改。display 改變照舊改寫已存的上手值。
 - 中央後台夫妻名單：兩個名字欄下各有「顯示名稱」，加「共同獎銜」下拉（PATCH 隨時可帶 `award`）；會員／未註冊用圖示區分。
 - 檢查清單第 72 項（回報改為第 73 項）。
+
+## 6.50 夫妻獎銜「共用」或「各自維持」（2026-12-11.6）
+- 杜杜龍 2026-12-11：夫妻獎銜可以共用，也可以各自維持；各自維持時名字後面用括弧顯示獎銜（「曾采婕（執行專才鑽石）&陳泰榮（翡翠）」）。會員綁定配偶、超級管理員綁定夫妻時都要先問。
+- 資料：`couples.rank_mode`（shared／separate）、`a_rank`／`b_rank`（未註冊者的獎銜）、`spouse_bindings.rank_mode`（migration 0060）。
+- 同步：`rankHolders`、`rankPartners`、`rankSyncStatements` 只算 rank_mode shared 的夫妻與綁定；各自維持的不同步。
+- API：`POST /v1/me/spouse` 多 `rank_mode`；新增 `PATCH /v1/me/spouse {rank_mode}`；夫妻名單 POST／PATCH 多 `rank_mode`、`a.rank`／`b.rank`（已註冊的直接改本人獎銜）；回傳多 `rank_mode`、`rank_label`、`label`，人多 `rank`、`rank_label`；`/v1/couples/resolve` 多 `label`、`rank_mode`。
+- 中央後台：編輯頁「夫妻的獎銜要共用，還是各自維持？」二選一（新綁定必選），各自維持時兩人各一個獎銜下拉；清單標題用 label。
+- 檢查清單第 73 項（回報改為第 74 項）。ADR 0057。
