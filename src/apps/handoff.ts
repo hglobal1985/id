@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-11.2";
-export const HANDOFF_UPDATED = "2026-12-11 23:30（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-11.3";
+export const HANDOFF_UPDATED = "2026-12-12 00:30（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -228,6 +228,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 錯誤格式照中央一貫的 {error:{code,message,request_id,details}}：同一個人已在另一對夫妻裡回 409 already_in_couple（details.who 是 \"a\" 或 \"b\"、details.couple_id 是那一對）；display 和另一對相同回 409 duplicate_display；名字空白或太長回 422 invalid_field（details.field_key 例如 \"a.name\"）；兩人名字合起來超過 50 字又沒有簡稱回 422（field_key \"short_name\"、reason \"display_too_long\"）；兩位是同一人回 422 reason \"same_person\"；找不到回 404。新增、修改、解除與自動改值都記稽核。管理頁的「解除」是高度危險動作，要照三、20 打字輸入 ok。",
     `   - 讀取（顯示用）：members/lookup 照舊回會員存的文字（已經是 display），App 不用另外轉換。App 自己存的舊資料（例如課程上台者的上手）要把單人名字換成夫妻 display 時，用服務 Token 呼叫 GET ${origin}/v1/couples/resolve?name=<名字>，回 {"display":"…"}，不在任何一對夫妻裡回 404；名字也可以是舊的 display。每個 App 每分鐘 120 次（429）。結果可以快取最多 10 分鐘。`,
     "   - 不變：members/lookup、assist/member、resolve-code（相同編號的夫妻回兩位）、/v1/me/spouse 的格式都沒有改。",
+    "   - 【2026-12-11.3 夫妻獎銜同步】夫妻的獎銜永遠一樣，全部由中央執行，App 不做任何同步、不存副本：(1) 任何一人的獎銜改變（會員本人 PUT /v1/me/amway/fields/rank、窗口代改 PUT /v1/eligibility/members/<id>/profile、超級管理員修改、獎銜申請審核通過），中央在同一筆交易把另一半（相同會員編號綁定的配偶，或夫妻名單上已註冊的配偶）也改成同一個，被連帶改的人收到通知「您的獎銜已與配偶同步為○○」，稽核記 reason couple_sync；(2) 配偶還沒註冊時，夫妻資料記著這對的獎銜（couples 回傳多 rank），之後用 PATCH .../couples/<couple_id> 帶 a 或 b 的 {member_id} 把配偶連上會員帳號（只能連給還沒有帳號的那一位，名字沒給就用會員的顯示名稱），中央自動帶入這個獎銜；(3) 新增夫妻（或連上帳號）時兩人獎銜不同，回 409 award_mismatch，details.members 是 [{member_id, rank, rank_label}]，details.couple_rank／couple_rank_label 是這對記著的獎銜；超級管理員選好後帶 award 重送：獎銜代碼（field-definitions rank.options 的 value），或 \"higher\"＝自動取較高的；award 不是選項回 422 field_key award、reason not_an_option；(4) 解除夫妻後兩人各自保留當下的獎銜，之後各改各的；(5) 獎銜申請：一人的申請通過後兩人一起生效，通過通知多寫「夫妻二人同步生效」，另一人還在等的申請自動結案（status superseded、close_reason couple_synced＝已同步）；審核清單 GET /v1/eligibility/reviews 每筆多 award_synced_with，審核畫面請寫明「夫妻二人同步」。",
+    "   - 【2026-12-11.3 讀取與回應】members/lookup（fields 含 rank 時）、GET /v1/me/amway、協助窗口讀會員資料（assist/members、GET /v1/eligibility/members/<id>/profile 等協助資料）多 award_synced_with：配偶的 member_id，配偶沒註冊是名字，沒有夫妻是 null；App 在獎銜旁顯示「與配偶同步」。寫入的回應多 updated_members（所有被一起改到的會員 member_id，含本人）：PUT /v1/me/amway/fields/<欄位>、PUT /v1/eligibility/members/<id>/profile、審核決定 POST /v1/eligibility/reviews/<id>/decision；App 照這份更新畫面，不自己推算。被連帶改到的會員也會送 member.profile_changed（fields 含 rank）。",
     "",
     "## 四、規則",
     "- 不要自行改用原生 Google 登入或舊的 OIDC（/oauth/authorize）流程；這款 App 不需要也不應持有 client secret。如果現有程式或 Worker 設定裡還有 HGLOBAL_ID_CLIENT_SECRET 之類的機密，改用本指令的登入方式後就不再讀取它，並回報杜杜龍（移除機密需要杜杜龍核准，不要自己刪）。",
@@ -314,7 +316,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "67. 獎章完整顯示含陰影（2026-12-09.16，三、13）：檢查：(1) 獎章外框和外層（卡片、清單列、欄位）都沒有 overflow hidden；(2) 平面版右下、實拍版左下的陰影完整看得到，不像被裁切；(3) 大小、置中、整排中線和改之前一樣（排版仍只算本體），要預留陰影空間時用 badge.full_left／full_top／full_right／full_bottom 算；(4) 獎章那一層 pointer-events none，旁邊的按鈕、整列點擊都正常；(5) 顯示寬度改成實拍版 34、平面版 34、2016 版 58（照讀 plate_display，不寫死），欄位寬 60 × B ÷ 48。",
     "68. 2026-12-11.1：guest-profiles 已取消，各 App 不需處理（杜杜龍 2026-12-11 更正：還沒註冊會員的上台者等資料只存在各 App 自己這邊，不存進中央；原本的 /v1/apps/<app_id>/guest-profiles 網址已移除）。這個版本沒有其他變動，已符合 2026-12-09.16 的 App 直接回報 2026-12-11.1 即可。",
     "69. 夫妻名單與上手欄位顯示夫妻二人（2026-12-11.2，三、21）：檢查：(1) 上手白金、上手鑽石、會後會小組的建議清單照 field-definitions 的 couple_mode 帶 &couple=force 或 &couple=optional，不寫死；(2) 存檔後用回傳的 value 更新畫面（中央可能已把單人名字換成夫妻的 display），App 不自己轉換；(3) 顯示會員的上手照舊用 members/lookup 的值；App 自己存的舊上手名字（例如上台者資料）用 GET /v1/couples/resolve 換成 display；(4) 做管理頁的 App（行動大學）：只給超級管理員，列出、新增、修改（換順序、簡稱、名字）、解除用 /v1/eligibility/assist/couples；解除要打字輸入 ok；顯示 409 already_in_couple、duplicate_display 與 422 的中文訊息。沒有上手欄位的 App 回報「不適用」。",
-    "70. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "70. 夫妻獎銜同步（2026-12-11.3，三、21）：App 端只做三件事，不做任何同步邏輯、不存副本：(1) 獎銜旁依 award_synced_with（members/lookup、/v1/me/amway、協助資料、審核清單）顯示「與配偶同步」，審核畫面寫明「夫妻二人同步」；(2) 做夫妻名單管理頁的 App（行動大學）處理 409 award_mismatch：列出 details.members 兩人各自的獎銜，讓超級管理員選一個（或「取較高的」），再帶 award 重送；配偶之後註冊時用 PATCH 帶 {member_id} 連上帳號；(3) 儲存獎銜後依回應的 updated_members 更新畫面（含配偶），不自己推算。沒有獎銜欄位的 App 回報「不適用」。",
+    "71. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }

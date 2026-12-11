@@ -411,7 +411,7 @@ export function registerAdminRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     if (!inScope(scope, req.center_norm)) return c.json(errorBody("forbidden", "這個申請不屬於您負責的中心", c.get("requestId"), { required_permission: "review" }), 403);
     const ok = await decideReview(c.env.DB, id, c.req.valid("json").decision, c.get("staff").memberId, ctxOf(c, deps));
     if (!ok) return c.json(errorBody("not_found", "No pending request", c.get("requestId")), 404);
-    return c.json({ decided: c.req.valid("json").decision }, 200);
+    return c.json({ decided: c.req.valid("json").decision, updated_members: ok.updated_members }, 200);
   });
 
   app.openapi(membersRoute, async (c) => {
@@ -587,8 +587,8 @@ export function registerAdminRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     const options = (await listOptions(c.env.DB)).get(field_key) ?? [];
     const v = validateAmwayValue(def, c.req.valid("json").value, options);
     if (!v.ok) return c.json(errorBody("invalid_field", v.message, c.get("requestId"), { field_key, reason: v.reason }), 422);
-    await staffAdjust(c.env.DB, member_id, field_key, v.value, c.get("staff").memberId, ctxOf(c, deps));
-    return c.json({ member_id, field_key, value: v.value, status: "approved" }, 200);
+    const updated = await staffAdjust(c.env.DB, member_id, field_key, v.value, c.get("staff").memberId, ctxOf(c, deps));
+    return c.json({ member_id, field_key, value: v.value, status: "approved", updated_members: updated }, 200);
   });
 
   const actor = (c: C) => ({ memberId: c.get("staff").memberId, requestId: c.get("requestId"), now: deps.now() });

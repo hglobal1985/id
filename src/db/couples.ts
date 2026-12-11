@@ -35,6 +35,8 @@ export interface CoupleRow {
   binding_id: string | null;
   created_at: string;
   updated_at: string;
+  /** 這對夫妻的獎銜代碼（ADR 0055）；配偶還沒註冊時記在這裡。 */
+  rank: string | null;
 }
 export interface Couple {
   couple_id: string;
@@ -45,6 +47,7 @@ export interface Couple {
   display: string;
   source: "member_number" | "manual";
   updated_at: string;
+  rank: string | null;
 }
 export interface Actor {
   actorType: "member" | "staff" | "system";
@@ -71,12 +74,14 @@ export const toCouple = (r: CoupleRow): Couple => ({
   display: r.display,
   source: r.source,
   updated_at: r.updated_at,
+  rank: r.rank ?? null,
 });
 
 const COLS = "id, a_name, a_member_id, b_name, b_member_id, first, short_name, display, search, source, binding_id, created_at, updated_at";
-export const getCouple = (db: D1Database, id: string) => db.prepare(`SELECT ${COLS} FROM couples WHERE id = ?`).bind(id).first<CoupleRow>();
+const SEL = COLS + ", rank";
+export const getCouple = (db: D1Database, id: string) => db.prepare(`SELECT ${SEL} FROM couples WHERE id = ?`).bind(id).first<CoupleRow>();
 export async function coupleOfMember(db: D1Database, memberId: string): Promise<CoupleRow | null> {
-  return db.prepare(`SELECT ${COLS.split(", ").map((c) => "c." + c).join(", ")} FROM couple_keys k JOIN couples c ON c.id = k.couple_id WHERE k.key = ?`).bind("m:" + memberId).first<CoupleRow>();
+  return db.prepare(`SELECT ${SEL.split(", ").map((c) => "c." + c).join(", ")} FROM couple_keys k JOIN couples c ON c.id = k.couple_id WHERE k.key = ?`).bind("m:" + memberId).first<CoupleRow>();
 }
 
 /** The member's display name (their own 顯示名稱, else the Google name), or null for an unknown or inactive member. */
@@ -169,12 +174,12 @@ export async function updateCouple(db: D1Database, row: CoupleRow, next: Shape, 
   const pre = await findConflict(db, next, row.id);
   if (pre) return { ok: false, conflict: pre };
   const display = displayOf(next);
-  const changed = (["a_name", "b_name", "first", "short_name"] as const).filter((k) => row[k] !== next[k]);
+  const changed = (["a_name", "a_member_id", "b_name", "b_member_id", "first", "short_name"] as const).filter((k) => row[k] !== next[k]);
   try {
     await db.batch([
       db
-        .prepare("UPDATE couples SET a_name = ?, b_name = ?, first = ?, short_name = ?, display = ?, search = ?, updated_at = ? WHERE id = ?")
-        .bind(next.a_name, next.b_name, next.first, next.short_name, display, searchOf(next), taipeiIso(now), row.id),
+        .prepare("UPDATE couples SET a_name = ?, a_member_id = ?, b_name = ?, b_member_id = ?, first = ?, short_name = ?, display = ?, search = ?, updated_at = ? WHERE id = ?")
+        .bind(next.a_name, next.a_member_id, next.b_name, next.b_member_id, next.first, next.short_name, display, searchOf(next), taipeiIso(now), row.id),
       ...keyStatements(db, row.id, next, display !== row.display ? row.display : null),
       auditOf(db, actor, "couple.update", row.id, { fields: changed.join(",") }, now),
     ]);
@@ -288,7 +293,7 @@ export async function listCouples(db: D1Database, q: string, limit: number, curs
     binds.push(d, d, id);
   }
   const r = await db
-    .prepare(`SELECT ${COLS} FROM couples ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY display, id LIMIT ?`)
+    .prepare(`SELECT ${SEL} FROM couples ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY display, id LIMIT ?`)
     .bind(...binds, limit + 1)
     .all<CoupleRow>();
   const rows = r.results ?? [];
@@ -356,6 +361,11 @@ export async function coupleForBinding(db: D1Database, b: { id: string; initiato
   if ([...displayOf(shape)].length > DISPLAY_MAX) return null;
   const r = await createCouple(db, { ...shape, source: "member_number", binding_id: b.id }, actor, now);
   if (!r.ok) return null;
+  // The spouses already share one rank (shareRankOnBind); the couple keeps it too (ADR 0055).
+  await db
+    .prepare("UPDATE couples SET rank = (SELECT CASE WHEN json_valid(value) THEN json_extract(value, '$') END FROM amway_field_values WHERE member_id = ? AND field_key = 'rank') WHERE id = ?")
+    .bind(b.initiator_id, r.couple.id)
+    .run();
   return { id: r.couple.id, changed: await rewriteForCouple(db, r.couple.id, actor, now, { names: true }) };
 }
 

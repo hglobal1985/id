@@ -137,12 +137,37 @@ export function notificationStatement(db: D1Database, memberId: string, kind: st
 }
 
 /** Members a rank write applies to: the member and, while bound, the spouse (they share one rank). */
-async function rankHolders(db: D1Database, memberId: string): Promise<string[]> {
-  const b = await getActiveBinding(db, memberId);
-  return b ? [memberId, otherSide(b, memberId)] : [memberId];
+/**
+ * Who shares this member's rank: the member, a spouse bound by member number, and the registered partner on the couple list
+ * (杜杜龍 2026-12-11, ADR 0055: a couple's rank is always the same; every rank write goes to all of them in one batch).
+ */
+export async function rankHolders(db: D1Database, memberId: string): Promise<string[]> {
+  const [b, c] = await Promise.all([
+    getActiveBinding(db, memberId),
+    db.prepare("SELECT c.a_member_id AS a, c.b_member_id AS b FROM couple_keys k JOIN couples c ON c.id = k.couple_id WHERE k.key = ?").bind("m:" + memberId).first<{ a: string | null; b: string | null }>(),
+  ]);
+  const out = new Set([memberId]);
+  if (b) out.add(otherSide(b, memberId));
+  for (const x of [c?.a, c?.b]) if (x) out.add(x);
+  return [...out];
 }
 
-export type WriteResult = { ok: true; row: FieldRow } | { ok: false; reason: string; message: string };
+/**
+ * After a rank became effective for every holder: the couple list keeps the couple's rank (for a partner not registered yet),
+ * and each partner changed along is told 「您的獎銜已與配偶同步為○○」 and audited as a couple sync.
+ */
+export function rankSyncStatements(db: D1Database, holders: string[], memberId: string, value: AmwayValue, ctx: Ctx): D1PreparedStatement[] {
+  const v = typeof value === "string" ? value : null;
+  const out = [db.prepare("UPDATE couples SET rank = ? WHERE a_member_id = ? OR b_member_id = ?").bind(v, memberId, memberId)];
+  for (const h of holders) {
+    if (h === memberId) continue;
+    out.push(notificationStatement(db, h, "amway.rank.synced", { rank: v ?? "" }, ctx.now));
+    out.push(auditStatement(db, { actorType: "system", action: "amway.rank.couple_sync", targetType: "member", targetId: h, result: "success", appId: ctx.appId, requestId: ctx.requestId, detail: { field_key: "rank", reason: "couple_sync", from_member: memberId } }, ctx.now));
+  }
+  return out;
+}
+
+export type WriteResult = { ok: true; row: FieldRow; updated_members: string[] } | { ok: false; reason: string; message: string };
 
 /**
  * Member writes one Amway field. Fields that need review keep the effective value and store the new
@@ -197,9 +222,9 @@ export async function writeAmwayField(db: D1Database, memberId: string, key: str
     // Back to the effective value: cancel the pending change.
     row = { value: current.value, pending_value: null, status: current.value_approved ? "approved" : "not_required", value_approved: "keep" };
   } else if (current && sameValue(current.value, value) && current.pending_value === null && current.status !== "rejected" && !unreviewed) {
-    return { ok: true, row: current }; // idempotent
+    return { ok: true, row: current, updated_members: [] }; // idempotent
   } else if (current && current.pending_value !== null && sameValue(current.pending_value, value)) {
-    return { ok: true, row: current }; // same pending value re-sent
+    return { ok: true, row: current, updated_members: [] }; // same pending value re-sent
   } else if (needsReview(def, value, reviewCtx)) {
     review = true;
     row = { value: unreviewed ? null : (current?.value ?? null), pending_value: value, status: "pending", value_approved: "keep" };
@@ -212,6 +237,8 @@ export async function writeAmwayField(db: D1Database, memberId: string, key: str
     stmts.unshift(supersedePending(db, h, key, ts));
     stmts.push(upsertRow(db, h, key, row, ts));
   }
+  // The rank took effect now (no review): the spouse follows in the same batch (ADR 0055).
+  if (key === "rank" && !review && row.status !== "pending") stmts.push(...rankSyncStatements(db, holders, memberId, row.value, ctx));
 
   // Values saved earlier that only now need review (the member became 寰宇, or named a center): they wait for review too.
   if (key === "education_system" || key === "education_center") {
@@ -267,7 +294,7 @@ export async function writeAmwayField(db: D1Database, memberId: string, key: str
   );
   await db.batch(stmts);
   const approvedNow = row.value_approved === "keep" ? (current?.value_approved ?? false) : row.value_approved;
-  return { ok: true, row: { ...row, value_approved: approvedNow, updated_at: ts } };
+  return { ok: true, row: { ...row, value_approved: approvedNow, updated_at: ts }, updated_members: holders };
 }
 
 // ---------- reviewer actions (admin UI and roles arrive in PR 7) ----------
@@ -288,7 +315,7 @@ export async function pendingReviews(db: D1Database): Promise<ReviewRequestRow[]
 }
 
 /** Approve or reject a pending request. Approve makes the value effective; reject keeps the old value. Notifies the member. */
-export async function decideReview(db: D1Database, requestId: string, decision: "approve" | "reject", staffId: string, ctx: Ctx, corrected?: AmwayValue): Promise<{ modified: boolean } | null> {
+export async function decideReview(db: D1Database, requestId: string, decision: "approve" | "reject", staffId: string, ctx: Ctx, corrected?: AmwayValue): Promise<{ modified: boolean; updated_members: string[] } | null> {
   const req = await db.prepare("SELECT * FROM amway_review_requests WHERE id = ? AND status = 'pending'").bind(requestId).first<ReviewRequestRow>();
   if (!req) return null;
   const ts = taipeiIso(ctx.now);
@@ -308,14 +335,23 @@ export async function decideReview(db: D1Database, requestId: string, decision: 
     ...holders.map((h) => upsertRow(db, h, req.field_key, row, ts, staffId)),
     // The reviewers' "waiting for review" notices for this request are done.
     db.prepare("UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE kind = 'staff.review.requested' AND json_extract(payload, '$.request_id') = ?").bind(ts, requestId),
-    notificationStatement(db, req.member_id, decision === "approve" ? "amway.review.approved" : "amway.review.rejected", modified ? { field_key: req.field_key, modified: "1" } : { field_key: req.field_key }, ctx.now),
+    notificationStatement(db, req.member_id, decision === "approve" ? "amway.review.approved" : "amway.review.rejected", { field_key: req.field_key, ...(modified ? { modified: "1" } : {}), ...(decision === "approve" && holders.length > 1 ? { couple: "1" } : {}) }, ctx.now),
+    // A couple's rank (ADR 0055): approving one request makes it effective for both; the spouse's own waiting request closes as 已同步.
+    ...(decision === "approve" && req.field_key === "rank"
+      ? [
+          ...holders
+            .filter((h) => h !== req.member_id)
+            .map((h) => db.prepare("UPDATE amway_review_requests SET status = 'superseded', decided_at = ?, close_reason = 'couple_synced' WHERE member_id = ? AND field_key = 'rank' AND status = 'pending'").bind(ts, h)),
+          ...rankSyncStatements(db, holders, req.member_id, row.value, ctx),
+        ]
+      : []),
     auditStatement(db, { actorType: "staff", actorId: staffId, action: `amway.review.${decision}`, targetType: "member", targetId: req.member_id, result: "success", requestId: ctx.requestId, detail: { field_key: req.field_key, request_id: requestId, ...(modified ? { modified: true } : {}) } }, ctx.now),
   ]);
-  return { modified };
+  return { modified, updated_members: decision === "approve" ? holders : [] };
 }
 
 /** Reviewer adjusts one of the six fields directly: treated as approved, audited, member notified. */
-export async function staffAdjust(db: D1Database, memberId: string, key: string, value: AmwayValue, staffId: string, ctx: Ctx): Promise<void> {
+export async function staffAdjust(db: D1Database, memberId: string, key: string, value: AmwayValue, staffId: string, ctx: Ctx): Promise<string[]> {
   value = (await coupleValue(db, key, value)) as AmwayValue; // 上手欄位跟著夫妻名單（ADR 0054）
   const ts = taipeiIso(ctx.now);
   const holders = key === "rank" ? await rankHolders(db, memberId) : [memberId];
@@ -324,7 +360,9 @@ export async function staffAdjust(db: D1Database, memberId: string, key: string,
     ...holders.map((h) => upsertRow(db, h, key, { value, pending_value: null, status: "approved", value_approved: true }, ts, staffId)),
     notificationStatement(db, memberId, "amway.review.adjusted", { field_key: key }, ctx.now),
     auditStatement(db, { actorType: "staff", actorId: staffId, action: "amway.review.adjust", targetType: "member", targetId: memberId, result: "success", requestId: ctx.requestId, detail: { field_key: key } }, ctx.now),
+    ...(key === "rank" ? rankSyncStatements(db, holders, memberId, value, ctx) : []),
   ]);
+  return holders;
 }
 
 /** On spouse binding the couple starts sharing one rank: the higher effective rank (ladder order) wins. */
