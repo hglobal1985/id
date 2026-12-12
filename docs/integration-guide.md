@@ -427,3 +427,8 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - `POST /v1/eligibility/team/related`，body `{member_ids}`（1～100），呼叫者本人的會員 Token；回 `{related: [{member_id, relation}]}`，relation＝upline／downline／both／none（相對於呼叫者）。
 - 比對同「我的團隊」（6.53），夫妻視為同一組，不限獎銜；只回關係，不回個人資料。程式 `relatedTo`（`src/db/team.ts`）。
 - 檢查清單第 77 項（回報改為第 78 項）。ADR 0061。
+
+## 6.55 超級管理員代看某位會員的團隊（2026-12-12.3）
+- `GET /v1/eligibility/team/me`、`GET /v1/eligibility/team/members` 多選填參數 `as_member_id`：只有 super_admin 可以帶（否則 403），回傳和那位會員本人呼叫完全一樣；格式不對 422、查不到或停用 404。
+- 只能讀；每次代看寫稽核 `team.me.view_as`／`team.members.view_as`（呼叫者、被查看的會員、App、筆數），不通知會員。沒帶參數時行為不變。
+- 檢查清單第 78 項（回報改為第 79 項）。ADR 0060 補記。

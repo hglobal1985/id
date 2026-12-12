@@ -164,6 +164,39 @@ describe("a leader's own team", () => {
   });
 });
 
+describe("a 超級管理員 looks as a member (檢視身份)", () => {
+  it("gets exactly that member's answers; only a super admin; audited each time", async () => {
+    const saId = await person("sa", "超管", { roles: ["super_admin"] });
+    const sa = await token(saId);
+    const lead = await person("p", "王小明", { fields: { rank: "Platinum" } });
+    const a = await person("a", "甲", { fields: { upline_platinum: "王小明" } });
+    await person("b", "乙", { fields: { upline_diamond: "王小明" } });
+    const t = await token(lead);
+    for (const path of [ME, `${LIST}?order=oldest`, `${LIST}?limit=1`, `${LIST}?type=upline_platinum&value=${encodeURIComponent("王小明")}`]) {
+      const own = await call("GET", t, path);
+      const seen = await call("GET", sa, `${path}${path.includes("?") ? "&" : "?"}as_member_id=${lead}`);
+      expect(seen.status).toBe(200);
+      expect(await seen.json()).toEqual(await own.json());
+    }
+    // a member who is not a leader: the same answers they get themself
+    expect(await J(await call("GET", sa, `${ME}?as_member_id=${a}`))).toEqual({ is_leader: false, groups: [], member_count: 0 });
+    expect((await call("GET", sa, `${LIST}?as_member_id=${a}`)).status).toBe(403);
+    // only a super admin; bad id 422; unknown or inactive 404
+    const sec = await token(await person("s", "秘書", { roles: ["secretary"] }));
+    for (const who of [sec, t]) for (const path of [ME, LIST]) expect((await call("GET", who, `${path}?as_member_id=${a}`)).status).toBe(403);
+    expect((await call("GET", sa, `${ME}?as_member_id=abc`)).status).toBe(422);
+    expect((await call("GET", sa, `${LIST}?as_member_id=00000000-0000-7000-8000-000000000000`)).status).toBe(404);
+    db.raw.prepare("UPDATE members SET status = 'disabled' WHERE id = ?").run(a);
+    expect((await call("GET", sa, `${ME}?as_member_id=${a}`)).status).toBe(404);
+    // every look is recorded with who and whom
+    expect(db.raw.prepare("SELECT action, COUNT(*) AS n FROM audit_log WHERE actor_id = ? AND target_id = ? AND result = 'success' GROUP BY action ORDER BY action").all(saId, lead)).toEqual([
+      { action: "team.me.view_as", n: 1 },
+      { action: "team.members.view_as", n: 3 },
+    ]);
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM notifications WHERE member_id = ?").get(lead)).toEqual({ n: 0 });
+  });
+});
+
 describe("upline or downline of the caller", () => {
   it("answers relations only, for any rank; couples are one unit", async () => {
     const sa = await token(await person("sa", "超管", { roles: ["super_admin"] }));

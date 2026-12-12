@@ -5667,10 +5667,23 @@
           "eligibility"
         ],
         "summary": "Is the caller a leader (Platinum or higher) who may see their own team, and which groups make it up?",
-        "description": "A member is a leader when their own reviewed rank (or the reviewed rank of their registered spouse on the couple list: both spouses count) is Platinum or higher on the rank ladder (rank.options order from the code `Platinum` upward), Amway area on. Their team = the other active members whose 上手白金 (upline_platinum), 上手鑽石 (upline_diamond) or 會後會小組白金領導人 (after_meeting_group) text equals one of the leader's names: display name, legal name, the spouse's names, or the couple's display (王小明&李小美). Compared like the assist groups (spaces, case and full/half width ignored, merged spellings applied). View only: nothing can be changed through these URLs. Returns `{is_leader, groups: [{type, value, count}], member_count}`: `value` = the name the members wrote (the group's label), `count` = members in that group, `member_count` = distinct members in the whole team (the caller is never counted). Anyone may call it (not a leader: `is_leader: false`, no groups).",
+        "description": "A member is a leader when their own reviewed rank (or the reviewed rank of their registered spouse on the couple list: both spouses count) is Platinum or higher on the rank ladder (rank.options order from the code `Platinum` upward), Amway area on. Their team = the other active members whose 上手白金 (upline_platinum), 上手鑽石 (upline_diamond) or 會後會小組白金領導人 (after_meeting_group) text equals one of the leader's names: display name, legal name, the spouse's names, or the couple's display (王小明&李小美). Compared like the assist groups (spaces, case and full/half width ignored, merged spellings applied). View only: nothing can be changed through these URLs. Returns `{is_leader, groups: [{type, value, count}], member_count}`: `value` = the name the members wrote (the group's label), `count` = members in that group, `member_count` = distinct members in the whole team (the caller is never counted). Anyone may call it (not a leader: `is_leader: false`, no groups). 超級管理員代看（檢視身份）: with `as_member_id=<member_id>` a 超級管理員 gets exactly what that member would get calling it themself (same eligibility, groups, paging, fields and relations; a member who is not a leader gives the same answer they would get). Only a super_admin may send it (else 403); not a member id → 422; unknown or inactive member → 404. Read only. Every such look is audited (who, whom, App, count); the member is not notified.",
         "security": [
           {
             "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "超級管理員 only: answer as this member (view only, audited)."
+            },
+            "required": false,
+            "description": "超級管理員 only: answer as this member (view only, audited).",
+            "name": "as_member_id",
+            "in": "query"
           }
         ],
         "responses": {
@@ -5704,6 +5717,26 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -5714,13 +5747,24 @@
           "eligibility"
         ],
         "summary": "The caller's team members (paged), with the same fields as assist/members plus how each one belongs.",
-        "description": "A member is a leader when their own reviewed rank (or the reviewed rank of their registered spouse on the couple list: both spouses count) is Platinum or higher on the rank ladder (rank.options order from the code `Platinum` upward), Amway area on. Their team = the other active members whose 上手白金 (upline_platinum), 上手鑽石 (upline_diamond) or 會後會小組白金領導人 (after_meeting_group) text equals one of the leader's names: display name, legal name, the spouse's names, or the couple's display (王小明&李小美). Compared like the assist groups (spaces, case and full/half width ignored, merged spellings applied). View only: nothing can be changed through these URLs. Ordered by when the member joined the central system (`order=newest` default, or `oldest`), paged with `limit` (default 20, at most 50) and `cursor`. Optional `type`+`value` limit to one group of GET /v1/eligibility/team/me (a group that is not the caller's is 403); `q` (1–30 characters) searches the display name. Each member has exactly the fields of GET /v1/eligibility/assist/members (no email, phone or member number) plus `relation` (the first of upline_platinum, upline_diamond, after_meeting_group that put them in the team) and `relations` (all of them). Not a leader → 403. The calling App must have `display_name` ticked in the back office (else 403 field_not_allowed).",
+        "description": "A member is a leader when their own reviewed rank (or the reviewed rank of their registered spouse on the couple list: both spouses count) is Platinum or higher on the rank ladder (rank.options order from the code `Platinum` upward), Amway area on. Their team = the other active members whose 上手白金 (upline_platinum), 上手鑽石 (upline_diamond) or 會後會小組白金領導人 (after_meeting_group) text equals one of the leader's names: display name, legal name, the spouse's names, or the couple's display (王小明&李小美). Compared like the assist groups (spaces, case and full/half width ignored, merged spellings applied). View only: nothing can be changed through these URLs. Ordered by when the member joined the central system (`order=newest` default, or `oldest`), paged with `limit` (default 20, at most 50) and `cursor`. Optional `type`+`value` limit to one group of GET /v1/eligibility/team/me (a group that is not the caller's is 403); `q` (1–30 characters) searches the display name. Each member has exactly the fields of GET /v1/eligibility/assist/members (no email, phone or member number) plus `relation` (the first of upline_platinum, upline_diamond, after_meeting_group that put them in the team) and `relations` (all of them). Not a leader → 403. The calling App must have `display_name` ticked in the back office (else 403 field_not_allowed). 超級管理員代看（檢視身份）: with `as_member_id=<member_id>` a 超級管理員 gets exactly what that member would get calling it themself (same eligibility, groups, paging, fields and relations; a member who is not a leader gives the same answer they would get). Only a super_admin may send it (else 403); not a member id → 422; unknown or inactive member → 404. Read only. Every such look is audited (who, whom, App, count); the member is not notified.",
         "security": [
           {
             "bearer": []
           }
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "超級管理員 only: answer as this member (view only, audited)."
+            },
+            "required": false,
+            "description": "超級管理員 only: answer as this member (view only, audited).",
+            "name": "as_member_id",
+            "in": "query"
+          },
           {
             "schema": {
               "type": "string",
@@ -5808,6 +5852,16 @@
           },
           "403": {
             "description": "forbidden / field_not_allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
             "content": {
               "application/json": {
                 "schema": {

@@ -8,7 +8,8 @@ import { errorBody, json, err } from "../errors";
 import { missingScope } from "./auth";
 import { getMember } from "../db/identity";
 import { getApp } from "../db/apps";
-import { auditOnce } from "../db/audit";
+import { auditOnce, auditStatement } from "../db/audit";
+import { rolesOf } from "../db/staff";
 import { decodeJoinCursor, encodeJoinCursor } from "../db/staff-directory";
 import { assistProfiles } from "../db/assist";
 import { RELATED_MAX, TEAM_TYPES, relatedTo, teamGroups, teamMemberIds, teamOf } from "../db/team";
@@ -19,14 +20,19 @@ const TEAM_HELP =
   "A member is a leader when their own reviewed rank (or the reviewed rank of their registered spouse on the couple list: both spouses count) is Platinum or higher on the rank ladder (rank.options order from the code `Platinum` upward), Amway area on. " +
   "Their team = the other active members whose 上手白金 (upline_platinum), 上手鑽石 (upline_diamond) or 會後會小組白金領導人 (after_meeting_group) text equals one of the leader's names: display name, legal name, the spouse's names, or the couple's display (王小明&李小美). Compared like the assist groups (spaces, case and full/half width ignored, merged spellings applied). View only: nothing can be changed through these URLs. ";
 
+const AS_HELP =
+  " 超級管理員代看（檢視身份）: with `as_member_id=<member_id>` a 超級管理員 gets exactly what that member would get calling it themself (same eligibility, groups, paging, fields and relations; a member who is not a leader gives the same answer they would get). Only a super_admin may send it (else 403); not a member id → 422; unknown or inactive member → 404. Read only. Every such look is audited (who, whom, App, count); the member is not notified.";
+const AsMember = z.string().max(64).optional().openapi({ description: "超級管理員 only: answer as this member (view only, audited)." });
+
 const meRoute = createRoute({
   method: "get",
   path: "/v1/eligibility/team/me",
   tags: ["eligibility"],
   summary: "Is the caller a leader (Platinum or higher) who may see their own team, and which groups make it up?",
-  description: TEAM_HELP + "Returns `{is_leader, groups: [{type, value, count}], member_count}`: `value` = the name the members wrote (the group's label), `count` = members in that group, `member_count` = distinct members in the whole team (the caller is never counted). Anyone may call it (not a leader: `is_leader: false`, no groups).",
+  description: TEAM_HELP + "Returns `{is_leader, groups: [{type, value, count}], member_count}`: `value` = the name the members wrote (the group's label), `count` = members in that group, `member_count` = distinct members in the whole team (the caller is never counted). Anyone may call it (not a leader: `is_leader: false`, no groups)." + AS_HELP,
   security,
-  responses: { 200: { description: "Caller's team status", content: json(Any) }, 401: err("unauthenticated"), 403: err("forbidden") },
+  request: { query: z.object({ as_member_id: AsMember }) },
+  responses: { 200: { description: "Caller's team status", content: json(Any) }, 401: err("unauthenticated"), 403: err("forbidden"), 404: err("not_found"), 422: err("invalid_field") },
 });
 
 const membersRoute = createRoute({
@@ -37,10 +43,11 @@ const membersRoute = createRoute({
   description:
     TEAM_HELP +
     "Ordered by when the member joined the central system (`order=newest` default, or `oldest`), paged with `limit` (default 20, at most 50) and `cursor`. Optional `type`+`value` limit to one group of GET /v1/eligibility/team/me (a group that is not the caller's is 403); `q` (1–30 characters) searches the display name. " +
-    "Each member has exactly the fields of GET /v1/eligibility/assist/members (no email, phone or member number) plus `relation` (the first of upline_platinum, upline_diamond, after_meeting_group that put them in the team) and `relations` (all of them). Not a leader → 403. The calling App must have `display_name` ticked in the back office (else 403 field_not_allowed).",
+    "Each member has exactly the fields of GET /v1/eligibility/assist/members (no email, phone or member number) plus `relation` (the first of upline_platinum, upline_diamond, after_meeting_group that put them in the team) and `relations` (all of them). Not a leader → 403. The calling App must have `display_name` ticked in the back office (else 403 field_not_allowed)." + AS_HELP,
   security,
   request: {
     query: z.object({
+      as_member_id: AsMember,
       type: z.enum(TEAM_TYPES).optional(),
       value: z.string().max(80).optional(),
       q: z.string().max(60).optional(),
@@ -49,7 +56,7 @@ const membersRoute = createRoute({
       cursor: z.string().max(300).optional(),
     }),
   },
-  responses: { 200: { description: "Members and next_cursor", content: json(Any) }, 401: err("unauthenticated"), 403: err("forbidden / field_not_allowed"), 422: err("invalid_field") },
+  responses: { 200: { description: "Members and next_cursor", content: json(Any) }, 401: err("unauthenticated"), 403: err("forbidden / field_not_allowed"), 404: err("not_found"), 422: err("invalid_field") },
 });
 
 const relatedRoute = createRoute({
@@ -86,14 +93,29 @@ export function registerAppTeamRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
     return { auth, rid, db, refuse };
   }
 
+  /** 超級管理員代看：回要當成「呼叫者」的會員編號；沒帶 as_member_id 就是本人。 */
+  async function subjectOf(c: Ctx, w: { auth: { memberId: string }; rid: string; db: D1Database; refuse: (reason: string, message: string) => Promise<Response> }, as: string | undefined): Promise<{ id: string; viewAs: boolean } | { res: Response }> {
+    if (as === undefined) return { id: w.auth.memberId, viewAs: false };
+    if (!(await rolesOf(w.db, w.auth.memberId)).includes("super_admin")) return { res: await w.refuse("view_as_not_super_admin", "只有超級管理員可以代看其他會員的團隊") };
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(as)) return { res: c.json(errorBody("invalid_field", "as_member_id 格式不正確", w.rid, { field_key: "as_member_id", reason: "format" }), 422) };
+    const m = await getMember(w.db, as);
+    if (!m || m.status !== "active") return { res: c.json(errorBody("not_found", "找不到這位會員", w.rid), 404) };
+    return { id: m.id, viewAs: true };
+  }
+  const auditViewAs = (c: Ctx, w: { auth: { memberId: string; appId?: string | null }; rid: string; db: D1Database }, action: string, target: string, count: number) =>
+    auditStatement(w.db, { actorType: "member", actorId: w.auth.memberId, action, targetType: "member", targetId: target, result: "success", appId: w.auth.appId ?? null, requestId: w.rid, detail: { count } }, deps.now()).run();
+
   app.openapi(meRoute, async (c) => {
     const denied = missingScope(c, ["amway.read"]);
     if (denied) return denied as never;
     c.header("cache-control", "no-store");
     const w = await who(c, "team.me", false);
     if ("res" in w) return w.res as never;
-    const team = await teamOf(w.db, w.auth.memberId);
-    const g = await teamGroups(w.db, team, w.auth.memberId);
+    const sub = await subjectOf(c, w, c.req.valid("query").as_member_id);
+    if ("res" in sub) return sub.res as never;
+    const team = await teamOf(w.db, sub.id);
+    const g = await teamGroups(w.db, team, sub.id);
+    if (sub.viewAs) await auditViewAs(c, w, "team.me.view_as", sub.id, g.member_count);
     return c.json({ is_leader: team.is_leader, groups: g.groups, member_count: g.member_count }, 200);
   });
 
@@ -104,7 +126,9 @@ export function registerAppTeamRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
     const w = await who(c, "team.members", true);
     if ("res" in w) return w.res as never;
     const q = c.req.valid("query");
-    const team = await teamOf(w.db, w.auth.memberId);
+    const sub = await subjectOf(c, w, q.as_member_id);
+    if ("res" in sub) return sub.res as never;
+    const team = await teamOf(w.db, sub.id);
     if (!team.is_leader) return (await w.refuse("not_a_leader", "獎銜白金以上才能查看自己的團隊")) as never;
     const bad = (field_key: string, reason: string, message: string) => c.json(errorBody("invalid_field", message, w.rid, { field_key, reason }), 422) as never;
     const needle = (q.q ?? "").normalize("NFC").trim();
@@ -112,10 +136,11 @@ export function registerAppTeamRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
     if (!!q.type !== !!q.value?.trim()) return bad("type", "pair", "type 與 value 要一起送");
     const cursor = q.cursor ? decodeJoinCursor(q.cursor) : null;
     if (q.cursor && !cursor) return bad("cursor", "format", "cursor 不正確");
-    const r = await teamMemberIds(w.db, team, w.auth.memberId, { filter: q.type ? { type: q.type, value: q.value!.normalize("NFC").trim() } : null, q: needle, order: q.order ?? "newest", limit: q.limit ?? 20, cursor });
+    const r = await teamMemberIds(w.db, team, sub.id, { filter: q.type ? { type: q.type, value: q.value!.normalize("NFC").trim() } : null, q: needle, order: q.order ?? "newest", limit: q.limit ?? 20, cursor });
     if (r === "forbidden") return c.json(errorBody("forbidden", "這不是您的團隊", w.rid), 403) as never;
     const profiles = await assistProfiles(w.db, r.ids);
-    await auditOnce(w.db, { actorType: "member", actorId: w.auth.memberId, action: "team.members", result: "success", appId: w.auth.appId, requestId: w.rid, detail: { count: r.ids.length } }, deps.now());
+    if (sub.viewAs) await auditViewAs(c, w, "team.members.view_as", sub.id, r.ids.length);
+    else await auditOnce(w.db, { actorType: "member", actorId: w.auth.memberId, action: "team.members", result: "success", appId: w.auth.appId, requestId: w.rid, detail: { count: r.ids.length } }, deps.now());
     const members = r.ids.flatMap((id) => {
       const p = profiles.get(id);
       const rel = r.relations.get(id) ?? [];

@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-12.2";
-export const HANDOFF_UPDATED = "2026-12-12 11:10（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-12.3";
+export const HANDOFF_UPDATED = "2026-12-12 13:26（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -259,6 +259,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 權限與錯誤：一律用呼叫者本人在 App 內登入的會員 Access Token（需要 amway.read；不可用服務 Token）；不是白金以上回 403 forbidden；App 沒被勾選 display_name 回 403 field_not_allowed；參數不合回 422 invalid_field。App 不要自己判斷誰有資格（不要自己比獎銜），任何非 200 一律當作沒有權限。每次查名單中央都有稽核（呼叫者、App、筆數；不記搜尋字與姓名）。",
     "   - App 端規則：名單只在領導人本人開啟畫面時即時讀取，不保存名單與搜尋字、不寫進日誌；同時是協助窗口的人，App 把 assist/members 與 team/members 兩份名單合併顯示時，同一位會員（member_id）只列一次。App 自己的資料（例如學習狀況）留在 App，不寫回中央。",
     `   - 【2026-12-12.2 兩位會員是不是上下線】POST ${origin}/v1/eligibility/team/related，body {"member_ids":["…","…"]}（1～100 位），用呼叫者本人在 App 內登入的會員 Access Token（amway.read；不可用服務 Token）。回 {related:[{member_id, relation}]}（照送來的順序，重複的只回一次）：relation 是「這位會員相對於呼叫者」的關係：upline＝他是呼叫者的上線（呼叫者的上手白金、上手鑽石或會後會小組白金領導人填的是他的名字）、downline＝他是呼叫者的下線（他填的是呼叫者的名字）、both＝兩種都是、none＝都不是。名字與比對方式同上面「自己的團隊」（顯示名稱、本名、配偶的名字、夫妻的 display；忽略前後空白、大小寫、全形半形，套用合併別名；「無」「不固定」不算）。夫妻視為同一組：其中一位符合，另一位也符合。**不限白金以上**，任何獎銜的會員都可以問。只回關係、不回任何個人資料；本人、自己的配偶、查不到或已停用的會員、沒填上手欄位的，一律 none（不會回錯誤）。member_ids 空的或超過 100 位回 422。中央有稽核（呼叫者、App、筆數）。App 端：需要判斷「看的人和資料主人是不是上下線」時才問，不要自己比對名字；結果只放記憶體（最多 10 分鐘），不保存、不寫日誌。`,
+    `   - 【2026-12-12.3 超級管理員代看某位會員的團隊（檢視身份）】GET ${origin}/v1/eligibility/team/me 與 GET ${origin}/v1/eligibility/team/members 多一個選填參數 as_member_id=<會員的 member_id>：用超級管理員本人在 App 內登入的會員 Access Token（amway.read；不可用服務 Token），回傳內容和那位會員本人呼叫時完全一樣（資格判斷、比對規則、分組、分頁、排序、搜尋、type＋value 篩選、欄位、relation／relations 都照舊，只是把「呼叫者」換成那位會員；那位會員不是白金以上時，team/me 回 is_leader:false、team/members 回 403，和他本人得到的一樣）。呼叫的人不是 super_admin 回 403；as_member_id 格式不對回 422 invalid_field（field_key as_member_id）；查不到會員或會員已停用回 404。只能讀，沒有任何修改；每次代看中央都寫稽核（誰查的、查了誰、哪個 App、筆數），被查看的會員不會收到任何通知。沒帶 as_member_id 時行為完全不變。App 端規則：只能在「超級管理員檢視身份」時使用；名單只放在記憶體，不保存、不寫進日誌；非 200 一律當作看不到。POST team/related 沒有這個參數。`,
     "",
     "## 四、規則",
     "- 不要自行改用原生 Google 登入或舊的 OIDC（/oauth/authorize）流程；這款 App 不需要也不應持有 client secret。如果現有程式或 Worker 設定裡還有 HGLOBAL_ID_CLIENT_SECRET 之類的機密，改用本指令的登入方式後就不再讀取它，並回報杜杜龍（移除機密需要杜杜龍核准，不要自己刪）。",
@@ -353,7 +354,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "75. 獎銜與職稱的英文簡稱（2026-12-11.8，三、23）：把 App 裡顯示獎銜的清單、上台者、分享者、教材列、課程列表、獎銜篩選與下拉選單改用中央的 short_label／rank_label_short（職稱照轉換規則自己轉）；會員個人資訊卡維持完整名稱；存檔、比對、篩選條件與 API 傳送的值不可用簡稱。App 已經有自己的簡稱函式的，改成優先用中央欄位，並確認規則和三、23 一致（含「連續空白合併成一個」）。沒有顯示獎銜的 App 回報「不適用」。",
     "76. 白金以上自動看到自己的團隊（2026-12-12.1，三、24）：有「團隊／夥伴名單」畫面的 App（行動大學的團隊學習看板）：用 GET /v1/eligibility/team/me 判斷要不要顯示入口（不自己比獎銜），名單用 GET /v1/eligibility/team/members（欄位同 assist/members，多 relation）；和協助窗口的名單合併時同一位會員只列一次；只能看、不提供修改；名單不保存、不寫日誌；非 200 一律當作沒有權限。沒有這類畫面的 App 回報「不適用」。",
     "77. 上下線關係查詢（2026-12-12.2，三、24）：App 有「開放給自己團隊的上線與下線」這類規則時（例如行動大學的 Line儲存櫃），用 POST /v1/eligibility/team/related 問關係（upline／downline／both 可以看，none 不行），不要自己比對名字或獎銜；結果只放記憶體最多 10 分鐘，不保存、不寫日誌；非 200 一律當作沒有關係。沒有這類規則的 App 回報「不適用」。",
-    "78. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "78. 超級管理員代看會員的團隊（2026-12-12.3，三、24）：有「檢視身份」功能的 App（行動大學），超級管理員用某位會員的身份看「我的團隊」時，team/me 與 team/members 帶 as_member_id=<那位會員的 member_id>（用超級管理員本人的 Token）；只能在檢視身份時使用，名單只放記憶體、不保存、不寫日誌，非 200 一律當作看不到。沒有「檢視身份」功能的 App 回報「不適用」。",
+    "79. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }
