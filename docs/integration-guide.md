@@ -416,3 +416,9 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - API：rank.options 多 `short_label`；members/lookup、`/v1/people`、協助窗口、夫妻名單（couple 與 a／b）、夫妻名字關聯詞多 `rank_label_short`。只供顯示，不可存。
 - 會員個人資訊卡顯示完整名稱；中央後台夫妻名單、人名簿的清單與獎銜下拉改用簡稱。
 - 檢查清單第 75 項（回報改為第 76 項）。ADR 0059。
+
+## 6.53 白金以上自動看到自己的團隊（2026-12-12.1）
+- 杜杜龍 2026-12-12：獎銜白金（Platinum）以上、審核通過的會員，自動可以查看自己團隊的夥伴名單（夫妻兩位都算）；只能看、不能改。
+- 團隊＝其他會員的上手白金、上手鑽石、會後會小組白金領導人等於這位會員的名字（顯示名稱、本名、配偶名字、夫妻 display），比對同協助窗口群組。
+- API：`GET /v1/eligibility/team/me`（is_leader、groups、member_count）、`GET /v1/eligibility/team/members`（欄位同 assist/members，多 relation、relations；type＋value、q、order、limit、cursor）。程式 `src/db/team.ts`、`src/api/app-team.ts`。
+- assist/* 全部不變。檢查清單第 76 項（回報改為第 77 項）。ADR 0060。

@@ -17,6 +17,7 @@ import { registerAppReviewRoutes } from "./app-reviews";
 import { registerAppStaffRoutes } from "./app-staff";
 import { registerAppMemberProfileRoutes } from "./app-member-profile";
 import { registerAppAssistRoutes } from "./app-assist";
+import { registerAppTeamRoutes } from "./app-team";
 import { registerCoupleRoutes } from "./app-couples";
 import { approvedCenterOf, decodeCursor, encodeCursor, listCenterMembers } from "../db/center-members";
 
@@ -134,6 +135,7 @@ export function registerEligibilityRoutes(app: OpenAPIHono<AppBindings>, deps: D
   registerAppStaffRoutes(app, deps);
   registerAppMemberProfileRoutes(app, deps);
   registerAppAssistRoutes(app, deps);
+  registerAppTeamRoutes(app, deps);
   registerCoupleRoutes(app, deps);
 
   app.openapi(checkRoute, async (c) => {

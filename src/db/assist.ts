@@ -59,14 +59,14 @@ export async function removeAlias(db: D1Database, type: GroupType, from: string[
 }
 
 // ---------- who has which field value ----------
-interface ValueRow {
+export interface ValueRow {
   id: string;
   at: string;
   raw: string | null;
 }
 
 /** 啟用中、有開 Amway 專區的會員，某個欄位實際填的文字。 */
-async function valueRows(db: D1Database, field: string): Promise<ValueRow[]> {
+export async function valueRows(db: D1Database, field: string): Promise<ValueRow[]> {
   const r = await db
     .prepare(
       `SELECT v.member_id AS id, m.created_at AS at, v.value AS value FROM amway_field_values v JOIN members m ON m.id = v.member_id
@@ -331,7 +331,7 @@ export async function assistProfiles(db: D1Database, ids: string[]): Promise<Map
   return out;
 }
 
-async function namesOf(db: D1Database, ids: string[]): Promise<Map<string, string>> {
+export async function namesOf(db: D1Database, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const stmts: D1PreparedStatement[] = [];
   for (const part of chunks(ids)) {

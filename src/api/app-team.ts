@@ -1,0 +1,113 @@
+// 白金以上自動看到自己的團隊（杜杜龍 2026-12-12，ADR 0060）：team/me、team/members。
+// 用呼叫者本人在 App 內登入的會員 token，資格全由中央判斷；只能查看，代改仍只有協助窗口（assist）可以做。
+import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
+import type { Context } from "hono";
+import type { AppBindings } from "../env";
+import type { Deps } from "../deps";
+import { errorBody, json, err } from "../errors";
+import { missingScope } from "./auth";
+import { getMember } from "../db/identity";
+import { getApp } from "../db/apps";
+import { auditOnce } from "../db/audit";
+import { decodeJoinCursor, encodeJoinCursor } from "../db/staff-directory";
+import { assistProfiles } from "../db/assist";
+import { TEAM_TYPES, teamGroups, teamMemberIds, teamOf } from "../db/team";
+
+const Any = z.record(z.string(), z.unknown());
+const security = [{ bearer: [] }];
+const TEAM_HELP =
+  "A member is a leader when their own reviewed rank (or the reviewed rank of their registered spouse on the couple list: both spouses count) is Platinum or higher on the rank ladder (rank.options order from the code `Platinum` upward), Amway area on. " +
+  "Their team = the other active members whose 上手白金 (upline_platinum), 上手鑽石 (upline_diamond) or 會後會小組白金領導人 (after_meeting_group) text equals one of the leader's names: display name, legal name, the spouse's names, or the couple's display (王小明&李小美). Compared like the assist groups (spaces, case and full/half width ignored, merged spellings applied). View only: nothing can be changed through these URLs. ";
+
+const meRoute = createRoute({
+  method: "get",
+  path: "/v1/eligibility/team/me",
+  tags: ["eligibility"],
+  summary: "Is the caller a leader (Platinum or higher) who may see their own team, and which groups make it up?",
+  description: TEAM_HELP + "Returns `{is_leader, groups: [{type, value, count}], member_count}`: `value` = the name the members wrote (the group's label), `count` = members in that group, `member_count` = distinct members in the whole team (the caller is never counted). Anyone may call it (not a leader: `is_leader: false`, no groups).",
+  security,
+  responses: { 200: { description: "Caller's team status", content: json(Any) }, 401: err("unauthenticated"), 403: err("forbidden") },
+});
+
+const membersRoute = createRoute({
+  method: "get",
+  path: "/v1/eligibility/team/members",
+  tags: ["eligibility"],
+  summary: "The caller's team members (paged), with the same fields as assist/members plus how each one belongs.",
+  description:
+    TEAM_HELP +
+    "Ordered by when the member joined the central system (`order=newest` default, or `oldest`), paged with `limit` (default 20, at most 50) and `cursor`. Optional `type`+`value` limit to one group of GET /v1/eligibility/team/me (a group that is not the caller's is 403); `q` (1–30 characters) searches the display name. " +
+    "Each member has exactly the fields of GET /v1/eligibility/assist/members (no email, phone or member number) plus `relation` (the first of upline_platinum, upline_diamond, after_meeting_group that put them in the team) and `relations` (all of them). Not a leader → 403. The calling App must have `display_name` ticked in the back office (else 403 field_not_allowed).",
+  security,
+  request: {
+    query: z.object({
+      type: z.enum(TEAM_TYPES).optional(),
+      value: z.string().max(80).optional(),
+      q: z.string().max(60).optional(),
+      order: z.enum(["newest", "oldest"]).optional(),
+      limit: z.coerce.number().int().min(1).max(50).optional(),
+      cursor: z.string().max(300).optional(),
+    }),
+  },
+  responses: { 200: { description: "Members and next_cursor", content: json(Any) }, 401: err("unauthenticated"), 403: err("forbidden / field_not_allowed"), 422: err("invalid_field") },
+});
+
+type Ctx = Context<AppBindings>;
+
+export function registerAppTeamRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
+  async function who(c: Ctx, action: string, needName: boolean) {
+    const db = c.env.DB;
+    const auth = c.get("auth");
+    const rid = c.get("requestId");
+    const refuse = async (reason: string, message: string) => {
+      await auditOnce(db, { actorType: "member", actorId: auth.memberId, action, result: "denied", appId: auth.appId ?? null, requestId: rid, detail: { reason } }, deps.now());
+      return c.json(errorBody("forbidden", message, rid), 403);
+    };
+    if (!auth.appId) return { res: await refuse("not_an_app", "只有 App 內登入的會員可以使用") };
+    const me = await getMember(db, auth.memberId);
+    if (!me || me.status !== "active") return { res: await refuse("inactive", "帳號不可用") };
+    if (needName) {
+      const entry = await getApp(db, auth.appId, deps.now());
+      if (!entry || !entry.member_data_fields.includes("display_name")) return { res: c.json(errorBody("field_not_allowed", "這款 App 沒有獲得使用會員顯示名稱的授權", rid, { fields: ["display_name"] }), 403) };
+    }
+    return { auth, rid, db, refuse };
+  }
+
+  app.openapi(meRoute, async (c) => {
+    const denied = missingScope(c, ["amway.read"]);
+    if (denied) return denied as never;
+    c.header("cache-control", "no-store");
+    const w = await who(c, "team.me", false);
+    if ("res" in w) return w.res as never;
+    const team = await teamOf(w.db, w.auth.memberId);
+    const g = await teamGroups(w.db, team, w.auth.memberId);
+    return c.json({ is_leader: team.is_leader, groups: g.groups, member_count: g.member_count }, 200);
+  });
+
+  app.openapi(membersRoute, async (c) => {
+    const denied = missingScope(c, ["amway.read"]);
+    if (denied) return denied as never;
+    c.header("cache-control", "no-store");
+    const w = await who(c, "team.members", true);
+    if ("res" in w) return w.res as never;
+    const q = c.req.valid("query");
+    const team = await teamOf(w.db, w.auth.memberId);
+    if (!team.is_leader) return (await w.refuse("not_a_leader", "獎銜白金以上才能查看自己的團隊")) as never;
+    const bad = (field_key: string, reason: string, message: string) => c.json(errorBody("invalid_field", message, w.rid, { field_key, reason }), 422) as never;
+    const needle = (q.q ?? "").normalize("NFC").trim();
+    if (needle && [...needle].length > 30) return bad("q", "length", "請輸入 1 到 30 個字搜尋");
+    if (!!q.type !== !!q.value?.trim()) return bad("type", "pair", "type 與 value 要一起送");
+    const cursor = q.cursor ? decodeJoinCursor(q.cursor) : null;
+    if (q.cursor && !cursor) return bad("cursor", "format", "cursor 不正確");
+    const r = await teamMemberIds(w.db, team, w.auth.memberId, { filter: q.type ? { type: q.type, value: q.value!.normalize("NFC").trim() } : null, q: needle, order: q.order ?? "newest", limit: q.limit ?? 20, cursor });
+    if (r === "forbidden") return c.json(errorBody("forbidden", "這不是您的團隊", w.rid), 403) as never;
+    const profiles = await assistProfiles(w.db, r.ids);
+    await auditOnce(w.db, { actorType: "member", actorId: w.auth.memberId, action: "team.members", result: "success", appId: w.auth.appId, requestId: w.rid, detail: { count: r.ids.length } }, deps.now());
+    const members = r.ids.flatMap((id) => {
+      const p = profiles.get(id);
+      const rel = r.relations.get(id) ?? [];
+      return p ? [{ ...p, relation: rel[0] ?? null, relations: rel }] : [];
+    });
+    return c.json({ members, next_cursor: r.next ? encodeJoinCursor(r.next) : null }, 200);
+  });
+}

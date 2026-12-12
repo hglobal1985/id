@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-11.8";
-export const HANDOFF_UPDATED = "2026-12-11 13:35（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-12.1";
+export const HANDOFF_UPDATED = "2026-12-12 09:35（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -250,6 +250,14 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 不要用簡稱的地方：會員個人資訊卡（頭像旁的獎銜標籤）顯示完整中文名稱；存檔、比對、篩選條件、API 傳送的值一律用原本的獎銜代碼或完整名稱，不可以存簡稱；讀給螢幕閱讀器的文字可以用完整名稱。",
     "   - 中央已提供算好的簡稱，App 直接用，不必自己寫一份：GET /v1/amway/field-definitions 的 rank.options 每個選項多 short_label；有回 rank_label 的地方都多回 rank_label_short（members/lookup、/v1/people 與 /v1/people/lookup、協助窗口讀會員資料 assist/members 與 GET /v1/eligibility/members/<id>/profile、夫妻名單的 couple 與 a／b、夫妻名字關聯詞 couples/people）。職稱沒有另外的欄位，App 照上面的轉換規則自己轉（結果必須和中央一致）。中央舊版沒有這些欄位時，App 也用轉換規則自己轉。",
     "   - 以後要新增縮寫（例如別的獎銜詞），只改中央這一份規則並升版，各 App 照檢查清單跟進；App 不要自己另加縮寫。",
+    "24. 白金以上自動看到自己的團隊（平台功能，杜杜龍 2026-12-12 決定，2026-12-12.1 新增；所有要顯示「我的團隊／夥伴名單」的 App 一體適用）：",
+    "   - 資格（全由中央判斷，App 不自己算）：會員本人審核通過的獎銜在獎銜階梯上是白金（代碼 Platinum）以上，而且有開 Amway 專區；夫妻名單上已註冊的配偶符合時，夫妻兩位都算。判斷用的清單＝GET /v1/amway/field-definitions 的 rank.options 順序中，從 Platinum 這一個起往上的全部代碼（杜杜龍之後調整階梯會自動跟著變）。獎銜降到白金以下、或獎銜還沒通過審核，就沒有資格。",
+    "   - 「自己的團隊」：其他啟用中會員的上手白金（upline_platinum）、上手鑽石（upline_diamond）或會後會小組白金領導人（after_meeting_group）填的文字，等於這位會員的名字：顯示名稱、本名、配偶的名字，或夫妻的 display（例如「王小明&李小美」，上手欄位存的就是它）。比對方式和協助窗口的群組完全一樣（忽略前後空白、大小寫、全形半形，套用超級管理員設定的合併別名）；「無」「不固定」不算。本人不會出現在自己的團隊裡。",
+    "   - 只能看、不能改：這個資格只開放查看名單與基本資料，沒有任何寫入網址；代改會員資料仍然只有協助窗口（三、17 的 assist，審核員自動、超級管理員指定）可以做。白金以上的會員如果不是窗口，呼叫 assist/* 與 PUT members/<id>/profile 照舊是 403。",
+    `   - 我的團隊資格：GET ${origin}/v1/eligibility/team/me，回 {is_leader, groups:[{type, value, count}], member_count}。type 是 upline_platinum｜upline_diamond｜after_meeting_group，value 是比對到的名字（那一組的名稱），count 是那一組的人數，member_count 是整個團隊不重複的人數。任何會員都可以呼叫，沒有資格回 is_leader:false、groups 空陣列。`,
+    `   - 我的團隊名單：GET ${origin}/v1/eligibility/team/members?type=&value=&q=&order=&limit=&cursor=，回 {members:[…], next_cursor}。分頁、排序、搜尋和 assist/members 一樣：依加入中央的時間 order=newest（預設）｜oldest、limit 預設 20 最多 50、cursor 用上一頁的 next_cursor（null＝最後一頁）、q 搜尋顯示名稱 1～30 字；type＋value 只看 team/me 的其中一組（要一起送；不是自己的組回 403）。每位會員的欄位和 assist/members 完全相同（member_id、display_name、legal_name、avatar_url、joined_at、education_center、rank、rank_label、rank_label_short、rank_label_en、award_synced_with、education_system、upline_platinum、upline_diamond、after_meeting_group、join_date、job_title、roles），另外多 relation（這位夥伴是因為哪個欄位算進來的；同時符合多個時依上手白金、上手鑽石、會後會的順序取第一個）與 relations（全部符合的欄位）。沒有信箱、電話、會員編號。`,
+    "   - 權限與錯誤：一律用呼叫者本人在 App 內登入的會員 Access Token（需要 amway.read；不可用服務 Token）；不是白金以上回 403 forbidden；App 沒被勾選 display_name 回 403 field_not_allowed；參數不合回 422 invalid_field。App 不要自己判斷誰有資格（不要自己比獎銜），任何非 200 一律當作沒有權限。每次查名單中央都有稽核（呼叫者、App、筆數；不記搜尋字與姓名）。",
+    "   - App 端規則：名單只在領導人本人開啟畫面時即時讀取，不保存名單與搜尋字、不寫進日誌；同時是協助窗口的人，App 把 assist/members 與 team/members 兩份名單合併顯示時，同一位會員（member_id）只列一次。App 自己的資料（例如學習狀況）留在 App，不寫回中央。",
     "",
     "## 四、規則",
     "- 不要自行改用原生 Google 登入或舊的 OIDC（/oauth/authorize）流程；這款 App 不需要也不應持有 client secret。如果現有程式或 Worker 設定裡還有 HGLOBAL_ID_CLIENT_SECRET 之類的機密，改用本指令的登入方式後就不再讀取它，並回報杜杜龍（移除機密需要杜杜龍核准，不要自己刪）。",
@@ -342,7 +350,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "73. 夫妻獎銜共用或各自維持（2026-12-11.6，三、21）：(a) 會員綁定配偶的畫面，按「綁定」前先問「夫妻共用一個獎銜／各自維持自己的獎銜」，送 rank_mode；配偶資訊頁可改（PATCH /v1/me/spouse）。(b) 夫妻管理頁（行動大學）：新增時必選「共用獎銜／各自維持獎銜」；共用＝顯示「共同獎銜」下拉（送 award）；各自維持＝兩個名字下方各一個獎銜下拉（送 a.rank／b.rank，只送改過的），預覽與清單用 label（名字後面括弧獎銜）。(c) 所有顯示夫妻的地方（例如上手白金／上手鑽石）想帶獎銜時用 label，存資料仍用 display。沒有這些畫面的 App 回報「不適用」。",
     "74. 非會員人名簿（2026-12-11.7，三、22）：有保存未註冊者資料的 App（行動大學的上台者 sharer_defaults）：(1) 用 POST /v1/people/import 把現有資料搬到中央（欄位對照寫進 PR），比對回傳的 results 與 failed，失敗的列給杜杜龍；(2) 讀取改用 GET /v1/people、/v1/people/lookup，寫入改用 POST／PUT（只有超級管理員）；本地只存 person_id 或名字，確認搬家無誤後才刪掉本地副本（刪除前先備份）；(3) 原本自動寫到本地的地方（例如課程標題整理出的職稱）改寫中央的 job_title；(4) 夫妻管理頁的名字欄選到人名簿的人時顯示「人名簿」標籤並帶 person_id；(5) 把 App 規則文件裡「未註冊者資料只存 App 本地、不存中央」的舊規定改掉。沒有這類資料的 App 回報「不適用」。",
     "75. 獎銜與職稱的英文簡稱（2026-12-11.8，三、23）：把 App 裡顯示獎銜的清單、上台者、分享者、教材列、課程列表、獎銜篩選與下拉選單改用中央的 short_label／rank_label_short（職稱照轉換規則自己轉）；會員個人資訊卡維持完整名稱；存檔、比對、篩選條件與 API 傳送的值不可用簡稱。App 已經有自己的簡稱函式的，改成優先用中央欄位，並確認規則和三、23 一致（含「連續空白合併成一個」）。沒有顯示獎銜的 App 回報「不適用」。",
-    "76. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "76. 白金以上自動看到自己的團隊（2026-12-12.1，三、24）：有「團隊／夥伴名單」畫面的 App（行動大學的團隊學習看板）：用 GET /v1/eligibility/team/me 判斷要不要顯示入口（不自己比獎銜），名單用 GET /v1/eligibility/team/members（欄位同 assist/members，多 relation）；和協助窗口的名單合併時同一位會員只列一次；只能看、不提供修改；名單不保存、不寫日誌；非 200 一律當作沒有權限。沒有這類畫面的 App 回報「不適用」。",
+    "77. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }
