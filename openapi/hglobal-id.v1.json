@@ -5829,6 +5829,116 @@
         }
       }
     },
+    "/v1/eligibility/team/related": {
+      "post": {
+        "tags": [
+          "eligibility"
+        ],
+        "summary": "Are these members the caller's upline or downline? Relations only, no personal data. Any rank.",
+        "description": "Body `{member_ids: [...]}` (1–100). Returns `{related: [{member_id, relation}]}` in the order asked (repeats removed): relation is that member seen from the caller: `upline` (the caller's 上手白金, 上手鑽石 or 會後會小組白金領導人 text equals that member's name), `downline` (that member's text equals the caller's name), `both`, or `none`. A name = display name, legal name, the spouse's names or the couple's display; compared like GET /v1/eligibility/team/me (spaces, case and full/half width ignored, merged spellings applied; 無 and 不固定 never match). A couple is one unit: when one spouse qualifies, so does the other. Not limited to Platinum. The caller, the caller's own spouse, unknown or inactive members and members who wrote no upline are `none` (never an error, so nothing is revealed about whether an id exists). Audited (caller, App, count).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "member_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "minItems": 1,
+                    "maxItems": 100
+                  }
+                },
+                "required": [
+                  "member_ids"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Relations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "related": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "member_id": {
+                            "type": "string"
+                          },
+                          "relation": {
+                            "type": "string",
+                            "enum": [
+                              "upline",
+                              "downline",
+                              "both",
+                              "none"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "member_id",
+                          "relation"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "related"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/eligibility/assist/couples": {
       "get": {
         "tags": [

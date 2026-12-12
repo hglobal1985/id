@@ -11,7 +11,7 @@ import { getApp } from "../db/apps";
 import { auditOnce } from "../db/audit";
 import { decodeJoinCursor, encodeJoinCursor } from "../db/staff-directory";
 import { assistProfiles } from "../db/assist";
-import { TEAM_TYPES, teamGroups, teamMemberIds, teamOf } from "../db/team";
+import { RELATED_MAX, TEAM_TYPES, relatedTo, teamGroups, teamMemberIds, teamOf } from "../db/team";
 
 const Any = z.record(z.string(), z.unknown());
 const security = [{ bearer: [] }];
@@ -50,6 +50,19 @@ const membersRoute = createRoute({
     }),
   },
   responses: { 200: { description: "Members and next_cursor", content: json(Any) }, 401: err("unauthenticated"), 403: err("forbidden / field_not_allowed"), 422: err("invalid_field") },
+});
+
+const relatedRoute = createRoute({
+  method: "post",
+  path: "/v1/eligibility/team/related",
+  tags: ["eligibility"],
+  summary: "Are these members the caller's upline or downline? Relations only, no personal data. Any rank.",
+  description:
+    "Body `{member_ids: [...]}` (1–100). Returns `{related: [{member_id, relation}]}` in the order asked (repeats removed): relation is that member seen from the caller: `upline` (the caller's 上手白金, 上手鑽石 or 會後會小組白金領導人 text equals that member's name), `downline` (that member's text equals the caller's name), `both`, or `none`. " +
+    "A name = display name, legal name, the spouse's names or the couple's display; compared like GET /v1/eligibility/team/me (spaces, case and full/half width ignored, merged spellings applied; 無 and 不固定 never match). A couple is one unit: when one spouse qualifies, so does the other. Not limited to Platinum. The caller, the caller's own spouse, unknown or inactive members and members who wrote no upline are `none` (never an error, so nothing is revealed about whether an id exists). Audited (caller, App, count).",
+  security,
+  request: { body: { required: true, content: json(z.object({ member_ids: z.array(z.string().max(64)).min(1).max(RELATED_MAX) }).strict()) } },
+  responses: { 200: { description: "Relations", content: json(z.object({ related: z.array(z.object({ member_id: z.string(), relation: z.enum(["upline", "downline", "both", "none"]) })) })) }, 401: err("unauthenticated"), 403: err("forbidden"), 422: err("invalid_field") },
 });
 
 type Ctx = Context<AppBindings>;
@@ -110,4 +123,23 @@ export function registerAppTeamRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
     });
     return c.json({ members, next_cursor: r.next ? encodeJoinCursor(r.next) : null }, 200);
   });
+
+  app.openapi(
+    relatedRoute,
+    async (c) => {
+      const denied = missingScope(c, ["amway.read"]);
+      if (denied) return denied as never;
+      c.header("cache-control", "no-store");
+      const w = await who(c, "team.related", false);
+      if ("res" in w) return w.res as never;
+      const ids = [...new Set(c.req.valid("json").member_ids)];
+      const r = await relatedTo(w.db, w.auth.memberId, ids);
+      await auditOnce(w.db, { actorType: "member", actorId: w.auth.memberId, action: "team.related", result: "success", appId: w.auth.appId, requestId: w.rid, detail: { count: ids.length } }, deps.now());
+      return c.json({ related: ids.map((id) => ({ member_id: id, relation: r.get(id) ?? ("none" as const) })) }, 200);
+    },
+    (r, c) => {
+      if (r.success) return;
+      return c.json(errorBody("invalid_field", "member_ids 要 1 到 100 個會員編號", c.get("requestId"), { field_key: "member_ids", reason: "format" }), 422) as never;
+    },
+  );
 }

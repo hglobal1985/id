@@ -147,3 +147,103 @@ export async function teamMemberIds(
   const last = page[page.length - 1];
   return { ids: page.map((x) => x.id), relations: new Map(page.map((x) => [x.id, x.relations])), next: rows.length > o.limit && last ? { at: last.at, id: last.id } : null };
 }
+
+// ---------- 兩位會員是不是上下線（杜杜龍 2026-12-12，ADR 0061） ----------
+export type Relation = "upline" | "downline" | "both" | "none";
+export const RELATED_MAX = 100;
+
+interface CoupleLite {
+  id: string;
+  a_name: string;
+  b_name: string;
+  a_member_id: string | null;
+  b_member_id: string | null;
+  first: "a" | "b";
+  short_name: string | null;
+  a_short: string | null;
+  b_short: string | null;
+}
+
+/**
+ * 這些會員相對於 selfId 的關係：upline＝他是呼叫者的上線、downline＝他是呼叫者的下線、both、none。不限獎銜。
+ * 「甲是乙的上線」＝乙的上手白金、上手鑽石或會後會小組白金領導人等於甲的名字（顯示名稱、本名、配偶名字、夫妻 display；比對同協助窗口群組）。
+ * 夫妻視為同一組（其中一位符合，另一位也符合）；本人、自己的配偶、查不到或停用的會員一律 none。
+ */
+export async function relatedTo(db: D1Database, selfId: string, ids: string[]): Promise<Map<string, Relation>> {
+  const out = new Map<string, Relation>(ids.map((id) => [id, "none"]));
+  const asked = [...new Set([selfId, ...ids])];
+  // 夫妻：每個人在哪一對。
+  const coupleOf = new Map<string, CoupleLite>();
+  for (const part of chunks(asked, 90)) {
+    const r = await db
+      .prepare(`SELECT c.id, c.a_name, c.b_name, c.a_member_id, c.b_member_id, c.first, c.short_name, c.a_short, c.b_short FROM couple_keys k JOIN couples c ON c.id = k.couple_id WHERE k.key IN (${part.map(() => "?").join(",")})`)
+      .bind(...part.map((id) => "m:" + id))
+      .all<CoupleLite>();
+    for (const c of r.results ?? []) for (const m of [c.a_member_id, c.b_member_id]) if (m) coupleOf.set(m, c);
+  }
+  const groupOf = (id: string): string[] => {
+    const c = coupleOf.get(id);
+    return c ? [...new Set([id, c.a_member_id, c.b_member_id].filter((x): x is string => !!x))] : [id];
+  };
+  const everyone = [...new Set(asked.flatMap(groupOf))];
+  // 啟用中的會員、名字、本名、三個上手欄位的值。
+  const active = new Set<string>();
+  const legal = new Map<string, string>();
+  const values = new Map<string, { type: TeamType; raw: unknown }[]>();
+  for (const part of chunks(everyone, 90)) {
+    const q = part.map(() => "?").join(",");
+    const [a, l, v] = await db.batch<{ id: string; field_key?: string; value?: string | null }>([
+      db.prepare(`SELECT id FROM members WHERE status = 'active' AND id IN (${q})`).bind(...part),
+      db.prepare(`SELECT member_id AS id, value FROM profile_field_values WHERE field_key = 'legal_name' AND member_id IN (${q})`).bind(...part),
+      db
+        .prepare(`SELECT v.member_id AS id, v.field_key, v.value FROM amway_field_values v JOIN members m ON m.id = v.member_id WHERE m.status = 'active' AND m.amway_enabled = 1 AND v.value IS NOT NULL AND v.field_key IN (${TEAM_TYPES.map(() => "?").join(",")}) AND v.member_id IN (${q})`)
+        .bind(...TEAM_TYPES.map((t) => GROUP_FIELD[t]), ...part),
+    ]);
+    for (const x of a?.results ?? []) active.add(x.id);
+    const parse = (s: string | null | undefined): unknown => {
+      try {
+        return JSON.parse(s ?? "null");
+      } catch {
+        return null;
+      }
+    };
+    for (const x of l?.results ?? []) {
+      const n = parse(x.value);
+      if (typeof n === "string" && n.trim()) legal.set(x.id, n);
+    }
+    for (const x of v?.results ?? []) {
+      const type = TEAM_TYPES.find((t) => GROUP_FIELD[t] === x.field_key);
+      if (type) values.set(x.id, [...(values.get(x.id) ?? []), { type, raw: parse(x.value) }]);
+    }
+  }
+  if (!active.has(selfId)) return out;
+  const [display, maps] = await Promise.all([namesOf(db, everyone), loadAliasMaps(db)]);
+  // 一組人（本人＋配偶）的名字，以及他們填的上線。
+  const shape = (id: string) => {
+    const group = groupOf(id).filter((m) => active.has(m));
+    const names: string[] = [];
+    for (const m of group) for (const n of [display.get(m), legal.get(m)]) if (n) names.push(n);
+    const c = coupleOf.get(id);
+    if (c) names.push(c.a_name, c.b_name, displayOf(c));
+    const named = new Set<string>();
+    for (const t of TEAM_TYPES) for (const n of names) if (normTerm(n)) named.add(t + "\n" + scopeNorm(n, maps[t]));
+    const wrote = new Set<string>();
+    for (const m of group)
+      for (const x of values.get(m) ?? []) {
+        const k = groupKey(x.raw, maps[x.type]);
+        if (k) wrote.add(x.type + "\n" + k.norm);
+      }
+    return { named, wrote };
+  };
+  const hit = (wrote: Set<string>, named: Set<string>) => [...wrote].some((k) => named.has(k));
+  const me = shape(selfId);
+  const mine = new Set(groupOf(selfId));
+  for (const id of out.keys()) {
+    if (mine.has(id) || !active.has(id)) continue;
+    const t = shape(id);
+    const up = hit(me.wrote, t.named); // 我填的上線是他
+    const down = hit(t.wrote, me.named); // 他填的上線是我
+    out.set(id, up && down ? "both" : up ? "upline" : down ? "downline" : "none");
+  }
+  return out;
+}

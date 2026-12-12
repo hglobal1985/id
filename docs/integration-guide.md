@@ -422,3 +422,8 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 團隊＝其他會員的上手白金、上手鑽石、會後會小組白金領導人等於這位會員的名字（顯示名稱、本名、配偶名字、夫妻 display），比對同協助窗口群組。
 - API：`GET /v1/eligibility/team/me`（is_leader、groups、member_count）、`GET /v1/eligibility/team/members`（欄位同 assist/members，多 relation、relations；type＋value、q、order、limit、cursor）。程式 `src/db/team.ts`、`src/api/app-team.ts`。
 - assist/* 全部不變。檢查清單第 76 項（回報改為第 77 項）。ADR 0060。
+
+## 6.54 判斷兩位會員是不是上下線（2026-12-12.2）
+- `POST /v1/eligibility/team/related`，body `{member_ids}`（1～100），呼叫者本人的會員 Token；回 `{related: [{member_id, relation}]}`，relation＝upline／downline／both／none（相對於呼叫者）。
+- 比對同「我的團隊」（6.53），夫妻視為同一組，不限獎銜；只回關係，不回個人資料。程式 `relatedTo`（`src/db/team.ts`）。
+- 檢查清單第 77 項（回報改為第 78 項）。ADR 0061。
