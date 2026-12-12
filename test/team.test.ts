@@ -163,3 +163,36 @@ describe("a leader's own team", () => {
     }
   });
 });
+
+describe("upline or downline of the caller", () => {
+  it("answers relations only, for any rank; couples are one unit", async () => {
+    const sa = await token(await person("sa", "超管", { roles: ["super_admin"] }));
+    const x = await person("x", "王小明", { fields: { rank: "Percent_9", upline_platinum: "趙老師" } });
+    const y = await person("y", "李小美", { fields: {} });
+    const up = await person("u", "趙老師", { fields: {} });
+    legal(up, "趙大成");
+    const down = await person("d", "甲", { fields: { upline_diamond: " 王小明 " } });
+    const both = await person("b", "乙", { fields: { after_meeting_group: "王小明" } });
+    const other = await person("o", "丙", { fields: { upline_platinum: "別人", upline_diamond: "無" } });
+    const off = await person("f", "丁", { fields: { upline_platinum: "王小明" } });
+    db.raw.prepare("UPDATE members SET status = 'disabled' WHERE id = ?").run(off);
+    db.raw.prepare("INSERT INTO amway_field_values (member_id, field_key, value, pending_value, status, value_approved, updated_at) VALUES (?, 'upline_diamond', ?, NULL, 'approved', 1, 'x')").run(x, JSON.stringify("乙"));
+    const ask = async (id: string, ids: string[]) => {
+      const r = await call("POST", await token(id), "/v1/eligibility/team/related", { member_ids: ids });
+      expect(r.status).toBe(200);
+      return Object.fromEntries(((await r.json()) as { related: { member_id: string; relation: string }[] }).related.map((e) => [e.member_id, e.relation]));
+    };
+    expect(await ask(x, [up, down, both, other, off, x, "nobody", up])).toEqual({ [up]: "upline", [down]: "downline", [both]: "both", [other]: "none", [off]: "none", [x]: "none", nobody: "none" });
+    expect(await ask(down, [x, up])).toEqual({ [x]: "upline", [up]: "none" });
+    expect(await ask(up, [x])).toEqual({ [x]: "downline" }); // a downline of any rank, a leader of any rank
+    // the spouse: not related before, the same relations after binding; spouses are none to each other
+    expect(await ask(y, [up, down])).toEqual({ [up]: "none", [down]: "none" });
+    expect((await call("POST", sa, "/v1/eligibility/assist/couples", { a: { member_id: x }, b: { member_id: y } })).status).toBe(201);
+    expect(await ask(y, [up, down, both, x])).toEqual({ [up]: "upline", [down]: "downline", [both]: "both", [x]: "none" });
+    expect(await ask(down, [y])).toEqual({ [y]: "upline" });
+    // limits and audit
+    expect((await call("POST", sa, "/v1/eligibility/team/related", { member_ids: [] })).status).toBe(422);
+    expect((await call("POST", sa, "/v1/eligibility/team/related", { member_ids: Array.from({ length: 101 }, (_, i) => "m" + i) })).status).toBe(422);
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'team.related' AND result = 'success' AND actor_id = ?").get(x)).toEqual({ n: 1 });
+  });
+});
