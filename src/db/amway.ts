@@ -10,7 +10,8 @@ import {
   AMWAY_FIELDS,
   HGLOBAL,
   getAmwayField,
-  isNone,
+  isPlaceholder,
+  isUnknown,
   needsReview,
   sameValue,
   systemKey,
@@ -191,13 +192,15 @@ export async function writeAmwayField(db: D1Database, memberId: string, key: str
   // pending, the member has a center, so the rank is reviewed together with it (it used to look at the old value and skipped review).
   const centerAfter = key === "education_center" ? value : (centerRow?.pending_value ?? centerRow?.value ?? null);
   const centerText = typeof centerAfter === "string" ? centerAfter.trim() : "";
-  const realCenter = centerText !== "" && !isNone(centerText);
+  const realCenter = centerText !== "" && !isPlaceholder(centerText);
   const reviewCtx: ReviewContext = { system: systemAfter, hasCenter: realCenter };
   // Only a real center of a 寰宇 member is routed to that center's reviewers; every other request goes to head office (secretary, super admin).
   const centerNorm = realCenter && (systemAfter.effective === HGLOBAL || systemAfter.pending === HGLOBAL) ? normTerm(centerText) : null;
   // The rank is free: it can be saved at any time, whatever the training system and center are (杜杜龍 2026-11-23, order 獎銜 > 系統 > 中心).
   // The regional center can only be chosen while the training system is 寰宇; any other system (or none) means the center is 無.
-  if (key === "education_center" && value !== null && !isNone(value) && systemAfter.effective !== HGLOBAL) {
+  // 系統是「不知道」（杜杜龍 2026-12-14）：中心可以選中央的中心或「不知道」；中心的「不知道」任何系統都可以存。
+  const systemUnknown = isUnknown(sys?.pending_value ?? sys?.value ?? null);
+  if (key === "education_center" && value !== null && !isPlaceholder(value) && systemAfter.effective !== HGLOBAL && !systemUnknown) {
     return { ok: false, reason: "center_requires_hglobal", message: "地區教育中心只有在直銷商培訓系統為寰宇時才能選擇，其他情況請填「無」" };
   }
 

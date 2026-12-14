@@ -22,6 +22,9 @@ export const POOLS = {
   // 會後會小組白金領導人 has no pool of its own (杜杜龍 2026-12-07): what members type there joins 上手白金.
   upline_platinum: { label: "上手白金", profileFields: [], amwayFields: ["upline_platinum", "after_meeting_group"] },
   upline_crown_ambassador: { label: "皇冠大使", profileFields: [], amwayFields: ["upline_crown_ambassador"] },
+  // 如何得知此 App？ (杜杜龍 2026-12-14): who introduced the member / which LINE group. Both feed the one text field app_referral_detail.
+  app_referral_friend: { label: "如何得知此 App：哪一位朋友介紹", profileFields: [], amwayFields: ["app_referral_detail"] },
+  app_referral_line_group: { label: "如何得知此 App：哪一個 Line 群組", profileFields: [], amwayFields: ["app_referral_detail"] },
 } as const satisfies Record<string, PoolInfo>;
 
 export type PoolKey = keyof typeof POOLS;

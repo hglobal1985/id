@@ -32,6 +32,11 @@ export const ME_JS = String.raw`
   function shownName() { var f = S.profile.fields.display_name; return (f && f.value) || ""; }
   function numbers() { return S.profile.fields.member_number.value || []; }
   function isAmway() { return !!S.amway.enabled; }
+  // 安麗新朋友（杜杜龍 2026-12-14）：勾了以後只顯示、只要求少數欄位；四個欄位的「無」改成「不知道」。清單與用字都讀欄位定義（adefs.newcomer）。
+  var UNKNOWN = "不知道";
+  function isNewcomer() { var f = S.amway.fields.amway_newcomer; return isAmway() && !!f && f.value === true; }
+  function newcomerKeys() { return (S.adefs.newcomer && S.adefs.newcomer.fields) || []; }
+  function unknownKeys() { return (S.adefs.newcomer && S.adefs.newcomer.unknown_fields) || []; }
   function publicPath() { var u = S.profile.fields.member_number.public_url; try { return u ? new URL(u).pathname : "/"; } catch (e) { return "/"; } }
   function ownPage() { var u = S.profile.fields.member_number.public_url; try { return u ? "/my" + new URL(u).pathname : "/my"; } catch (e) { return "/my"; } }
 
@@ -574,10 +579,11 @@ export const ME_JS = String.raw`
       if (r.ed.isOther && r.ed.isOther()) return "other";
       var v = r.value();
       if (v === null || v === undefined) return "empty";
+      if (v === UNKNOWN) return "unknown";
       return (S.amway.hglobal_systems || []).some(function (t) { return t.trim().toLowerCase() === String(v).trim().toLowerCase(); }) ? "hglobal" : "plain";
     }
     var st = S.amway.fields.education_system || {}, sv = st.pending_value != null ? st.pending_value : st.value;
-    return sv == null ? "empty" : (S.amway.hglobal ? "hglobal" : "plain");
+    return sv == null ? "empty" : sv === UNKNOWN ? "unknown" : (S.amway.hglobal ? "hglobal" : "plain");
   }
   function systemIsHglobal() { return sysKind() === "hglobal"; }
   // Required tags (same rule as amwayMissing in src/amway/fields.ts, which the server returns as "missing"): the rank and the system
@@ -586,10 +592,17 @@ export const ME_JS = String.raw`
   var REQ = {
     rank: function () { return true; },
     education_system: function () { return sysKind() !== "other"; },
-    education_center: function () { return sysKind() === "hglobal"; },
+    education_center: function () { return centerOpen(); },
     education_custom: function () { return sysKind() === "other"; },
-    after_meeting_group: function () { return true; }
+    after_meeting_group: function () { return true; },
+    // 安麗新朋友才必填的四個欄位。
+    join_date: function () { return isNewcomer(); },
+    upline_platinum: function () { return isNewcomer(); },
+    upline_diamond: function () { return isNewcomer(); },
+    app_referral: function () { return isNewcomer(); }
   };
+  // 中心可以選：系統是寰宇，或系統是「不知道」（這時可以選中心清單或「不知道」）。
+  function centerOpen() { var k = sysKind(); return k === "hglobal" || k === "unknown"; }
   // 會後會小組白金領導人 starts from the 上手白金 value and follows it while the member types there, until the member changes it by hand
   // (it follows only while its text is still exactly what was copied last). 無 / 不固定 are two exclusive ticks that switch the box off.
   function platinumNow() {
@@ -608,7 +621,7 @@ export const ME_JS = String.raw`
   // After any change: the 必填 tags and the 「請填寫」 note follow what is on the screen.
   function paintAmwayState() {
     Object.keys(AROWS).forEach(function (k) { AROWS[k].refreshStatus(); });
-    if (noteEl) { var miss = liveMissing(); noteEl.textContent = miss.length ? "請填寫：" + miss.join("、") + "（必填；沒有的話請勾選「無」）。" : ""; noteEl.hidden = !miss.length; }
+    if (noteEl) { var miss = liveMissing(); noteEl.textContent = miss.length ? "請填寫：" + miss.join("、") + (isNewcomer() ? "（必填；不知道的話請勾選「不知道」）。" : "（必填；沒有的話請勾選「無」）。") : ""; noteEl.hidden = !miss.length; }
   }
   // A drop-down keeps the width it had before 無 was ticked (it must not shrink to the one word 無, nor change on untick).
   function lockWidth(ddEl) {
@@ -620,7 +633,7 @@ export const ME_JS = String.raw`
   // The saved training system is not one of the listed words: it is a 自訂系統 (the 其他 choice).
   function customInitFor() {
     var st = S.amway.fields.education_system || {}, v = st.pending_value != null ? st.pending_value : st.value;
-    return typeof v === "string" && v && v !== "無" && (S.terms.education_system || []).indexOf(v) < 0 ? v : "";
+    return typeof v === "string" && v && v !== "無" && v !== UNKNOWN && (S.terms.education_system || []).indexOf(v) < 0 ? v : "";
   }
   function amwayFieldRow(d, override) {
     var st = S.amway.fields[d.key] || { value: null, pending_value: null, status: "not_required", visibility: "private" };
@@ -648,7 +661,7 @@ export const ME_JS = String.raw`
       // 加入日期: the same three drop-downs as the birthday; all three must be chosen to save.
       if (d.type === "date") return dateParts(cur);
       // The regional center can only be chosen while the training system is 寰宇; otherwise it is saved as 無 and cannot be edited.
-      if (d.key === "education_center" && !systemIsHglobal()) {
+      if (d.key === "education_center" && !centerOpen()) {
         // Not 寰宇: nothing to choose. No system yet: asked to choose one first (the saved value stays); any other system: saved as 無.
         if (sysKind() === "empty") { var sv0 = st.pending_value != null ? st.pending_value : st.value; return { node: el("p", { class: "help", text: "請先選擇直銷商培訓系統" }), get: function () { return sv0 === undefined ? null : sv0; } }; }
         return { node: el("p", { class: "help", text: "無（只有直銷商培訓系統選寰宇時才能選地區教育中心）" }), get: function () { return "無"; } };
@@ -678,23 +691,27 @@ export const ME_JS = String.raw`
           },
           get: function () { return gmode || gin.value.trim() || null; } };
       }
+      // 「無」的勾勾：安麗新朋友改成「不知道」，而且上手白金、上手鑽石也有；已經存成「不知道」的照樣顯示「不知道」。
+      var newc = isNewcomer(), takesUnknown = unknownKeys().indexOf(d.key) >= 0;
+      var noneWord = takesUnknown && (newc || cur === UNKNOWN) ? UNKNOWN : "無";
+      if ((cur === "無" || cur === UNKNOWN) && cur !== noneWord) cur = "";
       var input = el("input", { type: "text", maxlength: d.max_length, "aria-label": d.label }); input.value = cur || "";
       if (d.key === "upline_platinum") input.addEventListener("input", syncMeeting);
       var typingSaves = !d.suggest;
       // Training system and regional center: a tick for 無 (none) next to the box; the field is required, 無 counts as filled in.
-      var canNone = d.key === "education_system" || d.key === "education_center", none = canNone && cur === "無";
+      var canNone = d.key === "education_system" || d.key === "education_center" || (takesUnknown && noneWord === UNKNOWN), none = canNone && cur === noneWord;
       if (none) { input.value = ""; input.disabled = true; }
       // Training system and regional center: a drop-down of the listed words with 「其他」; choosing 其他 opens a free text box.
-      var terms = (S.terms && S.terms[d.key]) || [], listed = canNone && terms.length > 0 && (d.key === "education_system" || systemIsHglobal());
+      var terms = (S.terms && S.terms[d.key]) || [], listed = canNone && terms.length > 0 && (d.key === "education_system" || (d.key === "education_center" && centerOpen()));
       if (listed && d.key === "education_system") {
         // 其他 hides the regional center and opens the 自訂系統 box in its place (a row of its own); its text is this field's value.
         var OTHER_S = "__other", curS = none ? "" : (cur || ""), selS = !curS ? "" : (terms.indexOf(curS) >= 0 ? curS : OTHER_S);
         var optsS = [{ value: "", label: "（未選擇）" }].concat(terms.map(function (t) { return { value: t, label: t }; }), [{ value: OTHER_S, label: "其他" }]);
         var ddS = fitDropdown(HG.dropdown({ options: optsS, value: selS, searchable: terms.length > 12 }));
         var btnS = ddS.el.querySelector(".dd-btn"); if (none) btnS.disabled = true;
-        var tickS = HG.checkbox("無", none, function (on) { if (on) lockWidth(ddS.el); none = on; btnS.disabled = on; if (on) ddS.set(""); });
+        var tickS = HG.checkbox(noneWord, none, function (on) { if (on) lockWidth(ddS.el); none = on; btnS.disabled = on; if (on) ddS.set(""); });
         return { node: el("div", { class: "with-none" }, [ddS.el, tickS]), isOther: function () { return !none && ddS.get() === OTHER_S; }, get: function () {
-          if (none) return "無";
+          if (none) return noneWord;
           var v = ddS.get();
           if (v === OTHER_S) { var u = AROWS.education_custom; return u ? u.value() : (customInit || null); }
           return v || null;
@@ -708,9 +725,9 @@ export const ME_JS = String.raw`
         other.value = selStart === OTHER ? curText : ""; other.hidden = selStart !== OTHER;
         var dd2 = fitDropdown(HG.dropdown({ options: topts, value: selStart, searchable: terms.length > 12, onchange: function (v) { other.hidden = v !== OTHER; if (v === OTHER) other.focus(); } }));
         var dbtn = dd2.el.querySelector(".dd-btn"); if (none) { dbtn.disabled = true; other.disabled = true; }
-        var noneTick2 = HG.checkbox("無", none, function (on) { if (on) lockWidth(dd2.el); none = on; dbtn.disabled = on; other.disabled = on; if (on) { dd2.set(""); other.hidden = true; other.value = ""; } });
+        var noneTick2 = HG.checkbox(noneWord, none, function (on) { if (on) lockWidth(dd2.el); none = on; dbtn.disabled = on; other.disabled = on; if (on) { dd2.set(""); other.hidden = true; other.value = ""; } });
         return { node: el("div", {}, [el("div", { class: "with-none" }, [dd2.el, noneTick2]), other]), get: function () {
-          if (none) return "無";
+          if (none) return noneWord;
           var v = dd2.get();
           return v === OTHER ? (other.value.trim() || null) : (v || null);
         } };
@@ -719,8 +736,8 @@ export const ME_JS = String.raw`
       var useSuggest = d.suggest && (!d.suggest_when_hglobal || S.amway.hglobal);
       var field = useSuggest ? HG.suggestBox(input, suggestFetcher(d.suggest, d.couple_mode), undefined, { openOnFocus: d.key === "education_center" || d.key === "upline_platinum" || d.key === "upline_diamond" || d.key === "after_meeting_group" }) : input;
       if (!canNone) return { node: field, typing: typingSaves, get: function () { return input.value.trim() || null; } };
-      var noneBox = HG.checkbox("無", none, function (on) { none = on; input.disabled = on; if (on) input.value = ""; });
-      return { node: el("div", { class: "with-none" }, [field, noneBox]), typing: false, get: function () { return none ? "無" : (input.value.trim() || null); } };
+      var noneBox = HG.checkbox(noneWord, none, function (on) { none = on; input.disabled = on; if (on) input.value = ""; });
+      return { node: el("div", { class: "with-none" }, [field, noneBox]), typing: false, get: function () { return none ? noneWord : (input.value.trim() || null); } };
     }
     function save(v) { return api("PUT", "/v1/me/amway/fields/" + d.key, { value: v }); }
     function after() { warn.hidden = true; refreshAmwayData(d.key); }
@@ -742,7 +759,7 @@ export const ME_JS = String.raw`
       var cur = S.amway.fields[d.key];
       return (d.key === "education_center" || d.key === "rank") && !!cur && cur.status === "approved" && cur.value !== null && JSON.stringify(v) === JSON.stringify(cur.value);
     }
-    var r = makeRow({ label: d.label, required: REQ[d.key] || false, stored: (d.key === "education_center" || d.key === "after_meeting_group") ? (st.pending_value != null ? st.pending_value : (st.value != null ? st.value : null)) : undefined, keys: [d.key], vis: st.visibility, forced: !!(d.visibility && d.visibility.configurable === false), editor: editor, status: status, save: save, after: after, onChange: onChange, approvedFn: approvedFn, below: function () { return warn; } });
+    var r = makeRow({ label: d.label, required: REQ[d.key] || false, stored: (d.key === "education_center" || d.key === "after_meeting_group") ? (st.pending_value != null ? st.pending_value : (st.value != null ? st.value : null)) : undefined, keys: d.visibility && d.visibility.configurable === false && d.visibility.default === "private" ? undefined : [d.key], vis: st.visibility, forced: !!(d.visibility && d.visibility.configurable === false && d.visibility.default === "public"), editor: editor, status: status, save: save, after: after, onChange: onChange, approvedFn: approvedFn, below: function () { return warn; } });
     r.inAmway = true; AROWS[d.key] = r;
     return r;
   }
@@ -761,7 +778,7 @@ export const ME_JS = String.raw`
   // The regional center row has three looks: a drop-down of its list (system 寰宇), a note that it is 無 (any other system), and a note
   // asking for the system first. The 自訂系統 row (system 其他) takes the center's place; the center row stays, hidden, and still saves 無.
   var centerMode = null;
-  function modeOfCenter() { var k = sysKind(); return k === "hglobal" ? "list" : k === "empty" ? "empty" : "locked"; }
+  function modeOfCenter() { var k = sysKind(); return k === "hglobal" ? "list" : k === "unknown" ? "list-unknown" : k === "empty" ? "empty" : "locked"; }
   function syncCenterMode() {
     var c = AROWS.education_center; if (!c || !c.ed) return;
     var want = modeOfCenter();
@@ -771,7 +788,7 @@ export const ME_JS = String.raw`
     if (!cd) return;
     var hid = c.hidden;
     // Back to 寰宇: the center starts empty so the member chooses it; the other looks keep what they show.
-    var neu = amwayFieldRow(cd, want === "list" ? null : undefined);
+    var neu = amwayFieldRow(cd, want === "list" || want === "list-unknown" ? null : undefined);
     neu.hidden = hid; c.replaceWith(neu); centerMode = want;
   }
   function syncSlot() {
@@ -782,7 +799,39 @@ export const ME_JS = String.raw`
     if (custom && was) { var i = u.querySelector("input"); if (i) i.focus(); }
     if (!custom && !was) u.ed.clear();
   }
-  function updateDeps() { syncCenterMode(); syncSlot(); paintAmwayState(); }
+  function updateDeps() { syncCenterMode(); syncSlot(); syncReferral(); paintAmwayState(); }
+  // 如何得知此 App？的補充說明（杜杜龍 2026-12-14）：只有選「朋友介紹」「Line群組」時出現，問句與關聯詞跟著選項；換成其他選項就清空。
+  function referralNow() {
+    var r = AROWS.app_referral;
+    if (r && r.ed) return r.value();
+    var f = S.amway.fields.app_referral; return f ? f.value : null;
+  }
+  function referralDetailOf(code) {
+    var d = S.adefs.fields.filter(function (x) { return x.key === "app_referral_detail"; })[0];
+    return ((d && d.detail_when) || []).filter(function (w) { return w.option === code; })[0] || null;
+  }
+  function syncReferral() {
+    var r = AROWS.app_referral_detail; if (!r) return;
+    var w = referralDetailOf(referralNow());
+    if (w) { r.querySelector("label").textContent = w.label; r.hidden = false; }
+    else { if (!r.hidden && r.ed) r.ed.clear(); r.hidden = true; }
+  }
+  function referralDetailRow(d) {
+    var st = S.amway.fields[d.key] || { value: null };
+    var input = el("input", { type: "text", maxlength: d.max_length || 50, "aria-label": d.label }); input.value = typeof st.value === "string" ? st.value : "";
+    var box = HG.suggestBox(input, function (q) { var w = referralDetailOf(referralNow()); return w ? suggestFetcher(w.suggest)(q) : Promise.resolve([]); }, undefined, { openOnFocus: true });
+    var r = makeRow({ label: d.label, required: false, editor: function () { return { node: box, typing: false, get: function () { return input.value.trim() || null; }, clear: function () { input.value = ""; } }; },
+      save: function (v) { return api("PUT", "/v1/me/amway/fields/" + d.key, { value: v }); }, after: function () { refreshAmwayData(d.key); } });
+    r.inAmway = true; AROWS[d.key] = r;
+    return r;
+  }
+  // 安麗新朋友的勾勾：馬上存，欄位跟著換（只留新朋友要填的）。
+  function setNewcomer(on) {
+    api("PUT", "/v1/me/amway/fields/amway_newcomer", { value: on }).then(function (r) {
+      if (r.status !== 200) HG.toast(errText(r));
+      refreshAmway();
+    });
+  }
   // The 自訂系統 row: its text is saved as the training system's value (the system row reads it and saves it), so it saves nothing itself.
   function customRow() {
     var input = el("input", { type: "text", maxlength: 50, "aria-label": "自訂系統", placeholder: "請輸入自訂內容" });
@@ -823,17 +872,32 @@ export const ME_JS = String.raw`
     var m = msg();
     AROWS = {}; centerMode = null; customInit = customInitFor(); noteEl = null;
     // 「非Amway會員」勾勾（杜杜龍 2026-12-03，取代「我是Amway會員」）：預設不勾＝Amway 欄位（含會員編號）直接顯示；勾了＝非會員，這些欄位全部隱藏；隨時可改。
-    var kids = [HG.checkbox("非Amway會員", !isAmway(), function (on) { setAmway(!on); }), m];
-    if (!isAmway()) kids.push(el("p", { class: "help", text: "已勾選：Amway 相關欄位（會員編號、獎銜、系統、中心、上手…）已隱藏；取消勾選就會顯示。" }));
+    var kids = [HG.checkbox(S.adefs.non_amway_label || "非安麗會員", !isAmway(), function (on) { setAmway(!on); }), m];
+    if (!isAmway()) kids.push(el("p", { class: "help", text: "已勾選：安麗相關欄位（會員編號、獎銜、系統、中心、上手…）已隱藏；取消勾選就會顯示。" }));
     if (isAmway()) {
+      var newc = isNewcomer(), nd = S.adefs.fields.filter(function (x) { return x.key === "amway_newcomer"; })[0];
+      if (nd) {
+        kids.push(HG.checkbox(nd.label, newc, function (on) { setNewcomer(on); }));
+        if (nd.help) kids.push(el("p", { class: "help", text: nd.help }));
+      }
       noteEl = el("p", { id: "amway-missing", class: "help warn-note", hidden: true }); kids.push(noteEl);
       // The member number and the Amway fields in the order the administrator set.
-      var items = [{ order: S.def.member_number.order, make: numberRow }];
-      S.adefs.fields.forEach(function (d) { items.push({ order: d.order, make: function () { return amwayFieldRow(d); } }); });
+      // 安麗新朋友：只留要填的欄位（會員編號、獎銜、會後會等先藏起來，已經存的值都還在）。
+      var items = newc ? [] : [{ order: S.def.member_number.order, make: numberRow }];
+      var refOrder = 0;
+      S.adefs.fields.forEach(function (d) {
+        if (d.type === "boolean") return;
+        if (d.key === "app_referral") refOrder = d.order;
+        if (d.key === "app_referral_detail") return;
+        if (newc && newcomerKeys().indexOf(d.key) < 0) return;
+        items.push({ order: d.order, make: function () { return amwayFieldRow(d); } });
+      });
+      var dd = S.adefs.fields.filter(function (x) { return x.key === "app_referral_detail"; })[0];
+      if (dd && refOrder) items.push({ order: refOrder + 0.1, make: function () { return referralDetailRow(dd); } });
       var cdef = S.adefs.fields.filter(function (x) { return x.key === "education_center"; })[0];
       if ((S.terms.education_system || []).length) items.push({ order: (cdef ? cdef.order : 30) + 0.5, make: customRow });
       items.sort(function (a, b) { return a.order - b.order; }).forEach(function (it) { kids.push(it.make()); });
-      syncCenterMode(); syncSlot(); paintAmwayState();
+      syncCenterMode(); syncSlot(); syncReferral(); paintAmwayState();
     }
     return el("section", { class: "card" }, kids);
   }

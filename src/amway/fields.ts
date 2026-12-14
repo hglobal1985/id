@@ -28,7 +28,7 @@ export const HGLOBAL_CENTER_MESSAGE = "「{word}」屬於寰宇系統：請把�
 export const hglobalCenterMessage = (word: string) => HGLOBAL_CENTER_MESSAGE.replace("{word}", word);
 export const OTHER = "other";
 
-export type AmwayFieldType = "select" | "select_or_custom" | "text" | "date";
+export type AmwayFieldType = "select" | "select_or_custom" | "text" | "date" | "boolean";
 export type ReviewStatus = "pending" | "approved" | "rejected" | "not_required";
 
 export interface AmwayFieldDef {
@@ -46,6 +46,8 @@ export interface AmwayFieldDef {
   suggest?: string;
   /** The suggestions apply only while the member's training system means H-Global1985 (otherwise plain free text). */
   suggest_when_hglobal?: boolean;
+  /** Never shown to other members (no visibility switch, not on the public page). */
+  private_only?: boolean;
 }
 
 export const AMWAY_FIELDS: AmwayFieldDef[] = [
@@ -62,7 +64,24 @@ export const AMWAY_FIELDS: AmwayFieldDef[] = [
   { key: "after_meeting_group", order: 75, label: "會後會小組白金領導人", help: "預設同上手白金；沒有請勾「無」，不固定請勾「不固定」。", type: "text", max_length: 50, visible_when: null, review: "never", suggest: "upline_platinum" },
   // 加入日期 (杜杜龍 2026-12-07): a full date as "YYYY-MM-DD"; the screen picks year, month and day in three separate drop-downs. Not reviewed; starts hidden.
   { key: "join_date", order: 80, label: "加入日期", help: "年、月、日要一起選齊才能儲存。", type: "date", visible_when: null, review: "never" },
+  // 如何得知此 App？ (杜杜龍 2026-12-14, ADR 0062): one choice (options in amway_options, migration 0062) and, for 朋友介紹 / Line群組,
+  // a free text of who / which group with related words (two pools). Never reviewed, never shown to other members; one copy for the whole ecosystem.
+  { key: "app_referral", order: 90, label: "如何得知此 App？", type: "select", visible_when: null, review: "never", private_only: true },
+  { key: "app_referral_detail", order: 91, label: "如何得知此 App：補充說明", type: "text", max_length: 50, visible_when: null, review: "never", private_only: true },
+  // 安麗新朋友 (杜杜龍 2026-12-14, ADR 0062): a tick (screens show it as a checkbox under 非安麗會員, not as a field row). While on, only 加入日期, 上手白金, 上手鑽石, 系統, 中心 and 如何得知此 App are asked for;
+  // the other fields are hidden on the screens (saved values stay). Off whenever 非安麗會員 is ticked.
+  { key: "amway_newcomer", order: 95, label: "安麗新朋友", help: "剛接觸安麗的新朋友請勾選：只需要填加入年份、上手白金、上手鑽石、系統、中心與如何得知此 App；不知道的可以勾「不知道」。", type: "boolean", visible_when: null, review: "never", private_only: true },
 ];
+
+/** app_referral choices that take a detail text: the question shown and the vocabulary of related words. */
+export const REFERRAL_DETAIL: Readonly<Record<string, { label: string; pool: "app_referral_friend" | "app_referral_line_group" }>> = {
+  friend: { label: "哪一位朋友介紹？", pool: "app_referral_friend" },
+  line_group: { label: "哪一個line群組看到？", pool: "app_referral_line_group" },
+};
+/** While 安麗新朋友 is on, only these fields are asked for and shown (杜杜龍 2026-12-14). */
+export const NEWCOMER_FIELDS: readonly string[] = ["join_date", "upline_platinum", "upline_diamond", "education_system", "education_center", "app_referral"];
+/** The fields that take the special value 不知道. */
+export const UNKNOWN_FIELDS: readonly string[] = ["upline_platinum", "upline_diamond", "education_system", "education_center"];
 
 /** The fields the head office may change for a member directly (treated as approved): 獎銜, 系統, 中心. */
 export const REVIEWER_ADJUSTABLE = ["rank", "education_system", "education_center"];
@@ -78,7 +97,7 @@ export interface Option {
   label: string;
 }
 
-export type AmwayValue = string | { option: string; custom_text: string | null } | null;
+export type AmwayValue = string | boolean | { option: string; custom_text: string | null } | null;
 export type Check = { ok: true; value: AmwayValue } | { ok: false; reason: string; message: string };
 
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
@@ -93,9 +112,13 @@ function cleanText(raw: string, max: number): { ok: true; text: string } | { ok:
 
 /** Validates a value against the field type and its current option list. `null` clears the field. */
 export function validateAmwayValue(def: AmwayFieldDef, raw: unknown, options: Option[], today: Date = new Date()): Check {
-  if (raw === null || raw === "") return { ok: true, value: null };
+  if (raw === null || raw === "") return { ok: true, value: def.type === "boolean" ? false : null };
   const has = (v: string) => options.some((o) => o.value === v);
   switch (def.type) {
+    case "boolean": {
+      if (typeof raw !== "boolean") return { ok: false, reason: "type", message: "格式不正確" };
+      return { ok: true, value: raw };
+    }
     case "text": {
       if (typeof raw !== "string") return { ok: false, reason: "type", message: "格式不正確" };
       const t = cleanText(raw, def.max_length ?? 50);
@@ -137,7 +160,7 @@ export function validateAmwayValue(def: AmwayFieldDef, raw: unknown, options: Op
 }
 
 export function optionOf(v: AmwayValue): string | null {
-  if (v === null) return null;
+  if (v === null || typeof v === "boolean") return null;
   return typeof v === "string" ? v : v.option;
 }
 
@@ -161,6 +184,11 @@ export const isNotFixed = (v: unknown): boolean => typeof v === "string" && v.tr
 export function isNone(v: unknown): boolean {
   return typeof v === "string" && v.trim() === NONE_TERM;
 }
+/** "不知道" (杜杜龍 2026-12-14): the member does not know yet (上手白金, 上手鑽石, 系統, 中心). Like 無 it counts as filled in, is never a related word and never a real center. */
+export const UNKNOWN_TERM = "不知道";
+export const isUnknown = (v: unknown): boolean => typeof v === "string" && v.trim() === UNKNOWN_TERM;
+/** 無 or 不知道: filled in, but not a real name / system / center. */
+export const isPlaceholder = (v: unknown): boolean => isNone(v) || isUnknown(v);
 
 export interface ReviewContext {
   system: { effective: string | null; pending: string | null };
@@ -179,7 +207,7 @@ export function needsReview(def: AmwayFieldDef, value: AmwayValue, ctx: ReviewCo
   // 杜杜龍 2026-11-24: a new rank is always reviewed (except 無). With 寰宇 and a real center the reviewers of that center decide;
   // with no real center, or any other training system (incl. none/其他), only the head-office secretaries and super admins do.
   // A center is reviewed only while the member is 寰宇: a real center by that center's reviewers, an explicit 無 by head office.
-  if (def.key === "education_center") return isHglobal;
+  if (def.key === "education_center") return isHglobal && !isUnknown(value); // 不知道 is never reviewed
   if (def.key === "rank") return !isNone(value) && value !== "none";
   return false;
 }
@@ -194,9 +222,29 @@ export function sameValue(a: AmwayValue, b: AmwayValue): boolean {
  * system are required once it is on (無 counts as filled in); the regional center is required only while the system is 寰宇 and no
  * center (or 無) is chosen yet. With any other system, or none yet, the center is 無 automatically and is never asked for.
  */
-export function amwayMissing(s: { enabled: boolean; rank: boolean; system: boolean; hglobal: boolean; center: boolean; meetingGroup: boolean }): string[] {
+export function amwayMissing(s: {
+  enabled: boolean;
+  rank: boolean;
+  system: boolean;
+  hglobal: boolean;
+  center: boolean;
+  meetingGroup: boolean;
+  /** 安麗新朋友 (杜杜龍 2026-12-14): only join_date, upline_platinum, upline_diamond, education_system, education_center and app_referral are asked for. */
+  newcomer?: { joinDate: boolean; platinum: boolean; diamond: boolean; referral: boolean; systemUnknown: boolean };
+}): string[] {
   if (!s.enabled) return [];
   const out: string[] = [];
+  if (s.newcomer) {
+    const n = s.newcomer;
+    if (!s.system) out.push("education_system");
+    // The center is asked for while the system is 寰宇 or 不知道; with any other system it is 無 automatically.
+    if (s.system && (s.hglobal || n.systemUnknown) && !s.center) out.push("education_center");
+    if (!n.diamond) out.push("upline_diamond");
+    if (!n.platinum) out.push("upline_platinum");
+    if (!n.joinDate) out.push("join_date");
+    if (!n.referral) out.push("app_referral");
+    return out;
+  }
   if (!s.rank) out.push("rank");
   if (!s.system) out.push("education_system");
   if (s.system && s.hglobal && !s.center) out.push("education_center");

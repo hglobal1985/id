@@ -124,7 +124,7 @@ export const ADMIN_JS = String.raw`
             HG.bubble("sm", x.avatar_url, x.display_name || "會員"),
             el("div", { class: "member-main" }, [
               el("button", { type: "button", class: "linklike", text: (x.display_name || "會員") + (num ? "（" + num + "）" : ""), onclick: function () { pane.textContent = ""; detail(x.member_id); } }),
-              el("div", { class: "help", text: [x.system ? "系統：" + x.system : "", x.center ? "中心：" + x.center : "", x.rank ? "獎銜：" + x.rank : "", x.status === "disabled" ? "已停權" : ""].filter(Boolean).join(" ") || "（尚未填寫系統、中心、獎銜）" })
+              el("div", { class: "help", text: [x.system ? "系統：" + x.system : "", x.center ? "中心：" + x.center : "", x.rank ? "獎銜：" + x.rank : "", x.amway_newcomer ? "安麗新朋友" : "", x.app_referral ? "得知：" + x.app_referral + (x.app_referral_detail ? "（" + x.app_referral_detail + "）" : "") : "", x.status === "disabled" ? "已停權" : ""].filter(Boolean).join(" ") || "（尚未填寫系統、中心、獎銜）" })
             ])
           ]));
         });
@@ -198,7 +198,12 @@ export const ADMIN_JS = String.raw`
         el("div", { class: "hero" }, [HG.bubble("md", d.avatar_url, d.display_name || "會員")]),
         el("p", { class: "mono", text: d.member_id }),
         el("p", { text: "編號：" + d.member_numbers.map(function (n) { return n.number.indexOf(n.country) === 0 ? n.number : n.country + n.number; }).join("、") + " 狀態：" + (STATUS[d.status] || d.status) }),
-        el("p", { text: "Amway：" + (d.amway_enabled ? "已勾選" : "未勾選") + (d.spouse ? "；夫妻：" + (d.spouse.display_name || "會員") : "") })
+        el("p", { text: "Amway：" + (d.amway_enabled ? "已勾選" : "未勾選") + (d.spouse ? "；夫妻：" + (d.spouse.display_name || "會員") : "") }),
+        // 安麗新朋友與如何得知此 App（杜杜龍 2026-12-14）：只顯示，方便統計新朋友從哪裡來。
+        el("p", { text: "安麗新朋友：" + (d.amway_enabled && d.amway.amway_newcomer && d.amway.amway_newcomer.value === true ? "是" : "否") + "；如何得知此 App：" + (function () {
+          var r = d.amway.app_referral && d.amway.app_referral.value, t = d.amway.app_referral_detail && d.amway.app_referral_detail.value;
+          return r ? show(r, "app_referral") + (t ? "（" + t + "）" : "") : "未填";
+        })() })
       ].concat(rows);
       if (!d.can_manage) kids.push(el("p", { class: "help", text: "您的身分只能查詢，不能修改。" }));
       if (d.can_manage) {

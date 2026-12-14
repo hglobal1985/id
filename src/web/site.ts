@@ -316,7 +316,7 @@ export function registerSiteRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
       if (m?.amway_enabled === 1) {
         for (const f of AMWAY_FIELDS.slice().sort((a, b) => (layout.get(a.key) ?? a.order) - (layout.get(b.key) ?? b.order))) {
           const row = rows.get(f.key);
-          if (!pub(f.key, amwayDefault(f.key)) || !row || typeof row.value !== "string" || !(row.value_approved || row.status === "not_required")) continue;
+          if (f.private_only || !pub(f.key, amwayDefault(f.key)) || !row || typeof row.value !== "string" || !(row.value_approved || row.status === "not_required")) continue;
           const label = f.type === "select" ? (options.get(f.key)?.find((o) => o.value === row.value)?.label ?? "") : f.type === "date" ? row.value.replace(/^(\d{4})-0?(\d{1,2})-0?(\d{1,2})$/, "$1年$2月$3日") : row.value;
           if (label) amway.push({ label: f.label, text: label });
         }

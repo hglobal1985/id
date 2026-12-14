@@ -266,6 +266,10 @@ export interface MemberProfile {
   upline_diamond: string | null;
   after_meeting_group: string | null;
   join_date: string | null;
+  /** 安麗新朋友、如何得知此 App（代碼）與補充說明（杜杜龍 2026-12-14）。 */
+  amway_newcomer: boolean;
+  app_referral: string | null;
+  app_referral_detail: string | null;
   job_title: string[] | null;
   roles: { role: Role; label: string; assignable: boolean }[];
 }
@@ -324,6 +328,9 @@ export async function assistProfiles(db: D1Database, ids: string[]): Promise<Map
       upline_diamond: text("upline_diamond"),
       after_meeting_group: text("after_meeting_group"),
       join_date: text("join_date"),
+      amway_newcomer: on && b.amway.get("amway_newcomer")?.value === true,
+      app_referral: text("app_referral"),
+      app_referral_detail: text("app_referral_detail"),
       roles: (held.get(id) ?? []).map((r) => ({ role: r, label: ROLE_LABELS[r], assignable: isAppAssignable(r) })),
       job_title: Array.isArray(titles) && titles.every((x) => typeof x === "string") && titles.length ? (titles as string[]) : null,
     });

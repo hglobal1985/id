@@ -18,7 +18,7 @@ import { isPool } from "../vocab/terms";
 import { loadLayout } from "../db/layout";
 import { badgeFor, badgesOfRank, effectiveSet, isSetId, loadGallery, memberBadgeSet, setMemberBadgeSet, type BadgeGallery } from "../db/rank-badges";
 import { resolveIssuer } from "../oidc/config";
-import { AMWAY_FIELDS, HGLOBAL_CENTER_MESSAGE, HGLOBAL_CENTER_WORDS, amwayMissing, getAmwayField, isNone, isNotFixed, validateAmwayValue, type AmwayValue } from "../amway/fields";
+import { AMWAY_FIELDS, HGLOBAL_CENTER_MESSAGE, HGLOBAL_CENTER_WORDS, NEWCOMER_FIELDS, REFERRAL_DETAIL, UNKNOWN_FIELDS, UNKNOWN_TERM, amwayMissing, getAmwayField, isPlaceholder, isNotFixed, isUnknown, validateAmwayValue, type AmwayValue } from "../amway/fields";
 import { rankEnglishName } from "../amway/rank-codes";
 import { bearerAuth, missingScope } from "./auth";
 import { taipeiIso } from "../lib/time";
@@ -28,7 +28,7 @@ const security = [{ bearer: [] }];
 const common = { 401: err("unauthenticated"), 403: err("forbidden (scope) or amway_disabled") };
 
 const AmwayValueSchema = z
-  .union([z.string(), z.object({ option: z.string(), custom_text: z.string().nullable() }), z.null()])
+  .union([z.string(), z.boolean(), z.object({ option: z.string(), custom_text: z.string().nullable() }), z.null()])
   .openapi("AmwayValue");
 const StatusSchema = z.enum(["pending", "approved", "rejected", "not_required"]);
 const FieldStateSchema = z.object({ value: AmwayValueSchema, pending_value: AmwayValueSchema, status: StatusSchema, updated_at: z.string().nullable() });
@@ -164,7 +164,9 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
         enabled_label: "我是Amway會員",
         badge_set: set,
         badge_sets: setsOut(gallery),
-        non_amway_label: "非Amway會員",
+        non_amway_label: "非安麗會員",
+        // 安麗新朋友（杜杜龍 2026-12-14）：勾了以後只顯示、只要求這幾個欄位；四個欄位可以存專用值「不知道」。
+        newcomer: { field: "amway_newcomer", fields: NEWCOMER_FIELDS, unknown_value: UNKNOWN_TERM, unknown_fields: UNKNOWN_FIELDS },
         fields: AMWAY_FIELDS.map((f) => ({
           key: f.key,
           order: layout.get(f.key) ?? f.order,
@@ -177,10 +179,12 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
           ...(COUPLE_MODE[f.key] ? { couple_mode: COUPLE_MODE[f.key] } : {}),
           ...(f.suggest_when_hglobal ? { suggest_when_hglobal: true } : {}),
           ...(f.key === "education_system" ? { hglobal_center_words: HGLOBAL_CENTER_WORDS, hglobal_center_message: HGLOBAL_CENTER_MESSAGE } : {}),
+          ...(UNKNOWN_FIELDS.includes(f.key) ? { unknown_value: UNKNOWN_TERM } : {}),
+          ...(f.key === "app_referral_detail" ? { detail_of: "app_referral", detail_when: Object.entries(REFERRAL_DETAIL).map(([option, d]) => ({ option, label: d.label, suggest: d.pool })) } : {}),
           visible_when: f.visible_when,
           read_only: false,
           scope: "amway.write",
-          visibility: isForcedPublic(f.key) ? { configurable: false, default: "public" } : { configurable: true, default: amwayDefault(f.key) },
+          visibility: isForcedPublic(f.key) ? { configurable: false, default: "public" } : f.private_only ? { configurable: false, default: "private" } : { configurable: true, default: amwayDefault(f.key) },
           status_labels: { pending: "等待審核中", approved: "已審核", rejected: "未通過審核", not_required: "" },
         })),
       },
@@ -232,13 +236,23 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     const fields: Record<string, { value: AmwayValue; pending_value: AmwayValue; status: string; updated_at: string | null; visibility: "public" | "private" }> = {};
     for (const f of AMWAY_FIELDS) {
       const r = rows.get(f.key);
-      const vis = visibilityOf(f.key, visibility.get(f.key), amwayDefault(f.key));
-      fields[f.key] = r ? { value: r.value, pending_value: r.pending_value, status: r.status, updated_at: r.updated_at, visibility: vis } : { value: null, pending_value: null, status: "not_required", updated_at: null, visibility: vis };
+      const vis = f.private_only ? "private" : visibilityOf(f.key, visibility.get(f.key), amwayDefault(f.key));
+      fields[f.key] = r ? { value: r.value, pending_value: r.pending_value, status: r.status, updated_at: r.updated_at, visibility: vis } : { value: f.type === "boolean" ? false : null, pending_value: null, status: "not_required", updated_at: null, visibility: vis };
     }
     const hglobal = isHglobalRows(rows, new Set((hg.results ?? []).map((x) => x.norm)));
     const filled = (k: string) => fields[k]?.value != null || fields[k]?.pending_value != null;
     const enabled = member?.amway_enabled === 1;
-    const missing = amwayMissing({ enabled, rank: filled("rank"), system: filled("education_system"), hglobal, center: filled("education_center"), meetingGroup: filled("after_meeting_group") });
+    const newcomer = enabled && fields.amway_newcomer?.value === true;
+    const sysNow = fields.education_system?.pending_value ?? fields.education_system?.value;
+    const missing = amwayMissing({
+      enabled,
+      rank: filled("rank"),
+      system: filled("education_system"),
+      hglobal,
+      center: filled("education_center"),
+      meetingGroup: filled("after_meeting_group"),
+      ...(newcomer ? { newcomer: { joinDate: filled("join_date"), platinum: filled("upline_platinum"), diamond: filled("upline_diamond"), referral: filled("app_referral"), systemUnknown: isUnknown(sysNow) } } : {}),
+    });
     const award_synced_with = (await rankPartners(c.env.DB, [memberId])).get(memberId) ?? null;
     return c.json({ enabled, hglobal, hglobal_systems: (hg.results ?? []).map((x) => x.term), missing, fields, award_synced_with }, 200) as never; // status 是固定的幾種狀態，但讀出來的型別是文字（zod 4 型別較嚴）
   });
@@ -253,6 +267,8 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     if (enabled) await rememberRandomNumber(c.env.DB, memberId);
     await setAmwayEnabled(c.env.DB, memberId, enabled, { appId: clientId, requestId: c.get("requestId"), now });
     if (enabled) return c.json({ enabled }, 200);
+    // 非安麗會員：安麗新朋友一併取消（杜杜龍 2026-12-14）。
+    await writeAmwayField(c.env.DB, memberId, "amway_newcomer", false, { appId: clientId, requestId: c.get("requestId"), now });
     // Turning it off: the member number becomes a fresh random one (a couple bound by an Amway number is unbound first).
     const binding = await getActiveBinding(c.env.DB, memberId);
     if (binding) await unbindSpouse(c.env.DB, { memberId, binding, fallbackCountry: "TW", appId: clientId, requestId: c.get("requestId"), now });
@@ -269,23 +285,32 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     const { memberId, clientId } = c.get("auth");
     const member = await getMember(c.env.DB, memberId);
     if (member?.amway_enabled !== 1) {
-      return c.json(errorBody("amway_disabled", "請先取消勾選「非Amway會員」", c.get("requestId")), 403);
+      return c.json(errorBody("amway_disabled", "請先取消勾選「非安麗會員」", c.get("requestId")), 403);
     }
     const options = (await listOptions(c.env.DB)).get(field_key) ?? [];
     const v = validateAmwayValue(def, c.req.valid("json").value, options, deps.now());
     if (!v.ok) return c.json(errorBody("invalid_field", v.message, c.get("requestId"), { field_key, reason: v.reason }), 422);
     // Free-text fields: an existing spelling in the vocabulary wins, and the typed word is remembered.
-    const pool = def.suggest && isPool(def.suggest) ? def.suggest : null;
+    let pool = def.suggest && isPool(def.suggest) ? def.suggest : null;
+    // 如何得知此 App 的補充說明：只有「朋友介紹」「Line群組」可以填；關聯詞池跟著選項。
+    if (field_key === "app_referral_detail" && v.value !== null) {
+      const ref = (await readAmwayFields(c.env.DB, memberId)).get("app_referral")?.value;
+      const d = typeof ref === "string" ? REFERRAL_DETAIL[ref] : undefined;
+      if (!d) return c.json(errorBody("invalid_field", "只有選「朋友介紹」或「Line群組」時才能填寫", c.get("requestId"), { field_key, reason: "not_applicable" }), 422);
+      pool = d.pool;
+    }
     // 上手白金、上手鑽石：夫妻任一人的名字一律存夫妻的 display；舊的 display 換成目前的（ADR 0054）。
     v.value = (await coupleValue(c.env.DB, field_key, v.value)) as typeof v.value;
     // The regional center vocabulary belongs to H-Global1985 members only; for everyone else the field is plain text.
-    if (pool && typeof v.value === "string" && !isNone(v.value) && !isNotFixed(v.value) && (!def.suggest_when_hglobal || (await isHglobalMember(c.env.DB, memberId)))) {
+    if (pool && typeof v.value === "string" && !isPlaceholder(v.value) && !isNotFixed(v.value) && (!def.suggest_when_hglobal || (await isHglobalMember(c.env.DB, memberId)))) {
       v.value = (await canonicalTerms(c.env.DB, pool, [v.value]))[0] ?? v.value;
       await recordTerms(c.env.DB, pool, [v.value], deps.now());
     }
     const r = await writeAmwayField(c.env.DB, memberId, field_key, v.value, { appId: clientId, requestId: c.get("requestId"), now: deps.now() });
     if (!r.ok) return c.json(errorBody("invalid_field", r.message, c.get("requestId"), { field_key, reason: r.reason }), 422);
     if (r.updated_members.length > 1) kickDelivery(c, deps);
+    // 換成不需要補充說明的選項（或清空）：補充說明一併清掉。
+    if (field_key === "app_referral" && !(typeof r.row.value === "string" && REFERRAL_DETAIL[r.row.value])) await writeAmwayField(c.env.DB, memberId, "app_referral_detail", null, { appId: clientId, requestId: c.get("requestId"), now: deps.now() });
     return c.json({ field_key, value: r.row.value, pending_value: r.row.pending_value, status: r.row.status, updated_at: r.row.updated_at, updated_members: r.updated_members }, 200);
   });
 

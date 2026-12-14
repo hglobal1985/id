@@ -432,3 +432,11 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - `GET /v1/eligibility/team/me`、`GET /v1/eligibility/team/members` 多選填參數 `as_member_id`：只有 super_admin 可以帶（否則 403），回傳和那位會員本人呼叫完全一樣；格式不對 422、查不到或停用 404。
 - 只能讀；每次代看寫稽核 `team.me.view_as`／`team.members.view_as`（呼叫者、被查看的會員、App、筆數），不通知會員。沒帶參數時行為不變。
 - 檢查清單第 78 項（回報改為第 79 項）。ADR 0060 補記。
+
+## 6.56 安麗新朋友、「不知道」、如何得知此 App？（2026-12-14.1）
+- 杜杜龍 2026-12-14：`non_amway_label` 改「非安麗會員」；新增 Amway 欄位 `amway_newcomer`（type boolean）、`app_referral`（select，選項在 amway_options，migration 0062）、`app_referral_detail`（文字 50 字，只有 friend／line_group 可填）；三者不審核、不公開（`private_only`）。
+- 安麗新朋友：必填只剩 `NEWCOMER_FIELDS`（join_date、upline_platinum、upline_diamond、education_system、education_center、app_referral），`amwayMissing` 多 newcomer 分支；勾非安麗會員時自動存 false。
+- 「不知道」（`UNKNOWN_TERM`，`isUnknown`／`isPlaceholder`）：四個欄位可存，同「無」算已填、不進關聯詞、不算群組；系統不知道時中心可選中心或不知道；中心的不知道不審核。
+- 關聯詞池 `app_referral_friend`（先列會員名字）、`app_referral_line_group`；代改 PUT 開放三個新欄位；協助資料與後台會員列表帶出。
+- 中央會員中心頁（`src/web/assets/me.ts`）照同樣規則。品牌規定（AGENTS.md 第 6 節）改為會員資料欄位可用「安麗」。
+- 檢查清單第 79 項（回報改為第 80 項）。ADR 0062。

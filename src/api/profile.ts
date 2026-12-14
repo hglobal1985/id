@@ -423,7 +423,9 @@ export function registerProfileRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
     if (!pool) return invalid(c, "pool", "unknown_pool", `沒有這個詞庫（可用：${Object.keys(POOLS).join("、")}）`) as never;
     // The training system and regional center lists show in full when the query is empty (they feed the drop-downs); other vocabularies need a typed character.
     // 上手白金、上手鑽石、會後會小組 also list the names of qualifying registered members (see db/upline-members.ts), also for an empty query.
-    const names = hasMemberSuggestions(pool) ? await uplineMemberNames(c.env.DB, pool, q, c.get("auth").memberId) : [];
+    // 「哪一位朋友介紹？」和上手白金一樣先列已註冊會員的名字（杜杜龍 2026-12-14）。
+    const namePool = pool === "app_referral_friend" ? "upline_platinum" : pool;
+    const names = hasMemberSuggestions(namePool) ? await uplineMemberNames(c.env.DB, namePool, q, c.get("auth").memberId) : [];
     const words = q.trim() ? await suggestTerms(c.env.DB, pool, q) : (pool === "education_center" || pool === "education_system") ? await allTerms(c.env.DB, pool, 100) : [];
     const have = new Set(names.map(normTerm));
     let suggestions = [...names, ...words.filter((w) => !have.has(normTerm(w)))];
@@ -434,7 +436,7 @@ export function registerProfileRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
       suggestions = await withCouples(c.env.DB, suggestions, q, mode);
       if (mode === "force") members = await withCouples(c.env.DB, names, "", "force");
     }
-    return c.json({ pool, suggestions, ...(hasMemberSuggestions(pool) ? { member_suggestions: members } : {}) }, 200);
+    return c.json({ pool, suggestions, ...(hasMemberSuggestions(namePool) ? { member_suggestions: members } : {}) }, 200);
   });
 
   app.openapi(lifeChartPreviewRoute, (c) => {

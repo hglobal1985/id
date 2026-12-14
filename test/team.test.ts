@@ -121,7 +121,7 @@ describe("a leader's own team", () => {
     ]);
     // the same fields as assist/members: no contact data, no member number
     expect(Object.keys(all.members[0]!).sort()).toEqual(
-      ["after_meeting_group", "avatar_url", "award_synced_with", "display_name", "education_center", "education_system", "job_title", "join_date", "joined_at", "legal_name", "member_id", "rank", "rank_label", "rank_label_en", "rank_label_short", "relation", "relations", "roles", "upline_diamond", "upline_platinum"].sort(),
+      ["after_meeting_group", "amway_newcomer", "app_referral", "app_referral_detail", "avatar_url", "award_synced_with", "display_name", "education_center", "education_system", "job_title", "join_date", "joined_at", "legal_name", "member_id", "rank", "rank_label", "rank_label_en", "rank_label_short", "relation", "relations", "roles", "upline_diamond", "upline_platinum"].sort(),
     );
     // one group, search, paging
     const amg = (await J(await call("GET", t, `${LIST}?type=after_meeting_group&value=${encodeURIComponent("小明哥")}&order=oldest`))) as { members: M[] };

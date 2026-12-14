@@ -587,3 +587,86 @@ describe("rules (unit)", () => {
     expect(validateAmwayValue(getAmwayField("referrer")!, "a\u0007", [])).toMatchObject({ ok: false, reason: "invalid_characters" });
   });
 });
+
+describe("安麗新朋友、不知道、如何得知此 App (ADR 0062)", () => {
+  const hglobal = () => db.raw.prepare("INSERT OR REPLACE INTO vocab_terms (pool, norm, term, uses, hglobal, created_at, updated_at) VALUES ('education_system', '寰宇', '寰宇', 0, 1, 'x', 'x')").run();
+  const defs = async (m: M) => (await (await call(m, "GET", "/v1/amway/field-definitions")).json()) as { non_amway_label: string; newcomer: Record<string, unknown>; fields: Record<string, unknown>[] };
+  const missing = async (m: M) => ((await (await call(m, "GET", "/v1/me/amway")).json()) as { missing: string[] }).missing;
+  const words = async (m: M, pool: string, q = "") => (await (await call(m, "GET", `/v1/vocab/suggestions?pool=${pool}&q=${encodeURIComponent(q)}`)).json()) as { suggestions: string[]; member_suggestions?: string[] };
+
+  it("definitions: the new label, the newcomer rule, the referral options and the detail questions", async () => {
+    const m = await member("g-a", "甲");
+    const d = await defs(m);
+    expect(d.non_amway_label).toBe("非安麗會員");
+    expect(d.newcomer).toEqual({ field: "amway_newcomer", fields: ["join_date", "upline_platinum", "upline_diamond", "education_system", "education_center", "app_referral"], unknown_value: "不知道", unknown_fields: ["upline_platinum", "upline_diamond", "education_system", "education_center"] });
+    const f = Object.fromEntries(d.fields.map((x) => [x.key as string, x]));
+    expect(f.amway_newcomer).toMatchObject({ type: "boolean", label: "安麗新朋友", visibility: { configurable: false, default: "private" } });
+    expect(f.app_referral).toMatchObject({ type: "select", label: "如何得知此 App？", options: [{ value: "friend", label: "朋友介紹" }, { value: "line_group", label: "Line群組" }, { value: "hglobal_site", label: "寰宇官網" }, { value: "app_store", label: "App Store" }, { value: "play_store", label: "Play 商店" }] });
+    expect(f.app_referral_detail).toMatchObject({ type: "text", max_length: 50, detail_of: "app_referral", detail_when: [{ option: "friend", label: "哪一位朋友介紹？", suggest: "app_referral_friend" }, { option: "line_group", label: "哪一個line群組看到？", suggest: "app_referral_line_group" }] });
+    expect(f.upline_platinum?.unknown_value).toBe("不知道");
+    expect(f.rank?.unknown_value).toBeUndefined();
+  });
+
+  it("amway_newcomer is a tick: only six fields are asked for; 非安麗會員 turns it off", async () => {
+    const m = await member("g-a", "甲");
+    await enable(m);
+    expect((await me(m)).fields.amway_newcomer).toMatchObject({ value: false, visibility: "private" });
+    expect(await missing(m)).toEqual(["rank", "education_system", "after_meeting_group"]);
+    expect((await put(m, "amway_newcomer", "yes")).status).toBe(422);
+    expect((await put(m, "amway_newcomer", true)).status).toBe(200);
+    expect((await me(m)).fields.amway_newcomer?.value).toBe(true);
+    expect(await missing(m)).toEqual(["education_system", "upline_diamond", "upline_platinum", "join_date", "app_referral"]);
+    for (const [k, v] of [["upline_platinum", "不知道"], ["upline_diamond", "不知道"], ["join_date", "2026-01-02"], ["app_referral", "app_store"]] as const) expect((await put(m, k, v)).status).toBe(200);
+    // the system 不知道: the center is asked for and may be 不知道 (no review) or a center
+    expect((await put(m, "education_system", "不知道")).status).toBe(200);
+    expect(await missing(m)).toEqual(["education_center"]);
+    expect((await put(m, "education_center", "新竹")).status).toBe(200); // no center_requires_hglobal while the system is 不知道
+    const r = await put(m, "education_center", "不知道");
+    expect(await r.json()).toMatchObject({ value: "不知道", pending_value: null, status: "not_required" });
+    expect(await missing(m)).toEqual([]);
+    // 不知道 is never a related word
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM vocab_terms WHERE norm = '不知道'").get()).toEqual({ n: 0 });
+    // 非安麗會員: the tick goes off; ticking the Amway area on again leaves it off
+    await call(m, "PUT", "/v1/me/amway/enabled", { enabled: false });
+    expect((await put(m, "amway_newcomer", true)).status).toBe(403);
+    await enable(m);
+    expect((await me(m)).fields.amway_newcomer?.value).toBe(false);
+  });
+
+  it("不知道 for a 寰宇 member's center is saved without review; with another system the center may still be 不知道", async () => {
+    hglobal();
+    const m = await member("g-a", "甲");
+    await enable(m);
+    await put(m, "education_system", "寰宇");
+    expect(await (await put(m, "education_center", "不知道")).json()).toMatchObject({ value: "不知道", status: "not_required" });
+    await put(m, "education_system", "別的系統");
+    expect((await put(m, "education_center", "不知道")).status).toBe(200);
+    expect((await put(m, "education_center", "新竹")).status).toBe(422);
+  });
+
+  it("app_referral: one choice; the detail only for friend / line_group, with its own related words; another choice clears it", async () => {
+    const m = await member("g-a", "甲");
+    const other = await member("g-b", "乙");
+    await enable(m);
+    await enable(other);
+    expect((await put(m, "app_referral", "somewhere")).status).toBe(422);
+    expect((await put(m, "app_referral_detail", "王小明")).status).toBe(422); // nothing chosen yet
+    expect((await put(m, "app_referral", "friend")).status).toBe(200);
+    expect((await put(m, "app_referral_detail", "x".repeat(51))).status).toBe(422);
+    expect((await put(m, "app_referral_detail", " 王小明 ")).status).toBe(200);
+    expect((await me(m)).fields.app_referral_detail).toMatchObject({ value: "王小明", status: "not_required", visibility: "private" });
+    expect((await words(other, "app_referral_friend", "王")).suggestions).toContain("王小明");
+    expect(await words(other, "app_referral_friend", "王")).toHaveProperty("member_suggestions"); // registered members come first, like 上手白金
+    expect((await words(other, "app_referral_line_group", "王")).suggestions).toEqual([]);
+    // a LINE group: its own vocabulary
+    await put(m, "app_referral", "line_group");
+    await put(m, "app_referral_detail", "寰宇好友群");
+    expect((await words(other, "app_referral_line_group", "寰宇")).suggestions).toEqual(["寰宇好友群"]);
+    // another choice: the detail is cleared and cannot be written
+    await put(m, "app_referral", "play_store");
+    expect((await me(m)).fields.app_referral_detail?.value).toBeNull();
+    expect((await put(m, "app_referral_detail", "王小明")).status).toBe(422);
+    expect((await put(m, "app_referral", null)).status).toBe(200);
+    expect((await me(m)).fields.app_referral?.value).toBeNull();
+  });
+});

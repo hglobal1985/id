@@ -18,12 +18,12 @@ export const GROUP_FIELD: Readonly<Record<GroupType, string>> = {
 };
 
 /** 窗口可以代改的欄位（其餘如本名、會員編號、聯絡資料、Amway 開關、刪除帳號一律不行）。 */
-export const ASSIST_FIELDS = ["rank", "job_title", "education_system", "education_center", "upline_platinum", "upline_diamond", "after_meeting_group", "join_date", "legal_name"] as const;
+export const ASSIST_FIELDS = ["rank", "job_title", "education_system", "education_center", "upline_platinum", "upline_diamond", "after_meeting_group", "join_date", "legal_name", "amway_newcomer", "app_referral", "app_referral_detail"] as const;
 export type AssistField = (typeof ASSIST_FIELDS)[number];
 
 
 /** 不算群組的特殊值（會員選了「無」或「不固定」）。 */
-const NOT_GROUPS = new Set(["無", "不固定"]);
+const NOT_GROUPS = new Set(["無", "不固定", "不知道"]);
 
 export interface Canon {
   norm: string;

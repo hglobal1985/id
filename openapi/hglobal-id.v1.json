@@ -918,6 +918,9 @@
             "type": "string"
           },
           {
+            "type": "boolean"
+          },
+          {
             "type": "object",
             "properties": {
               "option": {
@@ -5051,6 +5054,29 @@
                       "null"
                     ],
                     "maxLength": 100
+                  },
+                  "amway_newcomer": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ],
+                    "description": "安麗新朋友 (2026-12-14): true / false."
+                  },
+                  "app_referral": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 40,
+                    "description": "如何得知此 App？: an option code of field-definitions app_referral.options; any choice but friend / line_group also clears app_referral_detail."
+                  },
+                  "app_referral_detail": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 100,
+                    "description": "Who / which LINE group (≤50 characters): only while app_referral (as sent in the same call, else as saved) is friend or line_group, otherwise 422 not_applicable."
                   }
                 },
                 "additionalProperties": false
@@ -7892,6 +7918,9 @@
                     "anyOf": [
                       {
                         "type": "string"
+                      },
+                      {
+                        "type": "boolean"
                       },
                       {
                         "type": "object",
