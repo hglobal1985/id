@@ -160,11 +160,12 @@ describe("pages", () => {
     expect((await req(null, "GET", "/assets/nope.js")).status).toBe(404);
   });
 
+  // 「安麗」二字自 2026-12-14 起可以出現在會員資料欄位（杜杜龍：非安麗會員、安麗新朋友），見 AGENTS.md 第 6 節；隱私說明仍不使用。
   it("member-facing site pages never name the other system in Chinese", async () => {
     const a = await person("a", "甲");
     for (const p of ["/", "/my/edit", "/assets/me.js", "/assets/admin.js", "/assets/common.js", "/assets/notifications.js"]) {
       const t = await (await req(p === "/" ? null : a, "GET", p)).text();
-      for (const banned of ["繁星", "安麗", "回聲"]) expect(t, p).not.toContain(banned);
+      for (const banned of ["繁星", "回聲"]) expect(t, p).not.toContain(banned);
     }
   });
 });

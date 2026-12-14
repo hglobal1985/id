@@ -195,4 +195,26 @@ describe("group edits follow the member", () => {
     expect((await call("PUT", await token(rev1), `/v1/eligibility/members/${m}/profile`, { rank: "gold" })).status).toBe(403);
     expect(sa).toBeTruthy();
   });
+
+  it("安麗新朋友、不知道、如何得知此 App: a helper may set them for a member; another choice clears the detail (ADR 0062)", async () => {
+    const sa = await person("sa", "超管", { roles: ["super_admin"] });
+    const m = await person("m", "小美", { fields: { education_system: "別的" } });
+    const t = await token(sa);
+    const url = `/v1/eligibility/members/${m}/profile`;
+    const r = await call("PUT", t, url, { amway_newcomer: true, upline_platinum: "不知道", education_center: "不知道", app_referral: "friend", app_referral_detail: "王小明" });
+    expect(r.status).toBe(200);
+    expect((await J(r)).fields).toEqual({ amway_newcomer: true, upline_platinum: "不知道", education_center: "不知道", app_referral: "friend", app_referral_detail: "王小明" });
+    const got = await J(await call("GET", t, url));
+    expect(got).toMatchObject({ amway_newcomer: true, app_referral: "friend", app_referral_detail: "王小明", upline_platinum: "不知道", education_center: "不知道" });
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM vocab_terms WHERE pool = 'app_referral_friend' AND term = '王小明'").get()).toEqual({ n: 1 });
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM vocab_terms WHERE norm = '不知道'").get()).toEqual({ n: 0 });
+    // 不知道 never forms a group
+    expect(((await J(await call("GET", t, "/v1/eligibility/assist/groups?type=upline_platinum"))).groups as Row[]).map((g) => g.name)).toEqual([]);
+    // another choice clears the detail; a detail without friend / line_group is refused
+    expect((await J(await call("PUT", t, url, { app_referral: "app_store" }))).changed).toEqual(["app_referral", "app_referral_detail"]);
+    expect((await J(await call("GET", t, url))).app_referral_detail).toBeNull();
+    expect((await J(await call("PUT", t, url, { app_referral_detail: "某人" }))).error.details).toMatchObject({ field_key: "app_referral_detail", reason: "not_applicable" });
+    expect((await call("PUT", t, url, { app_referral: "nowhere" })).status).toBe(422);
+    expect((await call("PUT", t, url, { amway_newcomer: "yes" })).status).toBe(422);
+  });
 });

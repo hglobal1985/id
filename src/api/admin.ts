@@ -19,7 +19,7 @@ import { auditStatement } from "../db/audit";
 import { decideReview, listOptions, readAmwayFields, staffAdjust } from "../db/amway";
 import { readNumbers } from "../db/member-numbers";
 import { getActiveBinding, otherSide } from "../db/spouse";
-import { REVIEWER_ADJUSTABLE, getAmwayField, isNone, validateAmwayValue } from "../amway/fields";
+import { REVIEWER_ADJUSTABLE, getAmwayField, isPlaceholder, validateAmwayValue } from "../amway/fields";
 import { FEATURES, PERMISSION_INFO, PERMISSIONS, ROLE_GRANTS, ROLES, ROLE_LABELS, SCOPE_LABELS, can, grantsOf, hasGrant, permissionsOf, validateGrants, type Permission, type Role } from "../admin/roles";
 import { isSameOriginWrite } from "../auth/csrf";
 import { epochSeconds, taipeiIso } from "../lib/time";
@@ -60,7 +60,7 @@ async function centerTextOf(db: D1Database, memberId: string): Promise<string | 
   const r = await db.prepare("SELECT value FROM amway_field_values WHERE member_id = ? AND field_key = 'education_center'").bind(memberId).first<{ value: string | null }>();
   try {
     const v = r?.value ? (JSON.parse(r.value) as unknown) : null;
-    return typeof v === "string" && !isNone(v) ? v : null;
+    return typeof v === "string" && !isPlaceholder(v) ? v : null;
   } catch {
     return null;
   }
@@ -166,7 +166,7 @@ const adjustRoute = createRoute({
   security,
   request: {
     params: z.object({ member_id: z.string().max(64), field_key: z.string().max(64) }),
-    body: { required: true, content: json(z.object({ value: z.union([z.string(), z.object({ option: z.string(), custom_text: z.string().nullable() }), z.null()]) })) },
+    body: { required: true, content: json(z.object({ value: z.union([z.string(), z.boolean(), z.object({ option: z.string(), custom_text: z.string().nullable() }), z.null()]) })) },
   },
   responses: { 200: { description: "Adjusted", content: json(Any) }, ...common, 404: err("not_found"), 422: err("invalid_field") },
 });
@@ -424,10 +424,11 @@ export function registerAdminRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     const f = c.req.valid("query");
     const { ids, total } = await searchMemberIds(db, scope, f);
     const [ladder, briefs] = await Promise.all([
-      db.prepare("SELECT value, label FROM amway_options WHERE field_key = 'rank'").all<{ value: string; label: string }>(),
+      db.prepare("SELECT field_key, value, label FROM amway_options WHERE field_key IN ('rank', 'app_referral')").all<{ field_key: string; value: string; label: string }>(),
       memberBriefs(db, ids),
     ]);
-    const rankLabel = new Map((ladder.results ?? []).map((r) => [r.value, r.label]));
+    const rankLabel = new Map((ladder.results ?? []).filter((r) => r.field_key === "rank").map((r) => [r.value, r.label]));
+    const referralLabel = new Map((ladder.results ?? []).filter((r) => r.field_key === "app_referral").map((r) => [r.value, r.label]));
     const text = (v: unknown) => (typeof v === "string" ? v : v && typeof v === "object" && "option" in v ? String((v as { option: string }).option) : null);
     const out = ids.map((id) => {
       const b = briefs.get(id);
@@ -443,6 +444,10 @@ export function registerAdminRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
         system: text(b?.amway.get("education_system")?.value ?? null),
         center: text(b?.amway.get("education_center")?.value ?? null),
         rank: rank ? (rankLabel.get(rank) ?? rank) : null,
+        // 安麗新朋友與如何得知此 App（杜杜龍 2026-12-14）：列表上看得到，方便統計新朋友從哪裡來。
+        amway_newcomer: m?.amway_enabled === 1 && b?.amway.get("amway_newcomer")?.value === true,
+        app_referral: ((r) => (r ? (referralLabel.get(r) ?? r) : null))(text(b?.amway.get("app_referral")?.value ?? null)),
+        app_referral_detail: text(b?.amway.get("app_referral_detail")?.value ?? null),
         created_at: m?.created_at ?? null,
       };
     });

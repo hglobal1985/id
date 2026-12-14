@@ -571,7 +571,7 @@ describe("profile field order", () => {
     const byOrder = defs.fields.filter((f) => f.group === "basic").sort((a, b) => a.order - b.order).map((f) => f.key);
     expect(byOrder[0]).toBe("interests");
     const adef = (await (await member(m, "GET", "/v1/amway/field-definitions")).json()) as { fields: { key: string; order: number }[] };
-    expect(adef.fields.slice().sort((a, b) => a.order - b.order)[0]?.key).toBe("join_date");
+    expect(adef.fields.slice().sort((a, b) => a.order - b.order)[0]?.key).toBe("amway_newcomer"); // the last field of the built-in order comes first after reversing
 
     // Public page follows the order too.
     await member(m, "PUT", "/v1/me/profile/fields/interests", { value: ["閱讀"] });

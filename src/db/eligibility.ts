@@ -1,6 +1,6 @@
 import { readAmwayFields, type FieldRow } from "./amway";
 import { hglobalNorms } from "./vocab";
-import { HGLOBAL, isNone, systemKey } from "../amway/fields";
+import { HGLOBAL, isPlaceholder, systemKey } from "../amway/fields";
 import type { Ladder, MemberEligibility } from "../eligibility/rules";
 
 /**
@@ -18,7 +18,7 @@ export async function loadMemberStanding(db: D1Database, memberId: string): Prom
   const rank = rows.get("rank");
   // 寰宇 alone passes at once; a member who also named a regional center is verified once that center was approved by its reviewer.
   const center = rows.get("education_center");
-  const hasCenter = !!center && ((center.value !== null && !isNone(center.value)) || (center.pending_value !== null && !isNone(center.pending_value)));
+  const hasCenter = !!center && ((center.value !== null && !isPlaceholder(center.value)) || (center.pending_value !== null && !isPlaceholder(center.pending_value)));
   const centerOk = !hasCenter || (!!center && center.value !== null && center.value_approved);
   return {
     eligibility: {

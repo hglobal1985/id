@@ -18,7 +18,7 @@ import { assistProfiles, callerScopes, covers } from "../db/assist";
 import { readAmwayFields, listOptions, staffAdjust, notificationStatement } from "../db/amway";
 import { canonicalTerms, listTerms, recordTerms } from "../db/vocab";
 import { writeField } from "../db/profile";
-import { getAmwayField, validateAmwayValue, type AmwayValue } from "../amway/fields";
+import { REFERRAL_DETAIL, getAmwayField, isPlaceholder, validateAmwayValue, type AmwayValue } from "../amway/fields";
 import { getFieldDefinition, validateFieldValue } from "../profile/definitions";
 import { normTerm } from "../vocab/terms";
 import { auditStatement } from "../db/audit";
@@ -54,6 +54,9 @@ const putRoute = createRoute({
             after_meeting_group: z.string().max(100).nullable().optional(),
             join_date: z.string().max(20).nullable().optional(),
             legal_name: z.string().max(100).nullable().optional(),
+            amway_newcomer: z.boolean().nullable().optional().openapi({ description: "安麗新朋友 (2026-12-14): true / false." }),
+            app_referral: z.string().max(40).nullable().optional().openapi({ description: "如何得知此 App？: an option code of field-definitions app_referral.options; any choice but friend / line_group also clears app_referral_detail." }),
+            app_referral_detail: z.string().max(100).nullable().optional().openapi({ description: "Who / which LINE group (≤50 characters): only while app_referral (as sent in the same call, else as saved) is friend or line_group, otherwise 422 not_applicable." }),
           })
           .strict(),
       ),
@@ -162,7 +165,7 @@ export function registerAppMemberProfileRoutes(app: OpenAPIHono<AppBindings>, de
           continue;
         }
         let value: unknown = raw;
-        if (key === "education_center" && typeof raw === "string" && raw.trim()) {
+        if (key === "education_center" && typeof raw === "string" && raw.trim() && !isPlaceholder(raw)) {
           const hit = (await listTerms(db, "education_center")).find((t) => normTerm(t.term) === normTerm(raw));
           if (!hit) return bad(key, "not_in_vocabulary", "這個中心不在中央詞庫");
           value = hit.term;
@@ -175,11 +178,23 @@ export function registerAppMemberProfileRoutes(app: OpenAPIHono<AppBindings>, de
 
       // Apply.
       const current = await readAmwayFields(db, member_id);
+      // 如何得知此 App 的補充說明：只有「朋友介紹」「Line群組」可以填；換成其他選項時一併清空（杜杜龍 2026-12-14）。
+      const refAfter = amway.has("app_referral") ? amway.get("app_referral") : (current.get("app_referral")?.value ?? null);
+      const refDetail = typeof refAfter === "string" ? REFERRAL_DETAIL[refAfter] : undefined;
+      if (amway.get("app_referral_detail") != null && !refDetail) return bad("app_referral_detail", "not_applicable", "只有選「朋友介紹」或「Line群組」時才能填寫");
+      if (amway.has("app_referral") && !refDetail) amway.set("app_referral_detail", null);
+      const detailText = amway.get("app_referral_detail");
+      if (refDetail && typeof detailText === "string") {
+        const word = (await canonicalTerms(db, refDetail.pool, [detailText]))[0] ?? detailText;
+        amway.set("app_referral_detail", word);
+        await recordTerms(db, refDetail.pool, [word], now);
+      }
       const changed: Key[] = [];
       const updated = new Set<string>();
       for (const [key, value] of amway) {
         const row = current.get(key);
         if (row && row.value === value && row.value_approved && !row.pending_value) continue;
+        if (!row && (value === null || value === false)) continue; // nothing saved and nothing to save
         for (const m of await staffAdjust(db, member_id, key, value, auth.memberId, { appId: auth.appId, requestId: rid, now })) updated.add(m);
         changed.push(key as Key);
       }
