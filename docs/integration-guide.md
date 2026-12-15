@@ -471,3 +471,6 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - members/lookup 可以要 `hglobal`（true／false／null）與 `identity`（business／consumer／non_amway）；人名簿的每個人多 `hglobal`。規則只在中央（`src/amway/hglobal.ts`），App 不要另寫。
 - 這兩個結果可以長期存進 App 資料庫（不受 1 日快取限制）：收到 fields 含 hglobal／identity 的 member.profile_changed 立刻重查、每天整批重查、會員刪除時一起刪。
 - 結果改變時中央送 member.profile_changed（本人修改立刻送，其他途徑 5 分鐘內）。見 ADR 0066。
+
+## 6.64 切換身分不會弄丟本人輸入的會員編號（2026-12-16.2）
+- 切成非安麗會員或「不知道編號」時中央記住本人輸入的編號，切回時自動還原（被別的會員占用就不還原）。App 切換身分後重新讀取編號即可。見 ADR 0067。

@@ -283,11 +283,15 @@ describe("enable switch", () => {
     expect((await prof()).value).toEqual(body.member_number);
     expect((await prof()).note).toBe("隨機產生，不可修改");
     await enable(m);
-    expect((await prof()).note).toBe("建議修改會員編號"); // back on with the system number: no number of their own yet (2026-12-15)
+    // 切回安麗會員：本人輸入過的編號自動還原（杜杜龍 2026-12-16，ADR 0067）
+    expect((await prof()).value).toEqual([{ country: "TW", number: "9475831" }]);
+    expect((await prof()).note).toBeUndefined();
+    expect(((await (await call(m, "GET", "/v1/me/profile")).json()) as { fields: { member_number: { customized: boolean } } }).fields.member_number.customized).toBe(true);
+    expect(JSON.parse(db.raw.prepare("SELECT detail FROM audit_log WHERE action = 'member_number.reset' ORDER BY rowid DESC LIMIT 1").get()?.detail as string)).toMatchObject({ restored: true });
     // Every time it is turned off the same fixed random number comes back (杜杜龍 2026-12-03).
     const again = (await (await call(m, "PUT", "/v1/me/amway/enabled", { enabled: false })).json()) as { member_number: { number: string }[] };
     expect(again.member_number[0]?.number).toBe(body.member_number[0]?.number);
-    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'member_number.reset'").get()?.n).toBe(2);
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'member_number.reset'").get()?.n).toBe(3);
   });
 
   it("a brand-new member is an Amway member from the start (fields shown by default); turning it off brings back the same number", async () => {

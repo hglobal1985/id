@@ -7,8 +7,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-16.1";
-export const HANDOFF_UPDATED = "2026-12-16 02:15（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-16.2";
+export const HANDOFF_UPDATED = "2026-12-16 04:12（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -279,6 +279,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 【舊連結】已經用系統隨機編號分享出去的舊連結：會員填入真編號前，resolve-code 照舊找得到（即使 lookup 的 public_code 已經是 null）；填入後照 2026-12-09.5 的舊代碼轉址規則回 moved:true，App 轉到新代碼。",
     "   - 【現有資料】安麗事業經營者與安麗會員消費者裡 customized 為 false 的會員，一律視為未填（public_code 回 null）；下次使用需要編號的功能時由 App 請他輸入（消費者另外可以勾「不知道編號」）。非安麗會員維持原本那組系統編號。",
     "   - 【App 要做的事】(1) 凡是會用到會員編號的功能（分享網址、邀請註冊、邀請分享連結、個人頁分享、儲存櫃等），會員沒有可用編號時（customized 與 auto 都是 false；看別人時是 public_code 為 null），App 必須先請他輸入並寫回中央；安麗會員消費者另外提供「不知道編號」勾選；安麗事業經營者沒有這個選項。(2) auto 為 true 的編號，App 不可顯示在畫面上、不提供修改欄位，只能用在網址與內部代碼。(3) 帳號綁定（例如 LINE）一律用「按連結綁定」，不再請會員傳送或輸入會員編號。中央自己的會員中心頁與公開頁已照做（公開頁不顯示系統自動編號）。",
+    "   - 【切換身分不會弄丟本人輸入的編號】（杜杜龍 2026-12-16，2026-12-16.2 新增）會員切成「非安麗會員」或勾「不知道編號」時中央改用系統編號，但會另外記住最近一次本人輸入的編號（含國碼、夫妻 -1／-2 後綴與其他幾組）；切回安麗會員、取消「不知道編號」或取消「安麗新朋友」時，中央自動還原成第一組，customized 回到 true、public_url／public_code 回到原本的代碼，並送 member.profile_changed（fields member_number）。PUT /v1/me/amway/enabled {enabled:true} 有還原時回應多 member_number（還原後的編號），沒還原就沒有這個欄位。只有從來沒輸入過的人才維持「沒有可用編號」由 App 請他輸入；那組編號已被別的會員使用時也不還原（中央稽核記 reason taken_by_other），照現行規則請他重新輸入。App 端：切換身分後一律重新讀 GET /v1/me/profile（或用回應的 member_number），不要自己清空或保留舊編號；有自己的身分切換畫面的 App，在勾選旁加一行提醒「切換身分不會遺失你輸入過的會員編號，切回安麗會員時會自動恢復。」",
     "27. 邀請註冊：中心和邀請人相同就免審核（平台功能，杜杜龍 2026-12-15，2026-12-15.3 新增；有「邀請註冊」的 App 適用，核准與否全由中央判斷，App 不能自己核准）：",
     `   - PUT ${origin}/v1/me/amway/fields/education_center 的 body 多一個選填欄位 referrer_member_id（邀請人的中央 member_id，字串）：{"value": "<中心名稱>", "referrer_member_id": "<邀請人 member_id>"}。只有 education_center 會看這個欄位，其他欄位送了會被忽略。`,
     "   - 中央檢查三項，全部成立就直接核准：① 這位會員的中心從來沒有被核准過、也從來沒有送審過（第一次填；一個會員只能用一次，之後改中心照原流程）；② 邀請人是啟用中的會員，而且他目前「已核准」的中心＝這次送的值（比對忽略前後空白、大小寫、全形半形；邀請人的中心還在審核中不算）；③ 邀請人不是自己。",
@@ -399,7 +400,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "82. 邀請註冊的中心免審核（2026-12-15.3，三、27）：有「邀請註冊」的 App（行動大學），新會員第一次儲存中心時，由 App 伺服器在 PUT /v1/me/amway/fields/education_center 帶上 referrer_member_id（依邀請碼查到的邀請人 member_id）；畫面依回應的 status 顯示（approved＝已通過，pending＝審核中），不自己判斷。沒有邀請註冊功能的 App 回報「不適用」。",
     "83. 同一部裝置只登入一次、更新絕不登出（2026-12-15.4，三、28）：(1) refresh 改成：回應的 refresh_token 照存（值不變）、網路錯誤／429／5xx 保持已登入、只有 401 invalid_refresh 才登出，拿掉 refresh_reused 的處理與多分頁排隊；(2) 網頁版 manifest 動態帶一次性通行證（POST /v1/auth/transfer），主畫面 App 啟動時 redeem，裝好打開就是已登入；(3) 通行金鑰：先判斷裝置符不符合條件，不符合就整個跳過、不顯示任何提示（2026-12-15.5 更正）；符合才在登入後顯示全螢幕一顆按鈕建立（沒有略過），沒建立成功就直接進入 App、不顯示錯誤，之後永久不再詢問（2026-12-15.6 再更正；只有會員手動登出後再手動登入才重新判斷、再問一次）；登入畫面符合條件才放「用 Face ID／指紋登入」；(4) 部署前自動測試「舊版登入資料 → 新版仍然已登入」，並自動檢查清除登入的呼叫點只有「會員登出」與「401 invalid_refresh」。回報時請附：通行金鑰建立成功／失敗的實測（iPhone Safari、iPhone 主畫面 App、Android Chrome 各一次）。",
     "84. 是不是寰宇的人（2026-12-16.1，三、29）：(1) 相簿「人物封面照」等需要判斷寰宇的地方，已綁定會員改用 members/lookup 的 hglobal，人名簿上的人用 people 的 hglobal，拿掉 App 自己的判斷規則與「打開基本資料時順便記下」的做法；(2) 結果存進 App 資料庫，收到 fields 含 hglobal／identity 的 member.profile_changed 立刻重查，每天凌晨分批重查，收到 member.deleted 刪除；(3) 上線時先整批查一次全部會員。回報時請附：拿掉了哪些自己的判斷程式、整批查的筆數。",
-    "85. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "85. 切換身分不會弄丟本人輸入的會員編號（2026-12-16.2，三、26）：中央已自動處理，App 只要確認：(1) 切換「非安麗會員」「不知道編號」「安麗新朋友」之後重新讀取會員編號（或用回應的 member_number），不要自己清空、也不要沿用畫面上的舊值；(2) App 內若有切換身分的勾選，旁邊加一行「切換身分不會遺失你輸入過的會員編號，切回安麗會員時會自動恢復。」；(3) 沒有身分切換畫面、本來就每次重讀的 App 回報「已符合」。",
+    "86. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }
