@@ -1,3 +1,4 @@
+import { watchHglobal } from "./db/hglobal";
 import { backfillCouples } from "./db/couples";
 import { createApp } from "./app";
 import type { Env } from "./env";
@@ -24,6 +25,8 @@ export default {
     );
     // 夫妻名單：已綁定、還沒進名單的夫妻補建進去（ADR 0054；沒有就只跑一個查詢）。
     ctx.waitUntil(backfillCouples(env.DB, now).then((n) => { if (n) console.log(JSON.stringify({ job: "couples_backfill", added: n })); }, () => console.log(JSON.stringify({ job: "couples_backfill", error: true }))));
+    // 是不是寰宇（ADR 0066）：結果改變的會員送 member.profile_changed（fields hglobal／identity）。
+    ctx.waitUntil(watchHglobal(env.DB, now).then((n) => { if (n) console.log(JSON.stringify({ job: "hglobal_watch", changed: n })); }, () => console.log(JSON.stringify({ job: "hglobal_watch", error: true }))));
     ctx.waitUntil(requeueUnreviewed(env.DB, now).then((n) => { if (n) console.log(JSON.stringify({ job: "requeue", requeued: n })); }, () => undefined));
     ctx.waitUntil(moveAvatarsToR2(env.DB, env.FILES).then(
         (r) => { if (r.moved || r.failed.length) console.log(JSON.stringify({ job: "avatars_to_r2", moved: r.moved, failed: r.failed })); },

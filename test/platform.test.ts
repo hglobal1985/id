@@ -7,6 +7,8 @@ import { definitionFromForm, parseApp, APP_SCOPES, AppDefinitionError } from "..
 import { deliverDue, enqueueEvent, isWebhookUrl, purgeOldEvents } from "../src/db/webhooks";
 import { deriveBridgeSecret, deriveSecret, signature, nextDelaySeconds, MAX_ATTEMPTS } from "../src/webhooks/events";
 import { deleteAccount } from "../src/db/deletion";
+import { watchHglobal } from "../src/db/hglobal";
+import { getPerson, withRankInfo } from "../src/db/people";
 import { parseStandards, reportIntegratedVersion, appStats } from "../src/db/apps";
 import type { Env } from "../src/env";
 
@@ -288,6 +290,48 @@ describe("member data for Apps (hidden fields included)", () => {
     // a field the owner did not allow is still refused, and unknown fields are invalid
     expect((await lookup([m.id], ["birthday"])).status).toBe(403);
     expect((await lookup([m.id], ["nope"])).status).toBe(422);
+  });
+
+  it("hglobal / identity: the central rule, change events, and the people registry (ADR 0066)", async () => {
+    const { m, lookup, allow } = await setup();
+    db.raw.prepare("INSERT OR REPLACE INTO vocab_terms (pool, norm, term, uses, hglobal, created_at, updated_at) VALUES ('education_system', '寰宇', '寰宇', 0, 1, 'x', 'x')").run();
+    db.raw.prepare("INSERT INTO app_webhooks (app_id, url, secret_version, enabled, created_at, updated_at) VALUES ('learn', 'https://learn.example.com/hook', 1, 1, 'x', 'x')").run();
+    expect((await allow(["hglobal", "identity"])).status).toBe(200);
+    const read = async () => ((await (await lookup([m.id], ["hglobal", "identity"])).json()) as { members: { fields: Record<string, unknown> }[] }).members[0]!.fields;
+    const events = () => db.raw.prepare("SELECT fields FROM webhook_events WHERE member_id = ? AND type = 'member.profile_changed' AND (fields LIKE '%hglobal%' OR fields LIKE '%identity%')").all(m.id) as { fields: string }[];
+    // 其他體系 → 確定不是寰宇；第一次只記下結果，不送通知
+    expect(await read()).toEqual({ hglobal: false, identity: "business" });
+    expect(await watchHglobal(db, now)).toBe(0);
+    // 改成寰宇 → true，立刻送 member.profile_changed（fields hglobal）
+    expect((await req(m, "PUT", "/v1/me/amway/fields/education_system", { value: "寰宇" })).status).toBe(200);
+    expect(await read()).toEqual({ hglobal: true, identity: "business" });
+    expect(events().map((e) => e.fields)).toEqual(['["hglobal"]']);
+    // 系統「不知道」→ 資料不足（null）
+    await req(m, "PUT", "/v1/me/amway/fields/education_system", { value: "不知道" });
+    expect((await read()).hglobal).toBeNull();
+    // 非安麗會員 → false，identity 也改變
+    await req(m, "PUT", "/v1/me/amway/fields/education_system", { value: "寰宇" });
+    expect((await req(m, "PUT", "/v1/me/amway/enabled", { enabled: false })).status).toBe(200);
+    expect(await read()).toEqual({ hglobal: false, identity: "non_amway" });
+    expect(events().at(-1)!.fields).toBe('["hglobal","identity"]');
+    // 排程再檢查一次：沒有改變就不送
+    const n = events().length;
+    expect(await watchHglobal(db, now)).toBe(0);
+    expect(events().length).toBe(n);
+    // 杜杜龍在後台把「其他體系」標成寰宇：排程發現結果改變並通知
+    await req(m, "PUT", "/v1/me/amway/enabled", { enabled: true });
+    await req(m, "PUT", "/v1/me/amway/fields/education_system", { value: "其他體系" });
+    expect((await read()).hglobal).toBe(false);
+    db.raw.prepare("INSERT OR REPLACE INTO vocab_terms (pool, norm, term, uses, hglobal, created_at, updated_at) VALUES ('education_system', '其他體系', '其他體系', 0, 1, 'x', 'x')").run();
+    expect(await watchHglobal(db, now)).toBe(1);
+    // 人名簿上的人也用同一條規則
+    const ins = db.raw.prepare("INSERT INTO people (id, display_name, aliases, education_system, education_center, non_amway, created_at, updated_at) VALUES (?, ?, '[]', ?, ?, ?, 'x', 'x')");
+    ins.run("p1", "上台甲", "寰宇", "無", 0);
+    ins.run("p2", "上台乙", "寰宇", null, 0);
+    ins.run("p3", "上台丙", null, null, 0);
+    ins.run("p4", "上台丁", "寰宇", null, 1);
+    const people = await withRankInfo(db, await Promise.all(["p1", "p2", "p3", "p4"].map(async (id) => (await getPerson(db, id))!)), ISSUER);
+    expect(people.map((x) => x.hglobal)).toEqual([false, true, null, false]);
   });
 
   it("public code: resolve-code finds the member, public_code turns the member back into a code; needs the owner's allowance", async () => {

@@ -1,3 +1,4 @@
+import { HGLOBAL_RULE_TEXT } from "../amway/hglobal";
 // "給開發 AI 的串接指令" generator (framework-free). The text carries only public values, never a key.
 import type { AppEntry } from "./registry";
 
@@ -6,8 +7,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-15.6";
-export const HANDOFF_UPDATED = "2026-12-15 23:24（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-16.1";
+export const HANDOFF_UPDATED = "2026-12-16 02:15（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -291,6 +292,12 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     `   - 【(3) 通行金鑰（快速登入：Face ID／指紋／裝置解鎖）】會員登入後建立一次，之後同一部裝置的任何瀏覽器、主畫面 App，以及每一款 App 的網頁版，都可以刷一下就登入。通行金鑰的網域（rpId）是整個生態系共用的上層網域（回應裡會給，正式站是 hglobal1985.com），App 的網頁必須在自己登記的網頁版來源（web_origins）而且屬於這個網域。API：GET ${origin}/v1/me/passkeys（回 {has_passkey, passkeys:[{id,name,created_at,last_used_at}], rp_id, max}）；POST ${origin}/v1/me/passkeys/register/options（回 navigator.credentials.create 要用的 publicKey 選項；challenge、user.id、excludeCredentials[].id 是 base64url，要先轉成位元組）；POST ${origin}/v1/me/passkeys/register/verify，body {credential_id〔rawId〕, client_data_json〔response.clientDataJSON〕, authenticator_data〔response.getAuthenticatorData()〕, public_key〔response.getPublicKey()〕, alg〔response.getPublicKeyAlgorithm()〕, name?}（全部 base64url）；DELETE ${origin}/v1/me/passkeys/<id>。登入：POST ${origin}/v1/auth/passkey/options，body {"app_id":"${id}"}，回 {challenge, rpId, userVerification, timeout}（不帶 allowCredentials，裝置會自己列出這個網域的通行金鑰）；POST ${origin}/v1/auth/passkey/verify，body {app_id, credential_id〔rawId〕, client_data_json〔response.clientDataJSON〕, authenticator_data〔response.authenticatorData：登入時是屬性，沒有 getAuthenticatorData() 這個函式〕, signature〔response.signature〕, device_label?}（全部 base64url），回應和 POST /v1/auth/google 完全相同。任何一項檢查沒過都回 401 invalid_passkey（改走 Google 登入，不要說明原因）。`,
     "   - 【(3) 的畫面規則：符合條件才建立、一氣呵成；不符合就整個跳過，不顯示任何提示（杜杜龍 2026-12-15 更正，2026-12-15.5，取代 .4 的「失敗顯示原因與再試一次」）】(a) 事先判斷：window.PublicKeyCredential 存在，而且 await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable() 為 true（手機有設定螢幕鎖／指紋／Face ID，瀏覽器也支援），才算符合條件。**不符合條件（沒有螢幕鎖、LINE／Facebook 等 App 內建瀏覽器、瀏覽器太舊、判斷時出錯）就整個跳過快速登入：不顯示建立畫面、不顯示任何提示或說明、登入畫面也不放「用 Face ID／指紋登入」按鈕，會員照常用 Google 登入與使用 App。**每次開啟 App 重新判斷一次（會員之後設了螢幕鎖就會自動出現）。(b) 符合條件、而且 GET /v1/me/passkeys 的 has_passkey 是 false：會員用 Google 登入成功（或用通行證登入成功）後，立刻顯示一個全螢幕畫面：一句說明「建立快速登入：以後換瀏覽器或用主畫面 App，刷臉／指紋就能登入」＋一顆大按鈕「建立快速登入」，按下去直接叫出系統的 Face ID／指紋視窗（必須由這次點擊觸發，中間不可以再有別的頁面或確認）；成功就自動進入 App，不要再多一個「完成」畫面。這個畫面沒有「略過」。(c) 按了之後沒建立成功（會員在系統視窗按取消，或系統回任何錯誤；兩者分不出來）：**不顯示任何錯誤視窗或原因，直接進入 App**，絕不可以把會員擋在外面或登出；並在這部裝置上記下「已經問過」（只存在本機，和登入憑證分開存、登出時才清掉），**之後永久不再顯示建立畫面、不再詢問**（杜杜龍 2026-12-15 再更正，2026-12-15.6，取代 .5 的「7 天後再問、最多 3 次」；會員之後想用可以從設定頁自己建立）。**唯一會重新來過的時機：會員自己手動登出，之後再手動登入**——這時清掉「已經問過」的記號，登入成功後重新判斷一次條件，符合而且還沒有通行金鑰就再顯示一次建立畫面（同樣只問這一次）。App 更新、重新整理、換新憑證、重新開啟 App 都不算重新登入，不可以再問。409 passkey_exists 當作成功。(d) 還沒登入時的登入畫面：符合 (a) 的條件才在最上面放「用 Face ID／指紋登入」（走 passkey/options → navigator.credentials.get → passkey/verify），下面是「使用 Google 登入」；按了之後失敗或取消就留在登入畫面，不顯示錯誤視窗。(e) 設定頁放一個「快速登入」項目：符合條件才顯示，可以建立或移除（DELETE /v1/me/passkeys/<id>）。(f) 原生 App（iOS／Android 商店版）之後另外規劃，這一版只做網頁版與主畫面 App。",
     "   - 【(4) 更新絕不登出：App 必須自動把關，不能只靠人記得】(a) 登入憑證存放的位置與鍵名固定不變，改名要寫搬移程式（新舊都讀、先讀到的搬到新位置），不可以直接換；(b) 任何版本更新、快取清除、service worker 更新都不可以清掉登入憑證所在的儲存空間；(c) 部署腳本在部署前自動跑一個測試：用「上一版存下來的登入資料」啟動新版，必須仍然是已登入（沒過就不部署）；(d) 程式裡會清除登入憑證的地方只能有兩個：會員自己按登出，以及中央明確回 401 invalid_refresh；請加一個自動檢查（測試或部署檢查）列出所有清除登入的呼叫點，多出新的就失敗。中央自己已經照做：測試會擋下任何新的「作廢登入」原因，部署檢查會擋下任何刪除或作廢登入資料的資料庫變更。",
+    "29. 是不是寰宇的人：由中央直接回答（杜杜龍 2026-12-15，2026-12-16.1 新增；行動大學提出，其他 App 要用也照做）：",
+    `   - 【讀取】POST ${origin}/v1/apps/<app_id>/members/lookup 的 fields 可以要 "hglobal"：true＝是寰宇、false＝確定不是、null＝資料不足（例如系統沒填或填「不知道」）；也可以要 "identity"：business（安麗事業經營者）／consumer（安麗會員消費者，勾了安麗新朋友）／non_amway（非安麗會員）。一次最多 100 位，其他限制同 members/lookup；兩個欄位都要杜杜龍在後台「平台設定」替這款 App 勾選（行動大學已勾好）。App 只拿這個是非值，不必再讀中心、系統、身份的原始值，也**不要在 App 裡另寫判斷規則**。`,
+    `   - 【規則（唯一一份在中央，App 不要抄）】${HGLOBAL_RULE_TEXT}`,
+    "   - 【人名簿上的人也有】GET／POST /v1/people、/v1/people/lookup 等回傳的每個人多一個 hglobal（同一條規則：非安麗會員勾選＝false、中心「無」＝false、系統不是寰宇＝false、系統是寰宇＝true、其他 null；已綁定會員的那一筆是 null，請改查那位會員）。所以沒綁定會員、但在中央人名簿裡的上台者，也直接用中央的 hglobal，不必自己判斷；只有完全不在人名簿的名字才照舊由 App 自己處理。",
+    "   - 【保存（杜杜龍同意，取代三、11「最多快取 1 日」對這兩個欄位的限制）】hglobal 與 identity 是中央算好的結果、不含任何原始資料，App 可以長期存進自己的資料庫（不受 1 日限制）。條件：(1) 收到 member.profile_changed 且 fields 含 hglobal 或 identity 時，立刻重新查那位會員並更新；(2) 每天整批重查一次（例如凌晨分批，每批最多 100 位）；(3) 收到 member.deleted 一起刪掉。其他欄位（中心、系統等原始值）仍照三、11 最多快取 1 日、不可存資料庫。",
+    "   - 【通知】某位會員的 hglobal 或 identity 改變時（改中心、改系統、切換「非安麗會員」、勾或取消「安麗新朋友」、杜杜龍在後台把某個系統寫法標成寰宇…任何途徑），中央送 member.profile_changed，fields 只列改變的那幾個（\"hglobal\"、\"identity\"）。會員本人在 App 改這幾個欄位時立刻送；其他途徑（後台、審核、批次）最慢 5 分鐘內送。中央第一次幫某位會員算結果時不送通知，所以 App 剛開始用時要先整批查一次。事件一樣不帶值，一律重新查詢。",
     "",
     "## 四、規則",
     "- 不要自行改用原生 Google 登入或舊的 OIDC（/oauth/authorize）流程；這款 App 不需要也不應持有 client secret。如果現有程式或 Worker 設定裡還有 HGLOBAL_ID_CLIENT_SECRET 之類的機密，改用本指令的登入方式後就不再讀取它，並回報杜杜龍（移除機密需要杜杜龍核准，不要自己刪）。",
@@ -391,7 +398,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "81. 會員編號取消位數限制（2026-12-15.2，三、26）：App 的會員編號輸入欄如果自己擋了「剛好 7 位數」，請拿掉（每個國家的格式不同）；只保留「只能數字、不可 0 開頭」，其餘以中央回的 error.message 為準。沒有編號輸入欄的 App 回報「不適用」。",
     "82. 邀請註冊的中心免審核（2026-12-15.3，三、27）：有「邀請註冊」的 App（行動大學），新會員第一次儲存中心時，由 App 伺服器在 PUT /v1/me/amway/fields/education_center 帶上 referrer_member_id（依邀請碼查到的邀請人 member_id）；畫面依回應的 status 顯示（approved＝已通過，pending＝審核中），不自己判斷。沒有邀請註冊功能的 App 回報「不適用」。",
     "83. 同一部裝置只登入一次、更新絕不登出（2026-12-15.4，三、28）：(1) refresh 改成：回應的 refresh_token 照存（值不變）、網路錯誤／429／5xx 保持已登入、只有 401 invalid_refresh 才登出，拿掉 refresh_reused 的處理與多分頁排隊；(2) 網頁版 manifest 動態帶一次性通行證（POST /v1/auth/transfer），主畫面 App 啟動時 redeem，裝好打開就是已登入；(3) 通行金鑰：先判斷裝置符不符合條件，不符合就整個跳過、不顯示任何提示（2026-12-15.5 更正）；符合才在登入後顯示全螢幕一顆按鈕建立（沒有略過），沒建立成功就直接進入 App、不顯示錯誤，之後永久不再詢問（2026-12-15.6 再更正；只有會員手動登出後再手動登入才重新判斷、再問一次）；登入畫面符合條件才放「用 Face ID／指紋登入」；(4) 部署前自動測試「舊版登入資料 → 新版仍然已登入」，並自動檢查清除登入的呼叫點只有「會員登出」與「401 invalid_refresh」。回報時請附：通行金鑰建立成功／失敗的實測（iPhone Safari、iPhone 主畫面 App、Android Chrome 各一次）。",
-    "84. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "84. 是不是寰宇的人（2026-12-16.1，三、29）：(1) 相簿「人物封面照」等需要判斷寰宇的地方，已綁定會員改用 members/lookup 的 hglobal，人名簿上的人用 people 的 hglobal，拿掉 App 自己的判斷規則與「打開基本資料時順便記下」的做法；(2) 結果存進 App 資料庫，收到 fields 含 hglobal／identity 的 member.profile_changed 立刻重查，每天凌晨分批重查，收到 member.deleted 刪除；(3) 上線時先整批查一次全部會員。回報時請附：拿掉了哪些自己的判斷程式、整批查的筆數。",
+    "85. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }

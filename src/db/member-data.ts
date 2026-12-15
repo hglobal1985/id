@@ -11,6 +11,7 @@ import { badgeFor, loadGallery } from "./rank-badges";
 import { auditStatement } from "./audit";
 import { numberState, publicId } from "../profile/member-number";
 import { getActiveBinding, otherSide } from "./spouse";
+import { hglobalFor } from "./hglobal";
 
 export const MEMBER_LOOKUP_MAX = 100;
 
@@ -33,7 +34,7 @@ const parse = (s: string | null): unknown => {
  */
 export async function lookupMemberData(db: D1Database, appId: string, use: string, ids: string[], fields: string[], requestId: string, now: Date, issuer = ""): Promise<{ members: MemberData[]; not_found: string[] }> {
   const unique = [...new Set(ids)];
-  const profileKeys = fields.filter((k) => k !== "avatar" && k !== "member_number" && k !== "public_code" && !getAmwayField(k));
+  const profileKeys = fields.filter((k) => k !== "avatar" && k !== "member_number" && k !== "public_code" && k !== "hglobal" && k !== "identity" && !getAmwayField(k));
   const amwayKeys = fields.filter((k) => getAmwayField(k));
   const part = Math.max(1, 95 - profileKeys.length);
   const byId = new Map<string, MemberData>();
@@ -43,6 +44,8 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
   const rankInfo = wantRank ? Promise.all([listOptions(db), loadGallery(db)]) : Promise.resolve([null, null] as const);
   // 夫妻獎銜同步（ADR 0055）：和誰共用獎銜，跟其他查詢同時送出。
   const partnerInfo = wantRank ? rankPartners(db, unique) : Promise.resolve(null);
+  // 是不是寰宇、身份（ADR 0066）：規則只在中央，跟其他查詢同時送出。
+  const hgInfo = fields.includes("hglobal") || fields.includes("identity") ? hglobalFor(db, unique) : Promise.resolve(null);
   const rankOf = (v: unknown): string | null => (typeof v === "string" ? v : v && typeof v === "object" && typeof (v as { option?: unknown }).option === "string" ? (v as { option: string }).option : null);
   // Every chunk's statements are sent at once (the number of round trips does not grow with the fields or the chunks).
   const chunks: { stmts: D1PreparedStatement[]; at: { profile: number; number: number; amway: number } }[] = [];
@@ -74,7 +77,7 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
     }
     chunks.push({ stmts, at });
   }
-  const [[rankLabels, rankBadges], partners, ...results] = await Promise.all([rankInfo, partnerInfo, ...chunks.map((ch) => db.batch(ch.stmts))]);
+  const [[rankLabels, rankBadges], partners, hg, ...results] = await Promise.all([rankInfo, partnerInfo, hgInfo, ...chunks.map((ch) => db.batch(ch.stmts))]);
   for (let ci = 0; ci < chunks.length; ci++) {
     const at = chunks[ci]!.at;
     const res = results[ci]!;
@@ -109,6 +112,8 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
       if (fields.includes("public_code")) {
         out.public_code = first && num.usable ? publicId({ country: first.country, number: first.number }) : null;
       }
+      if (fields.includes("hglobal")) out.hglobal = hg?.get(m.id)?.hglobal ?? null;
+      if (fields.includes("identity")) out.identity = hg?.get(m.id)?.identity ?? null;
       // Members who are not Amway members get null for Amway fields.
       const a = m.amway === 1 ? (amwayRows.get(m.id) ?? new Map<string, FieldRow>()) : new Map<string, FieldRow>();
       for (const k of amwayKeys) {
