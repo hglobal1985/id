@@ -451,3 +451,8 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 ## 6.58 會員編號取消位數限制（2026-12-15.2）
 - 杜杜龍 2026-12-15 更正：每個國家的安麗會員編號格式不同，取消「剛好 7 位數」（`manualNumberProblem` 不再回 seven_digits）；仍然只能數字、不可 0 開頭、不可是系統自動編號，技術上限 20 碼。
 - 檢查清單第 81 項（回報改為第 82 項）。
+
+## 6.59 邀請註冊：中心和邀請人相同就免審核（2026-12-15.3）
+- 杜杜龍 2026-12-15：`PUT /v1/me/amway/fields/education_center` 多選填欄位 `referrer_member_id`。第一次填中心（從未核准、從未送審）、邀請人已核准的中心等於送出的值、邀請人不是自己 → 直接核准（status approved）；否則照原流程。
+- 程式：`referrerSameCenter`（`src/db/amway.ts`）；審核紀錄一筆 status approved、close_reason `referrer_same_center`；稽核 `amway.review.auto_approve`（referrer_member_id）。
+- 檢查清單第 82 項（回報改為第 83 項）。ADR 0064。

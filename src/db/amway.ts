@@ -171,13 +171,36 @@ export async function rankSyncStatements(db: D1Database, holders: string[], memb
   return out;
 }
 
+/**
+ * 邀請人同中心免審核的三個條件（全部成立才是 true）：
+ * ① 這位會員的中心從來沒有被核准過，也從來沒送審過（第一次填；一個會員只能用一次）；
+ * ② 邀請人是啟用中的會員，而且他目前「已核准」的中心就是這次送的值；③ 邀請人不是自己。
+ */
+async function referrerSameCenter(db: D1Database, memberId: string, value: AmwayValue, referrerId: string | null | undefined, current: FieldRow | undefined): Promise<boolean> {
+  if (!referrerId || referrerId === memberId || typeof value !== "string" || isPlaceholder(value)) return false;
+  if (current && (current.value_approved || current.status === "approved" || current.pending_value !== null)) return false;
+  const [mine, ref] = await Promise.all([
+    db.prepare("SELECT 1 AS x FROM amway_review_requests WHERE member_id = ? AND field_key = 'education_center' LIMIT 1").bind(memberId).first<{ x: number }>(),
+    db
+      .prepare(
+        `SELECT v.value AS value FROM amway_field_values v JOIN members m ON m.id = v.member_id
+         WHERE v.member_id = ? AND v.field_key = 'education_center' AND v.value_approved = 1 AND v.status = 'approved' AND m.status = 'active' AND m.amway_enabled = 1`,
+      )
+      .bind(referrerId)
+      .first<{ value: string | null }>(),
+  ]);
+  if (mine || !ref?.value) return false;
+  const theirs = parse(ref.value);
+  return typeof theirs === "string" && !isPlaceholder(theirs) && normTerm(theirs) === normTerm(value);
+}
+
 export type WriteResult = { ok: true; row: FieldRow; updated_members: string[] } | { ok: false; reason: string; message: string };
 
 /**
  * Member writes one Amway field. Fields that need review keep the effective value and store the new
  * value as pending (the effective value does not change until approved). Others apply at once.
  */
-export async function writeAmwayField(db: D1Database, memberId: string, key: string, value: AmwayValue, ctx: Ctx): Promise<WriteResult> {
+export async function writeAmwayField(db: D1Database, memberId: string, key: string, value: AmwayValue, ctx: Ctx, opts: { referrerMemberId?: string | null } = {}): Promise<WriteResult> {
   value = (await coupleValue(db, key, value)) as AmwayValue; // 上手欄位跟著夫妻名單（ADR 0054）
   const def = getAmwayField(key);
   if (!def) throw new Error(`unknown field ${key}`);
@@ -231,6 +254,16 @@ export async function writeAmwayField(db: D1Database, memberId: string, key: str
     return { ok: true, row: current, updated_members: [] }; // idempotent
   } else if (current && current.pending_value !== null && sameValue(current.pending_value, value)) {
     return { ok: true, row: current, updated_members: [] }; // same pending value re-sent
+  } else if (key === "education_center" && needsReview(def, value, reviewCtx) && (await referrerSameCenter(db, memberId, value, opts.referrerMemberId, current))) {
+    // 邀請註冊（杜杜龍 2026-12-15，ADR 0064）：第一次填中心、而且和邀請人已核准的中心相同，直接通過、不進審核。
+    // 審核紀錄留一筆「邀請人同中心自動通過」（close_reason referrer_same_center）與邀請人編號（稽核）。
+    row = { value, pending_value: null, status: "approved", value_approved: true };
+    stmts.push(
+      db
+        .prepare("INSERT INTO amway_review_requests (id, member_id, field_key, requested_value, status, created_at, decided_at, app_id, center_norm, close_reason) VALUES (?, ?, ?, ?, 'approved', ?, ?, ?, ?, 'referrer_same_center')")
+        .bind(uuidv7(ctx.now.getTime()), memberId, key, JSON.stringify(value), ts, ts, ctx.appId, centerNorm),
+      auditStatement(db, { actorType: "system", action: "amway.review.auto_approve", targetType: "member", targetId: memberId, result: "success", appId: ctx.appId, requestId: ctx.requestId, detail: { field_key: key, reason: "referrer_same_center", referrer_member_id: opts.referrerMemberId ?? "" } }, ctx.now),
+    );
   } else if (needsReview(def, value, reviewCtx)) {
     review = true;
     row = { value: unreviewed ? null : (current?.value ?? null), pending_value: value, status: "pending", value_approved: "keep" };

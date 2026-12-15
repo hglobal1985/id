@@ -4241,6 +4241,14 @@
                 "properties": {
                   "value": {
                     "$ref": "#/components/schemas/AmwayValue"
+                  },
+                  "referrer_member_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 64,
+                    "description": "Only for education_center (邀請註冊, 2026-12-15): the central member_id of the member who invited this one. When this is the member's first center ever (never approved, never sent for review), the referrer is another active member, and the referrer's currently approved center equals `value`, the center is approved at once (status approved, no review). Otherwise it is ignored and the normal review applies. Ignored for every other field."
                   }
                 },
                 "required": [

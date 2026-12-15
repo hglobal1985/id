@@ -81,7 +81,7 @@ const fieldRoute = createRoute({
   tags: ["amway"],
   summary: "Write one Amway field. Reviewed fields stay pending (old value effective) until approved.",
   security,
-  request: { params: z.object({ field_key: z.string().max(64) }), body: { required: true, content: json(z.object({ value: AmwayValueSchema })) } },
+  request: { params: z.object({ field_key: z.string().max(64) }), body: { required: true, content: json(z.object({ value: AmwayValueSchema, referrer_member_id: z.string().max(64).nullable().optional().openapi({ description: "Only for education_center (邀請註冊, 2026-12-15): the central member_id of the member who invited this one. When this is the member's first center ever (never approved, never sent for review), the referrer is another active member, and the referrer's currently approved center equals `value`, the center is approved at once (status approved, no review). Otherwise it is ignored and the normal review applies. Ignored for every other field." }) })) } },
   responses: { 200: { description: "Saved. `updated_members`: every member whose value changed with this save (for rank: the spouse too, ADR 0055); refresh those, do not work it out yourself.", content: json(FieldStateSchema.extend({ field_key: z.string(), updated_members: z.array(z.string()) })) }, ...common, 404: err("not_found"), 422: err("invalid_field (details.reason; education_system text containing a 寰宇 center word: use_hglobal_center)") },
 });
 
@@ -307,7 +307,7 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
       v.value = (await canonicalTerms(c.env.DB, pool, [v.value]))[0] ?? v.value;
       await recordTerms(c.env.DB, pool, [v.value], deps.now());
     }
-    const r = await writeAmwayField(c.env.DB, memberId, field_key, v.value, { appId: clientId, requestId: c.get("requestId"), now: deps.now() });
+    const r = await writeAmwayField(c.env.DB, memberId, field_key, v.value, { appId: clientId, requestId: c.get("requestId"), now: deps.now() }, { referrerMemberId: field_key === "education_center" ? c.req.valid("json").referrer_member_id : null });
     if (!r.ok) return c.json(errorBody("invalid_field", r.message, c.get("requestId"), { field_key, reason: r.reason }), 422);
     if (r.updated_members.length > 1) kickDelivery(c, deps);
     // 不再是安麗會員消費者：「不知道編號」取消，回到「還沒輸入編號」（ADR 0063）。

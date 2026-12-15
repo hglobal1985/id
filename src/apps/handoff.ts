@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-15.2";
-export const HANDOFF_UPDATED = "2026-12-15 11:24（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-15.3";
+export const HANDOFF_UPDATED = "2026-12-15 11:55（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -278,6 +278,11 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 【舊連結】已經用系統隨機編號分享出去的舊連結：會員填入真編號前，resolve-code 照舊找得到（即使 lookup 的 public_code 已經是 null）；填入後照 2026-12-09.5 的舊代碼轉址規則回 moved:true，App 轉到新代碼。",
     "   - 【現有資料】安麗事業經營者與安麗會員消費者裡 customized 為 false 的會員，一律視為未填（public_code 回 null）；下次使用需要編號的功能時由 App 請他輸入（消費者另外可以勾「不知道編號」）。非安麗會員維持原本那組系統編號。",
     "   - 【App 要做的事】(1) 凡是會用到會員編號的功能（分享網址、邀請註冊、邀請分享連結、個人頁分享、儲存櫃等），會員沒有可用編號時（customized 與 auto 都是 false；看別人時是 public_code 為 null），App 必須先請他輸入並寫回中央；安麗會員消費者另外提供「不知道編號」勾選；安麗事業經營者沒有這個選項。(2) auto 為 true 的編號，App 不可顯示在畫面上、不提供修改欄位，只能用在網址與內部代碼。(3) 帳號綁定（例如 LINE）一律用「按連結綁定」，不再請會員傳送或輸入會員編號。中央自己的會員中心頁與公開頁已照做（公開頁不顯示系統自動編號）。",
+    "27. 邀請註冊：中心和邀請人相同就免審核（平台功能，杜杜龍 2026-12-15，2026-12-15.3 新增；有「邀請註冊」的 App 適用，核准與否全由中央判斷，App 不能自己核准）：",
+    `   - PUT ${origin}/v1/me/amway/fields/education_center 的 body 多一個選填欄位 referrer_member_id（邀請人的中央 member_id，字串）：{"value": "<中心名稱>", "referrer_member_id": "<邀請人 member_id>"}。只有 education_center 會看這個欄位，其他欄位送了會被忽略。`,
+    "   - 中央檢查三項，全部成立就直接核准：① 這位會員的中心從來沒有被核准過、也從來沒有送審過（第一次填；一個會員只能用一次，之後改中心照原流程）；② 邀請人是啟用中的會員，而且他目前「已核准」的中心＝這次送的值（比對忽略前後空白、大小寫、全形半形；邀請人的中心還在審核中不算）；③ 邀請人不是自己。",
+    "   - 回應格式不變（{field_key, value, pending_value, status, updated_at, updated_members}）：自動通過時 status 是 \"approved\"、value 是這個中心、pending_value 是 null；條件不成立時照原本流程（寰宇會員的中心進審核：status \"pending\"、pending_value 是這個中心），不會回錯誤，App 依 status 顯示即可。中央在審核紀錄留一筆「邀請人同中心自動通過」（close_reason referrer_same_center），稽核記邀請人的 member_id。獎銜等其他欄位的審核規則不變。",
+    "   - App 端：邀請人的 member_id 由 App 伺服器依邀請碼查出來再帶上（不要讓前端自己填、不要相信網址參數裡的 member_id）；只在新會員第一次儲存中心時帶；不要因為帶了這個欄位就在畫面上先顯示「已通過」，一律以回應的 status 為準。",
     "",
     "## 四、規則",
     "- 不要自行改用原生 Google 登入或舊的 OIDC（/oauth/authorize）流程；這款 App 不需要也不應持有 client secret。如果現有程式或 Worker 設定裡還有 HGLOBAL_ID_CLIENT_SECRET 之類的機密，改用本指令的登入方式後就不再讀取它，並回報杜杜龍（移除機密需要杜杜龍核准，不要自己刪）。",
@@ -376,7 +381,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "79. 安麗新朋友、不知道、如何得知此 App？（2026-12-14.1，三、25）：(1)「非安麗會員」改讀 non_amway_label，畫面不要再寫死舊字；(2) 在「非安麗會員」下面加「安麗新朋友」勾勾（amway_newcomer，勾了非安麗會員就藏起來）；勾了以後只顯示 newcomer.fields 的欄位，其他欄位隱藏、不必填；(3) upline_platinum、upline_diamond、education_system、education_center 在安麗新朋友時提供「不知道」勾勾（存文字「不知道」），系統是「不知道」時中心可選中心清單或「不知道」；(4) 加「如何得知此 App？」單選（app_referral）與補充說明（app_referral_detail，依 detail_when 顯示問句與建議清單，換選項時清空）；(5) 有代改畫面的 App 把三個新欄位與「不知道」接上 PUT members/<member_id>/profile；(6) 必填提醒一律照 GET /v1/me/amway 的 missing，不自己推算。沒有會員基本資料畫面的 App 回報「不適用」。",
     "80. 會員編號新規則（2026-12-15.1，三、26）：(1) 凡是會用到會員編號的功能（分享網址、邀請註冊、邀請分享連結、個人頁分享、儲存櫃等），會員沒有可用編號時（自己：member_number 的 customized 與 auto 都是 false；別人：public_code 為 null）先請他輸入並寫回中央；安麗會員消費者另外提供「不知道編號」勾選（PUT /v1/me/profile/fields/number_unknown），安麗事業經營者沒有這個選項；(2) auto 為 true 的編號不可顯示在畫面上、不提供修改欄位，只用在網址與內部代碼；非安麗會員沒有編號輸入欄位；(3) 輸入檢查的原因直接顯示中央回的 error.message（只能數字、不可 0 開頭、不可是系統編號；2026-12-15.2 起沒有位數限制，App 自己也不要限制位數）；(4) 帳號綁定（例如 LINE）一律用「按連結綁定」，不再請會員傳送或輸入會員編號；(5) 不要再把 customized 為 false 的系統隨機編號拿來用或顯示。沒有用到會員編號的 App 回報「不適用」。",
     "81. 會員編號取消位數限制（2026-12-15.2，三、26）：App 的會員編號輸入欄如果自己擋了「剛好 7 位數」，請拿掉（每個國家的格式不同）；只保留「只能數字、不可 0 開頭」，其餘以中央回的 error.message 為準。沒有編號輸入欄的 App 回報「不適用」。",
-    "82. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "82. 邀請註冊的中心免審核（2026-12-15.3，三、27）：有「邀請註冊」的 App（行動大學），新會員第一次儲存中心時，由 App 伺服器在 PUT /v1/me/amway/fields/education_center 帶上 referrer_member_id（依邀請碼查到的邀請人 member_id）；畫面依回應的 status 顯示（approved＝已通過，pending＝審核中），不自己判斷。沒有邀請註冊功能的 App 回報「不適用」。",
+    "83. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }
