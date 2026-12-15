@@ -460,3 +460,6 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 ## 6.60 同一部裝置只登入一次、更新絕不登出（2026-12-15.4）
 - 杜杜龍 2026-12-15：(1) App 的 refresh token 不再輪替、重複使用不作廢（`rotateAppRefresh`，取消 refresh_reuse；舊 OIDC 流程重複使用也只拒絕那一次）；(2) 一次性登入通行證 `POST /v1/auth/transfer`、`/redeem`（`login_transfers`）；(3) 會員通行金鑰 `/v1/me/passkeys*`、`/v1/auth/passkey/*`（`member_passkeys`，rpId＝上層網域 `passkeyRpId`）；(4) 把關：`test/quick-login.test.ts` 鎖住會作廢登入的原因清單與 migration，`scripts/check-repo-policy.mjs` 擋下刪除或作廢登入資料的 migration。migration 0064。
 - 檢查清單第 83 項（回報改為第 84 項）。ADR 0065。
+
+## 6.61 通行金鑰：不符合條件就整個跳過（2026-12-15.5）
+- 杜杜龍 2026-12-15 更正：App 先判斷裝置符不符合建立條件（有螢幕鎖、瀏覽器支援），不符合就跳過快速登入、不顯示任何提示；符合才顯示建立畫面；沒建立成功不顯示錯誤、直接進 App，7 天後再問、最多 3 次。只改串接指令三、28 與檢查清單第 83 項的文字，中央程式不變。
