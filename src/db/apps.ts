@@ -291,7 +291,7 @@ async function newRefresh(sessionId: string): Promise<{ token: string; hash: str
 
 export async function createAppSession(
   db: D1Database,
-  v: { memberId: string; appId: string; scope: string; deviceLabel: string | null; requestId: string; ssoId?: string; method?: "google" | "sso" },
+  v: { memberId: string; appId: string; scope: string; deviceLabel: string | null; requestId: string; ssoId?: string; method?: "google" | "sso" | "transfer" | "passkey" },
   now: Date,
 ): Promise<{ session: AppSessionRow; refreshToken: string }> {
   const id = uuidv7(now.getTime());
@@ -319,11 +319,16 @@ export async function createAppSession(
 export type AppRefresh =
   | { kind: "ok"; session: AppSessionRow; refreshToken: string }
   | { kind: "invalid" }
-  | { kind: "reused"; session: AppSessionRow }
   | { kind: "disabled" };
 
-/** Rotates a refresh token. Presenting the previous (already rotated) token revokes the whole session. */
-export async function rotateAppRefresh(db: D1Database, token: unknown, requestId: string, now: Date): Promise<AppRefresh> {
+/**
+ * Uses a refresh token (杜杜龍 2026-12-15，ADR 0065：登入永久維持，取消「重複使用就作廢」).
+ * The token is no longer rotated: the same refresh token stays valid for as long as the session lives, so two tabs, two
+ * requests at once, a lost answer or an App that failed to store a new token can never sign the member out.
+ * A token rotated away before this rule (previous_refresh_hash) is accepted too. Nothing here ever revokes a session:
+ * a session ends only by the member signing out, an administrator suspending the account, or the account being deleted.
+ */
+export async function rotateAppRefresh(db: D1Database, token: unknown, _requestId: string, now: Date): Promise<AppRefresh> {
   if (typeof token !== "string" || token.length > 200) return { kind: "invalid" };
   const dot = token.indexOf(".");
   const id = token.slice(0, dot);
@@ -339,26 +344,14 @@ export async function rotateAppRefresh(db: D1Database, token: unknown, requestId
     .first<AppSessionRow & { member_status: string }>();
   if (!row || row.revoked_epoch !== null || row.expires_epoch <= t) return { kind: "invalid" };
   const hash = await hashSecret(secret);
-  if (row.previous_refresh_hash && timingSafeEqual(hash, row.previous_refresh_hash)) {
-    await db.batch([
-      db.prepare("UPDATE app_sessions SET revoked_epoch = ?, revoke_reason = 'refresh_reuse' WHERE id = ? AND revoked_epoch IS NULL").bind(t, id),
-      auditStatement(db, { actorType: "system", actorId: row.member_id, action: "app.refresh_reuse", targetType: "app_session", targetId: id, appId: row.app_id, result: "denied", requestId }, now),
-    ]);
-    return { kind: "reused", session: row };
-  }
-  if (!timingSafeEqual(hash, row.refresh_hash)) return { kind: "invalid" };
+  const known = timingSafeEqual(hash, row.refresh_hash) || (!!row.previous_refresh_hash && timingSafeEqual(hash, row.previous_refresh_hash));
+  if (!known) return { kind: "invalid" };
   if (row.member_status !== "active") return { kind: "disabled" };
-  const next = await newRefresh(id);
-  const res = await db
-    .prepare(
-      `UPDATE app_sessions SET previous_refresh_hash = refresh_hash, refresh_hash = ?, last_used_epoch = ?, expires_epoch = ?
-       WHERE id = ? AND refresh_hash = ? AND revoked_epoch IS NULL`,
-    )
-    .bind(next.hash, t, t + APP_REFRESH_TTL, id, row.refresh_hash)
-    .run();
-  if (res.meta.changes !== 1) return { kind: "invalid" };
-  await db.prepare("UPDATE member_apps SET last_seen_at = ? WHERE member_id = ? AND app_id = ?").bind(taipeiIso(now), row.member_id, row.app_id).run();
-  return { kind: "ok", session: { ...row, refresh_hash: next.hash, expires_epoch: t + APP_REFRESH_TTL }, refreshToken: next.token };
+  await db.batch([
+    db.prepare("UPDATE app_sessions SET last_used_epoch = ?, expires_epoch = ? WHERE id = ? AND revoked_epoch IS NULL").bind(t, t + APP_REFRESH_TTL, id),
+    db.prepare("UPDATE member_apps SET last_seen_at = ? WHERE member_id = ? AND app_id = ?").bind(taipeiIso(now), row.member_id, row.app_id),
+  ]);
+  return { kind: "ok", session: { ...row, expires_epoch: t + APP_REFRESH_TTL }, refreshToken: token };
 }
 
 /** True when the App session exists for this member and App, is not revoked or expired, and the member is active. */

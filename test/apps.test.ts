@@ -184,7 +184,7 @@ describe("handoff text", () => {
     expect(HANDOFF_VERSION).toMatch(HANDOFF_VERSION_PATTERN);
     expect(HANDOFF_VERSION > "2026-11-10.1").toBe(true);
     expect(text.startsWith(`【串接指令版本 ${HANDOFF_VERSION}｜更新時間 ${HANDOFF_UPDATED}】`)).toBe(true);
-    expect({ version: HANDOFF_VERSION, digest: sha256Hex(text).slice(0, 16) }).toEqual({ version: "2026-12-15.3", digest: "1b1b021445433f47" });
+    expect({ version: HANDOFF_VERSION, digest: sha256Hex(text).slice(0, 16) }).toEqual({ version: "2026-12-15.4", digest: "e055bc95fbb93c0b" });
     expect(isUpToDate(HANDOFF_VERSION)).toBe(true);
     expect(isUpToDate("2026-11-10.1")).toBe(false);
     expect(isUpToDate(null)).toBe(false);
@@ -261,19 +261,28 @@ describe("app sign-in", () => {
     expect(await errorCode(await post("/v1/auth/google", { app_id: "learn", id_token: await googleIdToken(sha256Hex(n2)), nonce: n2 }))).toBe("account_disabled");
   });
 
-  it("rotates refresh tokens and revokes the session when an old one is reused", async () => {
+  it("a refresh token is never revoked for being used twice (登入永久維持, ADR 0065)", async () => {
     const t = await signIn();
     later(60);
     const r1 = await post("/v1/auth/refresh", { refresh_token: t.refresh_token });
     expect(r1.status).toBe(200);
     const t1 = (await r1.json()) as Tokens;
-    expect(t1.refresh_token).not.toBe(t.refresh_token);
+    expect(t1.refresh_token).toBe(t.refresh_token); // not rotated: nothing new to store, nothing to lose
     expect((await get("/v1/me/profile", bearer(t1.access_token))).status).toBe(200);
-    // Reuse of the rotated token: the whole session is revoked, including the newest tokens.
-    expect(await errorCode(await post("/v1/auth/refresh", { refresh_token: t.refresh_token }))).toBe("refresh_reused");
-    expect(await errorCode(await post("/v1/auth/refresh", { refresh_token: t1.refresh_token }))).toBe("invalid_refresh");
-    expect((await get("/v1/me/profile", bearer(t1.access_token))).status).toBe(401);
-    expect(db.raw.prepare("SELECT action, result FROM audit_log WHERE action = 'app.refresh_reuse'").get()).toEqual({ action: "app.refresh_reuse", result: "denied" });
+    // the same token again and again (two tabs, a lost answer, an App that did not store a new one): always fine
+    for (let i = 0; i < 5; i++) {
+      later(1);
+      const again = await post("/v1/auth/refresh", { refresh_token: t.refresh_token });
+      expect(again.status).toBe(200);
+      expect((await get("/v1/me/profile", bearer(((await again.json()) as Tokens).access_token))).status).toBe(200);
+    }
+    expect((await get("/v1/me/profile", bearer(t1.access_token))).status).toBe(200);
+    // a token that was rotated away before this rule still works
+    const sid = t.refresh_token.split(".")[0]!;
+    db.raw.prepare("UPDATE app_sessions SET previous_refresh_hash = refresh_hash, refresh_hash = 'x' WHERE id = ?").run(sid);
+    expect((await post("/v1/auth/refresh", { refresh_token: t.refresh_token })).status).toBe(200);
+    expect(db.raw.prepare("SELECT revoked_epoch, revoke_reason FROM app_sessions WHERE id = ?").get(sid)).toEqual({ revoked_epoch: null, revoke_reason: null });
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'app.refresh_reuse'").get()).toEqual({ n: 0 });
     for (const bad of ["", "x", "not-a-session.secret", `${"0".repeat(8)}-0000-7000-8000-${"0".repeat(12)}.${"a".repeat(43)}`]) {
       expect(await errorCode(await post("/v1/auth/refresh", { refresh_token: bad }))).toBe("invalid_refresh");
     }

@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-15.3";
-export const HANDOFF_UPDATED = "2026-12-15 11:55（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-15.4";
+export const HANDOFF_UPDATED = "2026-12-15 22:41（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -283,6 +283,14 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 中央檢查三項，全部成立就直接核准：① 這位會員的中心從來沒有被核准過、也從來沒有送審過（第一次填；一個會員只能用一次，之後改中心照原流程）；② 邀請人是啟用中的會員，而且他目前「已核准」的中心＝這次送的值（比對忽略前後空白、大小寫、全形半形；邀請人的中心還在審核中不算）；③ 邀請人不是自己。",
     "   - 回應格式不變（{field_key, value, pending_value, status, updated_at, updated_members}）：自動通過時 status 是 \"approved\"、value 是這個中心、pending_value 是 null；條件不成立時照原本流程（寰宇會員的中心進審核：status \"pending\"、pending_value 是這個中心），不會回錯誤，App 依 status 顯示即可。中央在審核紀錄留一筆「邀請人同中心自動通過」（close_reason referrer_same_center），稽核記邀請人的 member_id。獎銜等其他欄位的審核規則不變。",
     "   - App 端：邀請人的 member_id 由 App 伺服器依邀請碼查出來再帶上（不要讓前端自己填、不要相信網址參數裡的 member_id）；只在新會員第一次儲存中心時帶；不要因為帶了這個欄位就在畫面上先顯示「已通過」，一律以回應的 status 為準。",
+    "28. 同一部裝置只登入一次、更新絕不登出（平台規範，杜杜龍 2026-12-15，2026-12-15.4 新增；所有 App 一體適用）：",
+    "   - 目標：會員登入一次之後，同一部裝置不論換哪一個瀏覽器，或用「加入主畫面」安裝的 App，都不必再走一次 Google 登入；App 再怎麼頻繁更新、部署，都不可以讓會員被登出。瀏覽器與主畫面 App 的儲存空間彼此隔離（手機系統的規定），所以用下面三個做法接起來。",
+    `   - 【(1) 長期登入憑證不再輪替、重複使用不會被作廢】POST ${origin}/v1/auth/refresh 從現在起每次回同一個 refresh_token（不再換新），同一張憑證用幾次都可以；錯誤代碼 refresh_reused 已經取消，中央不會再因為「憑證被用了兩次」作廢登入。只有三種情況會讓登入失效：會員自己登出（含登出所有裝置）、帳號被停權、帳號被刪除。App 端：回應的 refresh_token 照舊存起來（值不變）；refresh 遇到網路錯誤、逾時、429、5xx 一律保持已登入、稍後再試，不可以清掉登入；只有中央明確回 401 invalid_refresh 才算登出。多個分頁同時 refresh 不需要再排隊或上鎖。`,
+    `   - 【(2) 一次性登入通行證：安裝到主畫面、換瀏覽器時帶著登入過去】已登入的網頁呼叫 POST ${origin}/v1/auth/transfer（會員 Access Token；body 可帶 {"purpose":"install"}〔預設，給加入主畫面的 App，24 小時內有效〕或 {"purpose":"switch"}〔換瀏覽器當場用，10 分鐘內有效〕），回 {transfer_code, expires_in}。另一邊（主畫面 App 第一次打開、或另一個瀏覽器）呼叫 POST ${origin}/v1/auth/transfer/redeem，body {"app_id":"${id}","transfer_code":"…","device_label":"…"}，不需要 Token，回應和 POST /v1/auth/google 完全相同（存起來就是已登入）。通行證只能用一次、只能給同一款 App 用；用過、過期、不認得一律回 401 invalid_transfer（這時顯示一般的登入畫面，不要顯示錯誤頁）。原本那邊的登入不受影響。`,
+    "   - 【(2) 的做法】網頁版：會員已登入時，網頁的 manifest（加入主畫面時系統會讀的設定檔）改成動態產生，start_url 帶上一張 purpose install 的通行證（例如 /?t=<transfer_code>）；主畫面 App 啟動時如果自己還沒登入、網址有 t，就先 redeem，成功後把 t 從網址拿掉（history.replaceState），失敗就走 (3)。通行證不可以寫進日誌、分析工具或錯誤回報。每次產生 manifest 都要一張新的通行證（一位會員同時最多保留 20 張，舊的自動失效）。",
+    `   - 【(3) 通行金鑰（快速登入：Face ID／指紋／裝置解鎖）】會員登入後建立一次，之後同一部裝置的任何瀏覽器、主畫面 App，以及每一款 App 的網頁版，都可以刷一下就登入。通行金鑰的網域（rpId）是整個生態系共用的上層網域（回應裡會給，正式站是 hglobal1985.com），App 的網頁必須在自己登記的網頁版來源（web_origins）而且屬於這個網域。API：GET ${origin}/v1/me/passkeys（回 {has_passkey, passkeys:[{id,name,created_at,last_used_at}], rp_id, max}）；POST ${origin}/v1/me/passkeys/register/options（回 navigator.credentials.create 要用的 publicKey 選項；challenge、user.id、excludeCredentials[].id 是 base64url，要先轉成位元組）；POST ${origin}/v1/me/passkeys/register/verify，body {credential_id〔rawId〕, client_data_json〔response.clientDataJSON〕, authenticator_data〔response.getAuthenticatorData()〕, public_key〔response.getPublicKey()〕, alg〔response.getPublicKeyAlgorithm()〕, name?}（全部 base64url）；DELETE ${origin}/v1/me/passkeys/<id>。登入：POST ${origin}/v1/auth/passkey/options，body {"app_id":"${id}"}，回 {challenge, rpId, userVerification, timeout}（不帶 allowCredentials，裝置會自己列出這個網域的通行金鑰）；POST ${origin}/v1/auth/passkey/verify，body {app_id, credential_id〔rawId〕, client_data_json〔response.clientDataJSON〕, authenticator_data〔response.authenticatorData：登入時是屬性，沒有 getAuthenticatorData() 這個函式〕, signature〔response.signature〕, device_label?}（全部 base64url），回應和 POST /v1/auth/google 完全相同。任何一項檢查沒過都回 401 invalid_passkey（改走 Google 登入，不要說明原因）。`,
+    "   - 【(3) 的畫面規則：一定要建立，但要一氣呵成】(a) 會員用 Google 登入成功、或用通行證登入成功後，如果 GET /v1/me/passkeys 的 has_passkey 是 false 而且瀏覽器支援（window.PublicKeyCredential 存在，且 PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable() 為 true），立刻顯示一個全螢幕畫面：一句說明「建立快速登入：以後換瀏覽器或用主畫面 App，刷臉／指紋就能登入」＋一顆大按鈕「建立快速登入」，按下去直接叫出系統的 Face ID／指紋視窗（必須由這次點擊觸發，中間不可以再有別的頁面或確認）；成功就自動進入 App，不要再多一個「完成」畫面。這個畫面沒有「略過」。(b) 建立有可能失敗（會員按了取消、裝置沒有設定螢幕鎖、iPhone 沒開 iCloud 鑰匙圈、LINE／Facebook 等 App 內建瀏覽器不支援、瀏覽器太舊）：失敗時顯示一句白話原因與「再試一次」，同時出現「先進入 App」讓會員繼續使用（絕不可以因為建立失敗把會員擋在外面或登出）；之後每次開啟 App（has_passkey 仍是 false 且支援時）再顯示一次，直到建立成功。不支援的瀏覽器不顯示這個畫面。409 passkey_exists 當作成功。(c) 還沒登入時的登入畫面：支援通行金鑰的瀏覽器，最上面放「用 Face ID／指紋登入」（走 passkey/options → navigator.credentials.get → passkey/verify），下面才是「使用 Google 登入」；失敗或取消就留在登入畫面。(d) 原生 App（iOS／Android 商店版）之後另外規劃，這一版只做網頁版與主畫面 App。",
+    "   - 【(4) 更新絕不登出：App 必須自動把關，不能只靠人記得】(a) 登入憑證存放的位置與鍵名固定不變，改名要寫搬移程式（新舊都讀、先讀到的搬到新位置），不可以直接換；(b) 任何版本更新、快取清除、service worker 更新都不可以清掉登入憑證所在的儲存空間；(c) 部署腳本在部署前自動跑一個測試：用「上一版存下來的登入資料」啟動新版，必須仍然是已登入（沒過就不部署）；(d) 程式裡會清除登入憑證的地方只能有兩個：會員自己按登出，以及中央明確回 401 invalid_refresh；請加一個自動檢查（測試或部署檢查）列出所有清除登入的呼叫點，多出新的就失敗。中央自己已經照做：測試會擋下任何新的「作廢登入」原因，部署檢查會擋下任何刪除或作廢登入資料的資料庫變更。",
     "",
     "## 四、規則",
     "- 不要自行改用原生 Google 登入或舊的 OIDC（/oauth/authorize）流程；這款 App 不需要也不應持有 client secret。如果現有程式或 Worker 設定裡還有 HGLOBAL_ID_CLIENT_SECRET 之類的機密，改用本指令的登入方式後就不再讀取它，並回報杜杜龍（移除機密需要杜杜龍核准，不要自己刪）。",
@@ -382,7 +390,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "80. 會員編號新規則（2026-12-15.1，三、26）：(1) 凡是會用到會員編號的功能（分享網址、邀請註冊、邀請分享連結、個人頁分享、儲存櫃等），會員沒有可用編號時（自己：member_number 的 customized 與 auto 都是 false；別人：public_code 為 null）先請他輸入並寫回中央；安麗會員消費者另外提供「不知道編號」勾選（PUT /v1/me/profile/fields/number_unknown），安麗事業經營者沒有這個選項；(2) auto 為 true 的編號不可顯示在畫面上、不提供修改欄位，只用在網址與內部代碼；非安麗會員沒有編號輸入欄位；(3) 輸入檢查的原因直接顯示中央回的 error.message（只能數字、不可 0 開頭、不可是系統編號；2026-12-15.2 起沒有位數限制，App 自己也不要限制位數）；(4) 帳號綁定（例如 LINE）一律用「按連結綁定」，不再請會員傳送或輸入會員編號；(5) 不要再把 customized 為 false 的系統隨機編號拿來用或顯示。沒有用到會員編號的 App 回報「不適用」。",
     "81. 會員編號取消位數限制（2026-12-15.2，三、26）：App 的會員編號輸入欄如果自己擋了「剛好 7 位數」，請拿掉（每個國家的格式不同）；只保留「只能數字、不可 0 開頭」，其餘以中央回的 error.message 為準。沒有編號輸入欄的 App 回報「不適用」。",
     "82. 邀請註冊的中心免審核（2026-12-15.3，三、27）：有「邀請註冊」的 App（行動大學），新會員第一次儲存中心時，由 App 伺服器在 PUT /v1/me/amway/fields/education_center 帶上 referrer_member_id（依邀請碼查到的邀請人 member_id）；畫面依回應的 status 顯示（approved＝已通過，pending＝審核中），不自己判斷。沒有邀請註冊功能的 App 回報「不適用」。",
-    "83. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "83. 同一部裝置只登入一次、更新絕不登出（2026-12-15.4，三、28）：(1) refresh 改成：回應的 refresh_token 照存（值不變）、網路錯誤／429／5xx 保持已登入、只有 401 invalid_refresh 才登出，拿掉 refresh_reused 的處理與多分頁排隊；(2) 網頁版 manifest 動態帶一次性通行證（POST /v1/auth/transfer），主畫面 App 啟動時 redeem，裝好打開就是已登入；(3) 登入後強制建立通行金鑰（全螢幕一顆按鈕、沒有略過；失敗可以先進入 App，下次再請他建立），登入畫面最上面放「用 Face ID／指紋登入」；(4) 部署前自動測試「舊版登入資料 → 新版仍然已登入」，並自動檢查清除登入的呼叫點只有「會員登出」與「401 invalid_refresh」。回報時請附：通行金鑰建立成功／失敗的實測（iPhone Safari、iPhone 主畫面 App、Android Chrome 各一次）。",
+    "84. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }

@@ -7,7 +7,7 @@
 //        no extra setup) → back to the return URL with id_token
 //      (deep link: query string; web page: URL fragment, so it never reaches a server)
 //   3. POST /v1/auth/google {app_id, id_token, nonce}    → access token (15 min) + refresh token (30 days)
-//   4. POST /v1/auth/refresh {refresh_token}             → rotation; reuse of the previous token revokes the session
+//   4. POST /v1/auth/refresh {refresh_token}             → new access token; the refresh token stays the same and is never revoked for being used twice (ADR 0065)
 //
 // Only the nonce hash travels through the browser, so whoever intercepts the return URL cannot sign in.
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
@@ -37,7 +37,7 @@ export const TokenPairSchema = z
     token_type: z.literal("Bearer"),
     access_token: z.string(),
     expires_in: z.number().int().openapi({ example: 900 }),
-    refresh_token: z.string().openapi({ description: "Replace the stored one every time; reusing an old one revokes the session." }),
+    refresh_token: z.string().openapi({ description: "The session's refresh token. Since 2026-12-15 it is no longer rotated (the same value comes back on every refresh) and using it twice never signs the member out; keep storing whatever comes back." }),
     refresh_expires_in: z.number().int().openapi({ example: 2592000 }),
     scope: z.string().openapi({ example: "profile.read amway.read" }),
   })
@@ -139,7 +139,7 @@ const refreshRoute = createRoute({
   request: { body: { required: true, content: json(z.object({ refresh_token: z.string().max(200) })) } },
   responses: {
     200: { description: "New token pair; replace the stored refresh token", content: json(TokenPairSchema) },
-    401: err("invalid_refresh or refresh_reused"),
+    401: err("invalid_refresh (the session was signed out, suspended or deleted; never because a token was used twice)"),
     403: err("app_unavailable or account_disabled"),
     429: err("rate_limited"),
   },
@@ -244,7 +244,6 @@ export function registerAppAuthRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
     c.header("cache-control", "no-store");
     const r = await rotateAppRefresh(c.env.DB, c.req.valid("json").refresh_token, c.get("requestId"), deps.now());
     if (r.kind === "invalid") return fail(c, 401, "invalid_refresh", "Please sign in again");
-    if (r.kind === "reused") return fail(c, 401, "refresh_reused", "Please sign in again");
     if (r.kind === "disabled") return fail(c, 403, "account_disabled", "This account cannot sign in");
     const a = await getApp(c.env.DB, r.session.app_id, deps.now());
     if (a?.status !== "active") return fail(c, 403, "app_unavailable", "This app is not available");

@@ -20,6 +20,7 @@ import { registerDeletionRoutes } from "./api/deletion";
 import { registerSiteRoutes } from "./web/site";
 import { registerAppAuthRoutes } from "./api/app-auth";
 import { registerAppSsoRoutes } from "./api/app-sso";
+import { registerAppQuickRoutes } from "./api/app-quick";
 import { registerAppCors, registerAppRoutes } from "./api/apps";
 import { registerPlatformRoutes } from "./api/platform";
 import { registerPasskeyRoutes } from "./api/passkeys";
@@ -119,6 +120,7 @@ export function createApp(overrides: Partial<Deps> = {}) {
   registerDeletionRoutes(app, deps);
   registerAppAuthRoutes(app, deps);
   registerAppSsoRoutes(app, deps);
+  registerAppQuickRoutes(app, deps);
   registerAppRoutes(app, deps);
   registerEcoFeatureRoutes(app, deps);
   registerPlatformRoutes(app, deps);

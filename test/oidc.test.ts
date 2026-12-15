@@ -442,7 +442,7 @@ describe("token endpoint", () => {
     expect(((await res.json()) as { error: string }).error).toBe("unsupported_grant_type");
   });
 
-  it("rotates refresh tokens and revokes the family on reuse", async () => {
+  it("rotates refresh tokens; an old one used again is refused but never ends the sign-in (ADR 0065)", async () => {
     const { code, verifier } = await signInAndGetCode(new Jar());
     const t1 = (await (await exchange(code, verifier)).json()) as Record<string, string>;
     const r2 = await refresh(String(t1.refresh_token));
@@ -452,7 +452,7 @@ describe("token endpoint", () => {
     const reuse = await refresh(String(t1.refresh_token));
     expect(reuse.status).toBe(400);
     const afterReuse = await refresh(String(t2.refresh_token));
-    expect(afterReuse.status).toBe(400);
+    expect(afterReuse.status).toBe(200); // the newest token keeps working
   });
 });
 
