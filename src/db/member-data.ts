@@ -9,14 +9,14 @@ import { getFieldDefinition } from "../profile/definitions";
 import { AMWAY_ROW_COLUMNS, listOptions, toFieldRow, type FieldRow, type FieldRowRaw } from "./amway";
 import { badgeFor, loadGallery } from "./rank-badges";
 import { auditStatement } from "./audit";
-import { publicId } from "../profile/member-number";
+import { numberState, publicId } from "../profile/member-number";
 import { getActiveBinding, otherSide } from "./spouse";
 
 export const MEMBER_LOOKUP_MAX = 100;
 
 export type RankBadge = { badge_url: string; badge: { set: string; width: number; height: number; art_top: number; art_bottom: number; ref_height: number } };
 /** `rank_label`, `rank_badge` and `badge_set` are present only when `rank` was asked for (ADR 0034): null when the member has no approved rank or the rank has no picture. `rank_badge` is always in the default badge set (`badge_set`): a member's chosen set only changes what that member sees (ADR 0049). */
-export type MemberData = { member_id: string; fields: Record<string, unknown>; award_synced_with?: string | null; rank_label?: string | null; rank_label_short?: string | null; rank_label_en?: string | null; rank_badge?: RankBadge | null; badge_set?: string | null };
+export type MemberData = { member_id: string; fields: Record<string, unknown>; /** Only when member_number or public_code was asked for: the code is a system number (never shown). */ auto?: boolean; award_synced_with?: string | null; rank_label?: string | null; rank_label_short?: string | null; rank_label_en?: string | null; rank_badge?: RankBadge | null; badge_set?: string | null };
 
 const parse = (s: string | null): unknown => {
   try {
@@ -53,7 +53,8 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
     const stmts: D1PreparedStatement[] = [
       db
         .prepare(
-          `SELECT m.id AS id, m.display_name AS dn, m.avatar_url AS av, m.amway_enabled AS amway FROM members m
+          `SELECT m.id AS id, m.display_name AS dn, m.avatar_url AS av, m.amway_enabled AS amway, m.number_unknown AS unknown,
+                  (SELECT nc.value FROM amway_field_values nc WHERE nc.member_id = m.id AND nc.field_key = 'amway_newcomer') AS newcomer FROM members m
            JOIN member_apps ma ON ma.member_id = m.id AND ma.app_id = ? WHERE m.status = 'active' AND m.id IN (${q})`,
         )
         .bind(appId, ...chunk),
@@ -77,7 +78,7 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
   for (let ci = 0; ci < chunks.length; ci++) {
     const at = chunks[ci]!.at;
     const res = results[ci]!;
-    const rows = (res[0]?.results ?? []) as unknown as { id: string; dn: string | null; av: string | null; amway: number }[];
+    const rows = (res[0]?.results ?? []) as unknown as { id: string; dn: string | null; av: string | null; amway: number; unknown: number; newcomer: string | null }[];
     const profile = new Map<string, Map<string, unknown>>();
     for (const v of (at.profile >= 0 ? (res[at.profile]?.results ?? []) : []) as unknown as { member_id: string; field_key: string; value: string }[]) {
       if (!profile.has(v.member_id)) profile.set(v.member_id, new Map());
@@ -97,14 +98,16 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
       const mine = profile.get(m.id);
       for (const k of profileKeys) out[k] = mine?.get(k) ?? (k === "display_name" ? m.dn : (getFieldDefinition(k)?.default_value ?? null));
       if (fields.includes("avatar")) out.avatar = m.av;
+      // 會員編號新規則（杜杜龍 2026-12-15，ADR 0063）：本人沒輸入、也不是用系統自動編號的會員，視為沒有編號（null）；
+      // auto＝這組是系統自動編號（非安麗會員，或勾了「不知道編號」的消費者）：可以用在網址，App 不可顯示。
+      const first = firstNumber.get(m.id);
+      const num = numberState({ amwayEnabled: m.amway === 1, newcomer: m.newcomer === "true", numberUnknown: m.unknown === 1 }, first);
       if (fields.includes("member_number")) {
-        const n = firstNumber.get(m.id);
-        out.member_number = n ? publicId({ country: n.country, number: n.number }) : null;
+        out.member_number = first && num.usable ? publicId({ country: first.country, number: first.number }) : null;
       }
       // The public address code is the same one the public page uses (see the public page route); only active members who signed in to the App get here.
       if (fields.includes("public_code")) {
-        const n = firstNumber.get(m.id);
-        out.public_code = n ? publicId({ country: n.country, number: n.number }) : null;
+        out.public_code = first && num.usable ? publicId({ country: first.country, number: first.number }) : null;
       }
       // Members who are not Amway members get null for Amway fields.
       const a = m.amway === 1 ? (amwayRows.get(m.id) ?? new Map<string, FieldRow>()) : new Map<string, FieldRow>();
@@ -114,6 +117,7 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
         out[k] = row && (getAmwayField(k)?.review === "never" || row.value_approved) ? row.value : null;
       }
       const entry: MemberData = { member_id: m.id, fields: out };
+      if (fields.includes("member_number") || fields.includes("public_code")) entry.auto = num.auto;
       if (wantRank) {
         const code = rankOf(out.rank);
         entry.rank_label = code ? ((rankLabels?.get("rank") ?? []).find((o) => o.value === code)?.label ?? null) : null;
@@ -142,7 +146,7 @@ export async function lookupMemberData(db: D1Database, appId: string, use: strin
  * 舊代碼（杜杜龍 2026-12-07）：目前沒有人用這個代碼時，才查 public_code_history（會員改編號前的代碼），找到就帶 moved: true；
  * 舊代碼後來被別人拿去當目前編號時，一律以目前的主人為準（不看歷史）。
  */
-export async function resolvePublicCode(db: D1Database, appId: string, code: string): Promise<{ ids: string[]; moved: boolean }> {
+export async function resolvePublicCode(db: D1Database, appId: string, code: string): Promise<{ ids: string[]; moved: boolean; auto: boolean }> {
   const wanted = code.toUpperCase();
   const [r, h] = await Promise.all([
     db
@@ -163,7 +167,7 @@ export async function resolvePublicCode(db: D1Database, appId: string, code: str
     const b = await getActiveBinding(db, ids[0] as string);
     if (b) ids = [b.initiator_id, otherSide(b, b.initiator_id)];
   }
-  if (!ids.length) return { ids: [], moved: false };
+  if (!ids.length) return { ids: [], moved: false, auto: false };
   const q = ids.map(() => "?").join(",");
   const seen = await db
     .prepare(`SELECT m.id AS id FROM members m JOIN member_apps ma ON ma.member_id = m.id AND ma.app_id = ? WHERE m.status = 'active' AND m.id IN (${q})`)
@@ -171,7 +175,8 @@ export async function resolvePublicCode(db: D1Database, appId: string, code: str
     .all<{ id: string }>();
   const ok = new Set((seen.results ?? []).map((x) => x.id));
   ids = ids.filter((i) => ok.has(i));
-  return { ids, moved: moved && ids.length > 0 };
+  // auto：這個代碼是系統自動編號（國碼＋0 開頭）。可以開頁面，但 App 不可把它顯示在畫面上（ADR 0063）。
+  return { ids, moved: moved && ids.length > 0, auto: /^[A-Z]{2}0\d{6,9}$/.test(wanted) };
 }
 
 /** 以前用過這個公開網址代碼的現役會員（代碼要大寫）。只在「目前沒有人用這個代碼」時才採用；不寫日誌、不寫稽核。 */

@@ -63,6 +63,14 @@ type Entry = { country: string; number: string };
 const numbersOf = (id: string) =>
   db.raw.prepare("SELECT country, number FROM member_numbers WHERE member_id = ? ORDER BY position").all(id).map((r) => ({ country: r.country, number: r.number })) as Entry[];
 const setNumbers = (m: M, value: Entry[]) => call(m, "PUT", "/v1/me/profile/fields/member_number", { value });
+// 會員編號新規則（2026-12-15）：只有安麗會員可以輸入編號，而且要剛好 7 位數、不可 0 開頭；別人的系統自動編號不能拿來填。
+// 這些測試裡的會員都先當成安麗事業經營者；需要「對方已經有自己的編號」時用 give() 直接寫入（不佔每日修改次數）。
+const amwayOn = (m: M) => db.raw.prepare("UPDATE members SET amway_enabled = 1 WHERE id = ?").run(m.id);
+const give = (m: M, number: string) => {
+  amwayOn(m);
+  db.raw.prepare("UPDATE member_numbers SET number = ? WHERE member_id = ? AND position = 0").run(number, m.id);
+  return { country: "TW", number } as Entry;
+};
 
 describe("member number", () => {
   it("every new member gets a random number from the sign-up country", async () => {
@@ -77,16 +85,16 @@ describe("member number", () => {
 
   it("allows one entry normally and up to 50 for Amway members, normalized", async () => {
     const a = await member("g-a", "甲");
-    let res = await setNumbers(a, [{ country: "TW", number: "111" }, { country: "JP", number: "222" }]);
-    expect(res.status).toBe(422);
-    expect(((await res.json()) as { error: { details: { reason: string } } }).error.details.reason).toBe("too_many");
+    let res = await setNumbers(a, [{ country: "TW", number: "1111111" }]);
+    expect(res.status).toBe(422); // a 非安麗會員's number is the system's: it cannot be changed
+    expect(((await res.json()) as { error: { details: { reason: string } } }).error.details.reason).toBe("auto_number");
     db.raw.prepare("UPDATE members SET amway_enabled = 1").run();
-    res = await setNumbers(a, [{ country: "tw", number: " ab-12 " }, { country: "JP", number: "222" }]);
+    res = await setNumbers(a, [{ country: "tw", number: " 12 34567 " }, { country: "JP", number: "2222222" }]);
     expect(res.status).toBe(200);
-    expect(numbersOf(a.id)).toEqual([{ country: "TW", number: "AB-12" }, { country: "JP", number: "222" }]);
+    expect(numbersOf(a.id)).toEqual([{ country: "TW", number: "1234567" }, { country: "JP", number: "2222222" }]);
     const p = (await (await call(a, "GET", "/v1/me/profile")).json()) as { fields: { member_number: { label: string; max_items: number } } };
     expect(p.fields.member_number).toMatchObject({ label: "Amway會員編號", max_items: 50 });
-    const tooMany = Array.from({ length: 51 }, (_, i) => ({ country: "TW", number: String(1000 + i) }));
+    const tooMany = Array.from({ length: 51 }, (_, i) => ({ country: "TW", number: String(1000000 + i) }));
     expect((await setNumbers(a, tooMany)).status).toBe(422);
     for (const bad of [[{ country: "ZZ", number: "1" }], [{ country: "TW", number: "a b/c" }], [], [{ country: "TW", number: "1" }, { country: "TW", number: "1" }]]) {
       expect((await setNumbers(a, bad)).status, JSON.stringify(bad)).toBe(422);
@@ -95,9 +103,10 @@ describe("member number", () => {
 
   it("limits self-service changes to 3 per 24 hours; re-saving the same list is free", async () => {
     const a = await member("g-a", "甲");
-    for (const n of ["1", "2", "3"]) expect((await setNumbers(a, [{ country: "TW", number: n }])).status).toBe(200);
-    expect((await setNumbers(a, [{ country: "TW", number: "3" }])).status).toBe(200);
-    const res = await setNumbers(a, [{ country: "TW", number: "4" }]);
+    amwayOn(a);
+    for (const n of ["1000001", "1000002", "1000003"]) expect((await setNumbers(a, [{ country: "TW", number: n }])).status).toBe(200);
+    expect((await setNumbers(a, [{ country: "TW", number: "1000003" }])).status).toBe(200);
+    const res = await setNumbers(a, [{ country: "TW", number: "1000004" }]);
     expect(res.status).toBe(429);
     expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("rate_limited");
@@ -105,21 +114,24 @@ describe("member number", () => {
 
   it("the limit names the field and says when it can be changed again; a super administrator is not held to it", async () => {
     const a = await member("g-a", "甲");
-    for (const n of ["1", "2", "3"]) await setNumbers(a, [{ country: "TW", number: n }]);
-    const res = await setNumbers(a, [{ country: "TW", number: "4" }]);
+    amwayOn(a);
+    for (const n of ["1000001", "1000002", "1000003"]) await setNumbers(a, [{ country: "TW", number: n }]);
+    const res = await setNumbers(a, [{ country: "TW", number: "1000004" }]);
     const err = ((await res.json()) as { error: { message: string; details: { field_key: string; retry_after: number } } }).error;
     expect(err.details.field_key).toBe("member_number");
     expect(err.details.retry_after).toBeGreaterThan(0);
     expect(err.message).toContain("3 次");
     const boss = await member("g-boss", "超管");
     db.raw.prepare("INSERT INTO staff_roles (member_id, role, granted_at) VALUES (?, 'super_admin', 'x')").run(boss.id);
-    for (const n of ["11", "12", "13", "14", "15"]) expect((await setNumbers(boss, [{ country: "TW", number: n }])).status, n).toBe(200);
+    amwayOn(boss);
+    for (const n of ["1100011", "1100012", "1100013", "1100014", "1100015"]) expect((await setNumbers(boss, [{ country: "TW", number: n }])).status, n).toBe(200);
   });
 
   it("allows duplicates and reports the other member as a spouse candidate (name shown, no member id)", async () => {
     const a = await member("g-a", "甲");
     const b = await member("g-b", "乙");
-    const bNumber = numbersOf(b.id)[0] as Entry;
+    amwayOn(a);
+    const bNumber = give(b, "2222222");
     const res = await setNumbers(a, [bNumber]);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { duplicate_candidates: { candidate_id: string; display_name: string; rank: null; matched: Entry }[] };
@@ -135,10 +147,76 @@ describe("member number", () => {
   });
 });
 
+describe("member number rules by identity (ADR 0063)", () => {
+  type MN = { value: Entry[]; customized: boolean; auto: boolean; number_unknown: boolean; identity: string; public_url: string | null };
+  const mn = async (m: M) => ((await (await call(m, "GET", "/v1/me/profile")).json()) as { fields: { member_number: MN } }).fields.member_number;
+  const reason = async (r: Response) => ((await r.json()) as { error: { details: { reason: string } } }).error.details.reason;
+  const consumer = (m: M) => {
+    amwayOn(m);
+    db.raw.prepare("INSERT OR REPLACE INTO amway_field_values (member_id, field_key, value, pending_value, status, value_approved, updated_at) VALUES (?, 'amway_newcomer', 'true', NULL, 'not_required', 0, 'x')").run(m.id);
+  };
+  const unknown = (m: M, value: unknown) => call(m, "PUT", "/v1/me/profile/fields/number_unknown", { value });
+
+  it("安麗事業經營者: no number until they type one; 7 digits, no leading 0, never a system number", async () => {
+    const a = await member("g-a", "甲");
+    const b = await member("g-b", "乙");
+    amwayOn(a);
+    expect(await mn(a)).toMatchObject({ identity: "business", customized: false, auto: false, number_unknown: false, public_url: null });
+    for (const [n, why] of [["123456", "seven_digits"], ["12345678", "seven_digits"], ["0123456", "leading_zero"], ["12A4567", "digits_only"], ["12-4567", "digits_only"]] as const) {
+      const r = await setNumbers(a, [{ country: "TW", number: n }]);
+      expect(r.status, n).toBe(422);
+      expect(await reason(r), n).toBe(why);
+    }
+    // another member's system number (as it is stored, or typed without the country) is refused
+    const sys = numbersOf(b.id)[0] as Entry;
+    expect(await reason(await setNumbers(a, [sys]))).toBe("digits_only");
+    expect(await reason(await setNumbers(a, [{ country: "TW", number: sys.number.slice(2) }]))).toBe("leading_zero");
+    expect((await unknown(a, true)).status).toBe(422); // no 不知道編號 for a 事業經營者
+    expect(await reason(await unknown(a, true))).toBe("not_consumer");
+    expect((await setNumbers(a, [{ country: "TW", number: "9475831" }])).status).toBe(200);
+    expect(await mn(a)).toMatchObject({ customized: true, auto: false, public_url: `${ISSUER}/TW9475831` });
+  });
+
+  it("安麗會員消費者: types a number, or ticks 不知道編號 to use the system number; unticking or typing ends it", async () => {
+    const a = await member("g-a", "甲", "TW", `${ALL} amway.write`);
+    consumer(a);
+    const sys = numbersOf(a.id)[0] as Entry;
+    expect(await mn(a)).toMatchObject({ identity: "consumer", customized: false, auto: false, number_unknown: false, public_url: null });
+    expect((await unknown(a, "yes")).status).toBe(422);
+    const r = await unknown(a, true);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ field_key: "number_unknown", value: true, auto: true, customized: false });
+    expect(await mn(a)).toMatchObject({ customized: false, auto: true, number_unknown: true, public_url: `${ISSUER}/${sys.number}`, value: [sys] });
+    // typing their own number ends 不知道編號
+    expect((await setNumbers(a, [{ country: "TW", number: "9475831" }])).status).toBe(200);
+    expect(await mn(a)).toMatchObject({ customized: true, auto: false, number_unknown: false });
+    // ticking it again goes back to the same system number
+    expect((await unknown(a, true)).status).toBe(200);
+    expect(await mn(a)).toMatchObject({ customized: false, auto: true, number_unknown: true, value: [sys] });
+    expect((await unknown(a, false)).status).toBe(200);
+    expect(await mn(a)).toMatchObject({ customized: false, auto: false, number_unknown: false, public_url: null });
+    // no longer a 消費者: the tick is gone
+    await unknown(a, true);
+    expect((await call(a, "PUT", "/v1/me/amway/fields/amway_newcomer", { value: false })).status).toBe(200);
+    expect(await mn(a)).toMatchObject({ identity: "business", auto: false, number_unknown: false, public_url: null });
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'member_number.unknown'").get()).toEqual({ n: 4 });
+  });
+
+  it("非安麗會員: a fixed system number that cannot be changed", async () => {
+    const a = await member("g-a", "甲"); // the test helper starts members as 非安麗會員
+    const sys = numbersOf(a.id)[0] as Entry;
+    expect(await mn(a)).toMatchObject({ identity: "non_amway", customized: false, auto: true, number_unknown: false, public_url: `${ISSUER}/${sys.number}` });
+    expect(await reason(await setNumbers(a, [{ country: "TW", number: "9475831" }]))).toBe("auto_number");
+    expect(await reason(await unknown(a, true))).toBe("not_consumer");
+    expect(numbersOf(a.id)).toEqual([sys]);
+  });
+});
+
 async function bindAtoB() {
   const a = await member("g-a", "甲");
   const b = await member("g-b", "乙");
-  const shared = numbersOf(b.id)[0] as Entry;
+  amwayOn(a);
+  const shared = give(b, "2222222");
   const dup = (await (await setNumbers(a, [shared])).json()) as { duplicate_candidates: { candidate_id: string }[] };
   const res = await call(a, "POST", "/v1/me/spouse", { candidate_id: dup.duplicate_candidates[0]?.candidate_id });
   expect(res.status).toBe(200);
@@ -159,14 +237,15 @@ describe("spouse binding", () => {
   it("couples share one number list; the spouse is not reported as a duplicate", async () => {
     const { a, b } = await bindAtoB();
     db.raw.prepare("UPDATE members SET amway_enabled = 1 WHERE id = ?").run(a.id);
-    const res = await setNumbers(a, [{ country: "TW", number: "777" }, { country: "MY", number: "888" }]);
+    const res = await setNumbers(a, [{ country: "TW", number: "7777777" }, { country: "MY", number: "8888888" }]);
     expect(((await res.json()) as { duplicate_candidates: unknown[] }).duplicate_candidates).toEqual([]);
-    expect(numbersOf(b.id)).toEqual([{ country: "TW", number: "777" }, { country: "MY", number: "888" }]);
+    expect(numbersOf(b.id)).toEqual([{ country: "TW", number: "7777777" }, { country: "MY", number: "8888888" }]);
   });
 
   it("at most one spouse: spouse_already_bound", async () => {
     const { a } = await bindAtoB();
     const c = await member("g-c", "丙");
+    amwayOn(c);
     const dup = (await (await setNumbers(c, [numbersOf(a.id)[0] as Entry])).json()) as { duplicate_candidates: { candidate_id: string }[] };
     expect(dup.duplicate_candidates.length).toBeGreaterThan(0);
     const res = await call(c, "POST", "/v1/me/spouse", { candidate_id: dup.duplicate_candidates[0]?.candidate_id });
@@ -178,10 +257,11 @@ describe("spouse binding", () => {
     const a = await member("g-a", "甲");
     const b = await member("g-b", "乙");
     const c = await member("g-c", "丙");
-    const dup = (await (await setNumbers(a, [numbersOf(b.id)[0] as Entry])).json()) as { duplicate_candidates: { candidate_id: string }[] };
+    amwayOn(a);
+    const dup = (await (await setNumbers(a, [give(b, "2222222")])).json()) as { duplicate_candidates: { candidate_id: string }[] };
     const id = dup.duplicate_candidates[0]?.candidate_id;
     expect((await call(c, "POST", "/v1/me/spouse", { candidate_id: id })).status).toBe(404);
-    await setNumbers(a, [{ country: "TW", number: "999" }]);
+    await setNumbers(a, [{ country: "TW", number: "9999999" }]);
     expect((await call(a, "POST", "/v1/me/spouse", { candidate_id: id })).status).toBe(404);
     expect((await call(a, "POST", "/v1/me/spouse", { candidate_id: "x".repeat(32) })).status).toBe(404);
   });

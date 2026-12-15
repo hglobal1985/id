@@ -267,6 +267,7 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     if (enabled) await rememberRandomNumber(c.env.DB, memberId);
     await setAmwayEnabled(c.env.DB, memberId, enabled, { appId: clientId, requestId: c.get("requestId"), now });
     if (enabled) return c.json({ enabled }, 200);
+    await c.env.DB.prepare("UPDATE members SET number_unknown = 0 WHERE id = ?").bind(memberId).run(); // 「不知道編號」只屬於安麗會員消費者（ADR 0063）
     // 非安麗會員：安麗新朋友一併取消（杜杜龍 2026-12-14）。
     await writeAmwayField(c.env.DB, memberId, "amway_newcomer", false, { appId: clientId, requestId: c.get("requestId"), now });
     // Turning it off: the member number becomes a fresh random one (a couple bound by an Amway number is unbound first).
@@ -309,6 +310,8 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     const r = await writeAmwayField(c.env.DB, memberId, field_key, v.value, { appId: clientId, requestId: c.get("requestId"), now: deps.now() });
     if (!r.ok) return c.json(errorBody("invalid_field", r.message, c.get("requestId"), { field_key, reason: r.reason }), 422);
     if (r.updated_members.length > 1) kickDelivery(c, deps);
+    // 不再是安麗會員消費者：「不知道編號」取消，回到「還沒輸入編號」（ADR 0063）。
+    if (field_key === "amway_newcomer" && r.row.value !== true) await c.env.DB.prepare("UPDATE members SET number_unknown = 0 WHERE id = ?").bind(memberId).run();
     // 換成不需要補充說明的選項（或清空）：補充說明一併清掉。
     if (field_key === "app_referral" && !(typeof r.row.value === "string" && REFERRAL_DETAIL[r.row.value])) await writeAmwayField(c.env.DB, memberId, "app_referral_detail", null, { appId: clientId, requestId: c.get("requestId"), now: deps.now() });
     return c.json({ field_key, value: r.row.value, pending_value: r.row.pending_value, status: r.row.status, updated_at: r.row.updated_at, updated_members: r.updated_members }, 200);

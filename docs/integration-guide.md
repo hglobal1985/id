@@ -440,3 +440,10 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 關聯詞池 `app_referral_friend`（先列會員名字）、`app_referral_line_group`；代改 PUT 開放三個新欄位；協助資料與後台會員列表帶出。
 - 中央會員中心頁（`src/web/assets/me.ts`）照同樣規則。品牌規定（AGENTS.md 第 6 節）改為會員資料欄位可用「安麗」。
 - 檢查清單第 79 項（回報改為第 80 項）。ADR 0062。
+
+## 6.57 會員編號新規則（2026-12-15.1）
+- 杜杜龍 2026-12-15 定案：安麗事業經營者一定要本人輸入編號（沒輸入＝沒有編號）；安麗會員消費者可勾「不知道編號」改用系統自動編號；非安麗會員固定用系統自動編號、不可修改、不顯示。
+- 狀態唯一一份：`numberState`（`src/profile/member-number.ts`）回 identity／own／auto／unknown／usable；系統自動編號＝`isSystemNumber`（國碼＋0 開頭）。`members.number_unknown`（migration 0063）。
+- API：`GET /v1/me/profile` 的 member_number 多 auto、number_unknown、identity（customized 改為「目前是本人輸入的」）；`PUT /v1/me/profile/fields/number_unknown`；輸入檢查（7 位數、不可 0 開頭、不可是系統編號、非安麗會員不能改）；members/lookup 的 public_code 沒有可用編號回 null、每位多 auto；resolve-code 多 auto。
+- 中央會員中心頁：消費者有「不知道編號」勾選；系統自動編號不顯示（頭像區、公開頁）。
+- 檢查清單第 80 項（回報改為第 81 項）。ADR 0063。

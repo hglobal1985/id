@@ -489,14 +489,15 @@ export const ME_JS = String.raw`
         api("POST", "/v1/me/profile/avatar", undefined, { type: "image/jpeg", data: blob }).then(function (r) { if (r.status === 200) load(); else say(m, false, errText(r)); });
       });
     });
-    var nums = numbers(), first = nums[0] ? pid(nums[0]) : "";
+    // 會員編號新規則（杜杜龍 2026-12-15）：只有本人輸入過的編號才顯示；系統自動編號任何畫面都不顯示。
+    var nums = numbers(), first = nums[0] && S.profile.fields.member_number.customized ? pid(nums[0]) : "";
     var KIND = { system: "系統", center: "中心", rank: "獎銜" };
     var badges = (p.badges || []).length ? el("span", { class: "badges" }, p.badges.map(function (b) { return el("span", { class: "rank k-" + b.kind + " rk" + b.size, title: KIND[b.kind] + "：" + b.text, text: b.text }); })) : null;
     // The name always stays on one line: a long name takes a smaller font step.
     var units = 0; Array.from(shownName() || "我的帳號").forEach(function (ch) { units += /[\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef\u3000-\u303f]/.test(ch) ? 1 : 0.55; });
     var nm = units <= 6 ? 0 : units <= 8 ? 1 : units <= 10 ? 2 : 3;
     return el("section", { class: "card" }, [
-      el("div", { class: "hero" }, [HG.bubble("lg", p.avatar.url, shownName()), el("div", { class: "hero-main" }, [el("div", { class: "nameline" }, [el("h1", { class: "nm nm-" + nm, text: shownName() || "我的帳號" }), badges]), el("div", { class: "sub" }, [el("span", { class: "help", text: "會員編號" }), first ? el("span", { class: "help", text: first }) : null])])]),
+      el("div", { class: "hero" }, [HG.bubble("lg", p.avatar.url, shownName()), el("div", { class: "hero-main" }, [el("div", { class: "nameline" }, [el("h1", { class: "nm nm-" + nm, text: shownName() || "我的帳號" }), badges]), first ? el("div", { class: "sub" }, [el("span", { class: "help", text: "會員編號" }), el("span", { class: "help", text: first })]) : null])]),
       // The three picture buttons sit in one full-width row under the picture.
       el("div", { class: "avbtns" }, [
         el("button", { type: "button", text: "上傳圖片", onclick: function () { file.click(); } }),
@@ -512,11 +513,15 @@ export const ME_JS = String.raw`
   function numberRow() {
     var f = S.profile.fields.member_number, def = S.def.member_number, canEdit = isAmway();
     // 會員編號必填、預設空白（杜杜龍 2026-12-03）：Amway 欄位顯示（沒勾「非Amway會員」）而且編號還是系統的隨機編號（customized 不是 true）時，欄位留空、一定要自己填。
-    var mustFill = canEdit && f.customized === false;
+    // 新規則（杜杜龍 2026-12-15）：安麗會員消費者可以勾「不知道編號」改用系統自動編號（不顯示、不用填）；安麗事業經營者沒有這個選項。
+    var unknown = !!f.number_unknown;
+    var mustFill = canEdit && f.customized === false && !unknown;
+    canEdit = canEdit && !unknown;
     // The note comes from the server: it also knows whether the "recommended to change" reminder is already done for good.
-    var note = canEdit ? f.note : (f.note || def.help_when_not_amway);
+    var note = unknown ? "" : canEdit ? f.note : (f.note || def.help_when_not_amway);
     function display() {
       var list = numbers();
+      if (unknown) return el("span", { class: "help", text: "已勾選「不知道編號」：先用系統編號，知道編號後取消勾選再填寫。" });
       if (mustFill) return el("span", { class: "help", text: "尚未填寫" });
       return el("div", { class: "chips" }, list.map(function (e, i) { return el("span", { class: "badge num", text: pid(e) + (i === 0 ? "（預設）" : "") }); }));
     }
@@ -536,7 +541,7 @@ export const ME_JS = String.raw`
         var dd = HG.dropdown({ options: def.options, value: e.country, searchable: true });
         var shown = e.number.indexOf(e.country) === 0 ? e.number.slice(e.country.length) : e.number;
         var blank = mustFill && list.children.length === 0;
-        var num = el("input", { type: "text", maxlength: 20, inputmode: "numeric", "aria-label": "會員編號", placeholder: "編號" }); num.value = blank ? "" : shown;
+        var num = el("input", { type: "text", maxlength: 20, inputmode: "numeric", "aria-label": "會員編號", placeholder: "7 位數字" }); num.value = blank ? "" : shown;
         var row = el("div", { class: "num-line" }, [dd.el, num, max > 1 ? el("button", { type: "button", class: "small", text: "移除", onclick: function () { row.remove(); placePlus(); } }) : null]);
         row.getValue = function () { return { country: dd.get(), number: blank ? num.value : (num.value === shown ? e.number : num.value) }; };
         list.appendChild(row);
@@ -568,6 +573,12 @@ export const ME_JS = String.raw`
     }
     var row = makeRow({ label: f.label, note: mustFill ? "" : note, required: function () { return mustFill; }, invalidText: "請填寫會員編號（必填）", forced: true, display: display, editor: editor, save: save, valid: valid, after: after, noEdit: !canEdit });
     row.appendChild(cands);
+    if (isNewcomer()) row.appendChild(HG.checkbox("不知道編號", unknown, function (on) {
+      api("PUT", "/v1/me/profile/fields/number_unknown", { value: on }).then(function (r) {
+        if (r.status !== 200) HG.toast(errText(r));
+        refreshAmway();
+      });
+    }));
     return row;
   }
 
@@ -882,8 +893,8 @@ export const ME_JS = String.raw`
       }
       noteEl = el("p", { id: "amway-missing", class: "help warn-note", hidden: true }); kids.push(noteEl);
       // The member number and the Amway fields in the order the administrator set.
-      // 安麗新朋友：只留要填的欄位（會員編號、獎銜、會後會等先藏起來，已經存的值都還在）。
-      var items = newc ? [] : [{ order: S.def.member_number.order, make: numberRow }];
+      // 安麗新朋友：只留要填的欄位（獎銜、會後會等先藏起來，已經存的值都還在）；會員編號要填，或勾「不知道編號」（杜杜龍 2026-12-15）。
+      var items = [{ order: S.def.member_number.order, make: numberRow }];
       var refOrder = 0;
       S.adefs.fields.forEach(function (d) {
         if (d.type === "boolean") return;

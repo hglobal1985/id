@@ -305,14 +305,26 @@ describe("member data for Apps (hidden fields included)", () => {
     await allow(["public_code"]);
     r = await resolve("tw9475831"); // any letter case
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ member_id: m.id });
+    expect(await r.json()).toEqual({ member_id: m.id, auto: false });
     expect((await resolve("TW1112223")).status).toBe(404); // never signed in to this App
     expect((await resolve("TW0000000")).status).toBe(404);
     expect((await resolve("9475831")).status).toBe(404); // no country code
     expect((await resolve(5)).status).toBe(404);
     // member id -> code
     r = await lookup([m.id], ["public_code"], "display");
-    expect(await r.json()).toEqual({ members: [{ member_id: m.id, fields: { public_code: "TW9475831" } }], not_found: [] });
+    expect(await r.json()).toEqual({ members: [{ member_id: m.id, fields: { public_code: "TW9475831" }, auto: false }], not_found: [] });
+    // 2026-12-15 (ADR 0063): no number of their own → public_code null; a 非安麗會員's system number comes with auto: true
+    const biz = await person("biz", "還沒填");
+    const non = await person("non", "非安麗");
+    use(biz);
+    use(non);
+    db.raw.prepare("UPDATE members SET amway_enabled = 1 WHERE id = ?").run(biz.id);
+    db.raw.prepare("UPDATE members SET amway_enabled = 0 WHERE id = ?").run(non.id);
+    const sys = (db.raw.prepare("SELECT number FROM member_numbers WHERE member_id = ?").get(non.id) as { number: string }).number;
+    const both = ((await (await lookup([biz.id, non.id], ["public_code"], "display")).json()) as { members: { member_id: string }[] }).members;
+    expect(both.find((x) => x.member_id === biz.id)).toEqual({ member_id: biz.id, fields: { public_code: null }, auto: false });
+    expect(both.find((x) => x.member_id === non.id)).toEqual({ member_id: non.id, fields: { public_code: sys }, auto: true });
+    expect(await (await resolve(sys)).json()).toEqual({ member_id: non.id, auto: true });
     // no audit row carries the code
     expect(JSON.stringify(db.raw.prepare("SELECT detail FROM audit_log").all())).not.toContain("9475831");
   });
@@ -332,31 +344,32 @@ describe("member data for Apps (hidden fields included)", () => {
     };
     const first = (await resolve("TW0000000")) === 404 ? (db.raw.prepare("SELECT number FROM member_numbers WHERE member_id = ?").get(m.id) as { number: string }).number : "";
     expect((await setNumber(m, "9475831")).status).toBe(200);
-    expect(await resolve("TW9475831")).toEqual({ member_id: m.id }); // the current code: no moved
-    expect(await resolve(first)).toEqual({ member_id: m.id, moved: true }); // the system-given number the member had before
+    expect(await resolve("TW9475831")).toEqual({ member_id: m.id, auto: false }); // the current code: no moved
+    expect(await resolve(first)).toMatchObject({ member_id: m.id, moved: true }); // the system-given number the member had before
     expect((await setNumber(m, "5556667")).status).toBe(200);
     expect((await setNumber(m, "5556667", "JP")).status).toBe(200); // changing only the country also retires the code
-    expect(await resolve("tw9475831")).toEqual({ member_id: m.id, moved: true }); // any number of changes later, any letter case
-    expect(await resolve("TW5556667")).toEqual({ member_id: m.id, moved: true });
-    expect(await resolve("JP5556667")).toEqual({ member_id: m.id });
+    expect(await resolve("tw9475831")).toMatchObject({ member_id: m.id, moved: true }); // any number of changes later, any letter case
+    expect(await resolve("TW5556667")).toMatchObject({ member_id: m.id, moved: true });
+    expect(await resolve("JP5556667")).toEqual({ member_id: m.id, auto: false });
     // the central public page forwards an old address to the current one
     const page = await req(null, "GET", "/TW9475831?m=1");
     expect(page.status).toBe(302);
     expect(page.headers.get("location")).toBe("/JP5556667?m=1");
     // someone else takes the old number as their current one: the code is theirs now, history is not consulted
+    db.raw.prepare("UPDATE members SET amway_enabled = 1 WHERE id = ?").run(other.id); // 只有安麗會員可以輸入編號（2026-12-15）
     expect((await setNumber(other, "9475831")).status).toBe(200);
-    expect(await resolve("TW9475831")).toEqual({ member_id: other.id });
+    expect(await resolve("TW9475831")).toEqual({ member_id: other.id, auto: false });
     expect((await req(null, "GET", "/TW9475831")).status).toBe(200);
     // a former owner who never signed in to this App, or is no longer active, is not found
     db.raw.prepare("DELETE FROM member_apps WHERE member_id = ?").run(m.id);
     expect(await resolve("TW5556667")).toBe(404);
     use(m);
-    expect(await resolve("TW5556667")).toEqual({ member_id: m.id, moved: true });
+    expect(await resolve("TW5556667")).toMatchObject({ member_id: m.id, moved: true });
     // going back to a code used before makes it the current code again (and it leaves the history)
     now = new Date(now.getTime() + 25 * 3600 * 1000);
     t = await token();
     expect((await setNumber(m, "5556667")).status).toBe(200);
-    expect(await resolve("TW5556667")).toEqual({ member_id: m.id });
+    expect(await resolve("TW5556667")).toEqual({ member_id: m.id, auto: false });
     expect(db.raw.prepare("SELECT code FROM public_code_history WHERE member_id = ? ORDER BY code").all(m.id)).toEqual([{ code: "JP5556667" }, { code: first.toUpperCase() }, { code: "TW9475831" }].sort((a, b) => (a.code < b.code ? -1 : 1)));
     // nothing about codes in the audit log; the history goes with the account
     expect(JSON.stringify(db.raw.prepare("SELECT detail FROM audit_log").all())).not.toContain("5556667");

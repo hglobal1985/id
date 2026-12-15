@@ -174,6 +174,7 @@ describe("spouses share rank for eligibility", () => {
   it("a bound spouse's approved rank counts for both", async () => {
     const a = await verifiedMember("sa", "12a");
     const b = await verifiedMember("sb", "15");
+    db.raw.prepare("UPDATE member_numbers SET number = '2222222' WHERE member_id = ?").run(b.id); // b 自己輸入過的編號（系統自動編號不能拿來填，2026-12-15）
     const bNumber = db.raw.prepare("SELECT country, number FROM member_numbers WHERE member_id = ?").get(b.id);
     const dup = (await (await put(a, "/v1/me/profile/fields/member_number", { value: [bNumber] })).json()) as { duplicate_candidates: { candidate_id: string }[] };
     const spouseToken = await issueTokens(env, defaultDeps, ISSUER, {
