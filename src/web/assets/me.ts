@@ -541,7 +541,7 @@ export const ME_JS = String.raw`
         var dd = HG.dropdown({ options: def.options, value: e.country, searchable: true });
         var shown = e.number.indexOf(e.country) === 0 ? e.number.slice(e.country.length) : e.number;
         var blank = mustFill && list.children.length === 0;
-        var num = el("input", { type: "text", maxlength: 20, inputmode: "numeric", "aria-label": "會員編號", placeholder: "7 位數字" }); num.value = blank ? "" : shown;
+        var num = el("input", { type: "text", maxlength: 20, inputmode: "numeric", "aria-label": "會員編號", placeholder: "編號" }); num.value = blank ? "" : shown;
         var row = el("div", { class: "num-line" }, [dd.el, num, max > 1 ? el("button", { type: "button", class: "small", text: "移除", onclick: function () { row.remove(); placePlus(); } }) : null]);
         row.getValue = function () { return { country: dd.get(), number: blank ? num.value : (num.value === shown ? e.number : num.value) }; };
         list.appendChild(row);

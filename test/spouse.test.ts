@@ -63,7 +63,7 @@ type Entry = { country: string; number: string };
 const numbersOf = (id: string) =>
   db.raw.prepare("SELECT country, number FROM member_numbers WHERE member_id = ? ORDER BY position").all(id).map((r) => ({ country: r.country, number: r.number })) as Entry[];
 const setNumbers = (m: M, value: Entry[]) => call(m, "PUT", "/v1/me/profile/fields/member_number", { value });
-// 會員編號新規則（2026-12-15）：只有安麗會員可以輸入編號，而且要剛好 7 位數、不可 0 開頭；別人的系統自動編號不能拿來填。
+// 會員編號新規則（2026-12-15）：只有安麗會員可以輸入編號，只能數字、不可 0 開頭（沒有位數限制）；別人的系統自動編號不能拿來填。
 // 這些測試裡的會員都先當成安麗事業經營者；需要「對方已經有自己的編號」時用 give() 直接寫入（不佔每日修改次數）。
 const amwayOn = (m: M) => db.raw.prepare("UPDATE members SET amway_enabled = 1 WHERE id = ?").run(m.id);
 const give = (m: M, number: string) => {
@@ -162,7 +162,7 @@ describe("member number rules by identity (ADR 0063)", () => {
     const b = await member("g-b", "乙");
     amwayOn(a);
     expect(await mn(a)).toMatchObject({ identity: "business", customized: false, auto: false, number_unknown: false, public_url: null });
-    for (const [n, why] of [["123456", "seven_digits"], ["12345678", "seven_digits"], ["0123456", "leading_zero"], ["12A4567", "digits_only"], ["12-4567", "digits_only"]] as const) {
+    for (const [n, why] of [["0123456", "leading_zero"], ["012345", "leading_zero"], ["12A4567", "digits_only"], ["12-4567", "digits_only"]] as const) {
       const r = await setNumbers(a, [{ country: "TW", number: n }]);
       expect(r.status, n).toBe(422);
       expect(await reason(r), n).toBe(why);
@@ -173,6 +173,9 @@ describe("member number rules by identity (ADR 0063)", () => {
     expect(await reason(await setNumbers(a, [{ country: "TW", number: sys.number.slice(2) }]))).toBe("leading_zero");
     expect((await unknown(a, true)).status).toBe(422); // no 不知道編號 for a 事業經營者
     expect(await reason(await unknown(a, true))).toBe("not_consumer");
+    // no length rule: every country has its own format (杜杜龍 2026-12-15)
+    expect((await setNumbers(a, [{ country: "TW", number: "123456" }])).status).toBe(200);
+    expect((await setNumbers(a, [{ country: "TW", number: "1234567890" }])).status).toBe(200);
     expect((await setNumbers(a, [{ country: "TW", number: "9475831" }])).status).toBe(200);
     expect(await mn(a)).toMatchObject({ customized: true, auto: false, public_url: `${ISSUER}/TW9475831` });
   });

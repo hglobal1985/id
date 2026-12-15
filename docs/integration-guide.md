@@ -447,3 +447,7 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - API：`GET /v1/me/profile` 的 member_number 多 auto、number_unknown、identity（customized 改為「目前是本人輸入的」）；`PUT /v1/me/profile/fields/number_unknown`；輸入檢查（7 位數、不可 0 開頭、不可是系統編號、非安麗會員不能改）；members/lookup 的 public_code 沒有可用編號回 null、每位多 auto；resolve-code 多 auto。
 - 中央會員中心頁：消費者有「不知道編號」勾選；系統自動編號不顯示（頭像區、公開頁）。
 - 檢查清單第 80 項（回報改為第 81 項）。ADR 0063。
+
+## 6.58 會員編號取消位數限制（2026-12-15.2）
+- 杜杜龍 2026-12-15 更正：每個國家的安麗會員編號格式不同，取消「剛好 7 位數」（`manualNumberProblem` 不再回 seven_digits）；仍然只能數字、不可 0 開頭、不可是系統自動編號，技術上限 20 碼。
+- 檢查清單第 81 項（回報改為第 82 項）。

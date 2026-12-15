@@ -140,10 +140,9 @@ export function isSystemNumber(e: MemberNumberEntry): boolean {
   return e.number.startsWith(e.country) && /^0\d{6,9}$/.test(e.number.slice(e.country.length));
 }
 
-/** 本人新輸入的編號：數字部分剛好 7 位數，而且不可以 0 開頭（0 開頭是系統自動編號專用）。合格回 null。 */
+/** 本人新輸入的編號：只能是數字，而且不可以 0 開頭（0 開頭是系統自動編號專用）。沒有位數限制（杜杜龍 2026-12-15 更正：每個國家的安麗會員編號格式不同；技術上限 20 碼）。合格回 null。 */
 export function manualNumberProblem(number: string): { reason: string; message: string } | null {
   if (!/^\d+$/.test(number)) return { reason: "digits_only", message: "會員編號只能輸入數字" };
-  if (number.length !== 7) return { reason: "seven_digits", message: "會員編號必須剛好 7 位數" };
   if (number.startsWith("0")) return { reason: "leading_zero", message: "會員編號不可以 0 開頭" };
   return null;
 }
