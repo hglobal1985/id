@@ -1,4 +1,3 @@
-import { watchHglobal } from "./db/hglobal";
 import { backfillCouples } from "./db/couples";
 import { createApp } from "./app";
 import type { Env } from "./env";
@@ -9,6 +8,8 @@ import { runUptime } from "./jobs/uptime";
 import { runErrorDigest } from "./jobs/error-digest";
 import { runWeeklyBackup } from "./jobs/backup";
 import { moveAvatarsToR2, sweepAvatars } from "./jobs/files";
+// 這行要放在其他 import 之後（放第一行會改變模組載入順序，Cloudflare 部署會失敗：2026-12-16 code 10013）。
+import { watchHglobal } from "./db/hglobal";
 
 const app = createApp();
 
