@@ -33,8 +33,8 @@ import {
 } from "../profile/definitions";
 import { lifeChartOf, zodiacSign } from "../profile/astro";
 import { bearerAuth, missingScope } from "./auth";
-import { ensureMemberNumber, readNumbers } from "../db/member-numbers";
-import { putMemberNumbers } from "./member-number";
+import { ensureMemberNumber, numberStateOf, readNumbers } from "../db/member-numbers";
+import { putMemberNumbers, putNumberUnknown } from "./member-number";
 import { publicId } from "../profile/member-number";
 import { resolveIssuer } from "../oidc/config";
 
@@ -96,6 +96,9 @@ const ProfileFieldSchema = z.object({
   note: z.string().optional().openapi({ description: "member_number only: 隨機產生，不可修改 (Amway off) / 建議修改會員編號 (Amway on)" }),
   max_items: z.number().int().optional(),
   public_url: z.string().nullable().optional(),
+  auto: z.boolean().optional().openapi({ description: "member_number only (2026-12-15): true = the number in use is a system number (a 非安麗會員, or a 安麗會員消費者 who ticked 不知道編號). Apps never show it and offer no input; it is only for addresses and internal codes." }),
+  number_unknown: z.boolean().optional().openapi({ description: "member_number only (2026-12-15): the 安麗會員消費者 ticked 「不知道編號」. Set with PUT /v1/me/profile/fields/number_unknown {value: true|false}; only a 安麗會員消費者 may set true (else 422 not_consumer)." }),
+  identity: z.enum(["business", "consumer", "non_amway"]).optional().openapi({ description: "member_number only (2026-12-15): business = 安麗事業經營者, consumer = 安麗會員消費者 (amway_newcomer true), non_amway = 非安麗會員." }),
   customized: z.boolean().optional().openapi({ description: "member_number only: true once the member typed and saved a number of their own (false = still the system's random number; Apps leave the box blank and require the member to fill it while 「非Amway會員」 is not ticked)" }),
 });
 
@@ -147,7 +150,7 @@ const putFieldRoute = createRoute({
   security,
   request: {
     params: z.object({ field_key: z.string().max(64) }),
-    body: { required: true, content: json(z.object({ value: FieldValueSchema })) },
+    body: { required: true, content: json(z.object({ value: z.union([FieldValueSchema, z.boolean()]).openapi({ description: "A boolean only for field_key number_unknown (不知道編號, 2026-12-15)." }) })) },
   },
   responses: {
     200: { description: "Saved", content: json(z
@@ -302,16 +305,21 @@ export function registerProfileRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
     const numbers = storedNumbers.length ? storedNumbers : await ensureMemberNumber(c.env.DB, member.id, member.registration_country, deps.now(), c.get("requestId"));
     const amway = member.amway_enabled === 1;
     const issuer = resolveIssuer(c.env, c.req.url);
+    // 會員編號新規則（杜杜龍 2026-12-15，ADR 0063）：本人輸入過才算有編號；非安麗會員與勾了「不知道編號」的消費者用系統自動編號（不顯示）。
+    const numState = await numberStateOf(c.env.DB, member, numbers);
     const memberNumber = {
       value: numbers,
       visibility: "public" as const,
       updated_at: null,
       label: amway ? MEMBER_NUMBER_DEFINITION.label_when_amway : MEMBER_NUMBER_DEFINITION.label,
       // The "recommended to change" reminder is gone for good once the member has changed the number once.
-      ...(amway ? (member.number_customized === 1 ? {} : { note: MEMBER_NUMBER_DEFINITION.help_when_amway }) : { note: MEMBER_NUMBER_DEFINITION.help_when_not_amway }),
+      ...(amway ? (numState.own ? {} : { note: MEMBER_NUMBER_DEFINITION.help_when_amway }) : { note: MEMBER_NUMBER_DEFINITION.help_when_not_amway }),
       max_items: amway ? MEMBER_NUMBER_DEFINITION.max_items_when_amway : MEMBER_NUMBER_DEFINITION.max_items,
-      public_url: numbers[0] ? `${issuer}/${encodeURIComponent(publicId(numbers[0]))}` : null,
-      customized: member.number_customized === 1,
+      public_url: numbers[0] && numState.usable ? `${issuer}/${encodeURIComponent(publicId(numbers[0]))}` : null,
+      customized: numState.own,
+      auto: numState.auto,
+      number_unknown: numState.unknown,
+      identity: numState.identity,
     };
     const birthday = typeof fields.birthday?.value === "string" ? fields.birthday.value : null;
     const chart = birthday ? lifeChartOf(birthday) : null;
@@ -340,6 +348,7 @@ export function registerProfileRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
   app.openapi(putFieldRoute, async (c) => {
     const { field_key } = c.req.valid("param");
     if (field_key === "member_number") return putMemberNumbers(c, deps) as never;
+    if (field_key === "number_unknown") return putNumberUnknown(c, deps) as never;
     const def = getFieldDefinition(field_key);
     if (!def) return c.json(errorBody("not_found", "Unknown field", c.get("requestId"), { field_key }), 404);
     const denied = missingScope(c, [def.scope]);

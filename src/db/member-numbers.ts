@@ -9,9 +9,11 @@ import {
   SELF_CHANGES_PER_DAY,
   entryKey,
   generateMemberNumber,
+  numberState,
   PUBLIC_CODE_SQL,
   publicCode,
   type MemberNumberEntry,
+  type NumberState,
 } from "../profile/member-number";
 
 const CANDIDATE_TTL = 3600;
@@ -205,4 +207,30 @@ export async function resolveCandidate(db: D1Database, memberId: string, candida
 export function firstShared(a: MemberNumberEntry[], b: MemberNumberEntry[]): MemberNumberEntry | null {
   const keys = new Set(b.map(entryKey));
   return a.find((e) => keys.has(entryKey(e))) ?? null;
+}
+
+// ---------- 會員編號新規則（杜杜龍 2026-12-15，ADR 0063） ----------
+/** 這位會員是不是安麗會員消費者（勾了安麗新朋友）。 */
+export async function isNewcomer(db: D1Database, memberId: string): Promise<boolean> {
+  const r = await db.prepare("SELECT value FROM amway_field_values WHERE member_id = ? AND field_key = 'amway_newcomer'").bind(memberId).first<{ value: string | null }>();
+  return r?.value === "true";
+}
+
+/** 會員編號目前的狀態（身分、有沒有本人輸入的編號、是不是系統自動編號、能不能用）。 */
+export async function numberStateOf(db: D1Database, m: { id: string; amway_enabled: number; number_unknown: number }, numbers?: MemberNumberEntry[]): Promise<NumberState> {
+  const [list, newcomer] = await Promise.all([numbers ? Promise.resolve(numbers) : readNumbers(db, m.id), m.amway_enabled === 1 ? isNewcomer(db, m.id) : Promise.resolve(false)]);
+  return numberState({ amwayEnabled: m.amway_enabled === 1, newcomer, numberUnknown: m.number_unknown === 1 }, list[0]);
+}
+
+/** 本人輸入的編號不可以和任何會員的系統自動編號相同（目前在用的，或替他保留的）。回傳撞到的那一組，沒有就是 null。 */
+export async function systemNumberClash(db: D1Database, list: MemberNumberEntry[]): Promise<MemberNumberEntry | null> {
+  for (const e of list) {
+    const code = publicCode(e);
+    const r = await db
+      .prepare("SELECT 1 AS x FROM member_numbers WHERE UPPER(number) = ?1 UNION ALL SELECT 1 FROM members WHERE UPPER(reserved_number) = ?1 LIMIT 1")
+      .bind(code)
+      .first<{ x: number }>();
+    if (r) return e;
+  }
+  return null;
 }

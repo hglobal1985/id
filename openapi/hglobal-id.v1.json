@@ -436,6 +436,23 @@
                     "null"
                   ]
                 },
+                "auto": {
+                  "type": "boolean",
+                  "description": "member_number only (2026-12-15): true = the number in use is a system number (a 非安麗會員, or a 安麗會員消費者 who ticked 不知道編號). Apps never show it and offer no input; it is only for addresses and internal codes."
+                },
+                "number_unknown": {
+                  "type": "boolean",
+                  "description": "member_number only (2026-12-15): the 安麗會員消費者 ticked 「不知道編號」. Set with PUT /v1/me/profile/fields/number_unknown {value: true|false}; only a 安麗會員消費者 may set true (else 422 not_consumer)."
+                },
+                "identity": {
+                  "type": "string",
+                  "enum": [
+                    "business",
+                    "consumer",
+                    "non_amway"
+                  ],
+                  "description": "member_number only (2026-12-15): business = 安麗事業經營者, consumer = 安麗會員消費者 (amway_newcomer true), non_amway = 非安麗會員."
+                },
                 "customized": {
                   "type": "boolean",
                   "description": "member_number only: true once the member typed and saved a number of their own (false = still the system's random number; Apps leave the box blank and require the member to fill it while 「非Amway會員」 is not ticked)"
@@ -1834,6 +1851,10 @@
                   "type": "object",
                   "additionalProperties": {}
                 },
+                "auto": {
+                  "type": "boolean",
+                  "description": "Only when member_number or public_code is in `fields` (2026-12-15): true = the code is a system number (a 非安麗會員, or a 安麗會員消費者 who ticked 不知道編號): usable in addresses, never shown. A member with no usable number (a 安麗事業經營者 or 消費者 who has not typed one) has public_code null."
+                },
                 "rank_label": {
                   "type": [
                     "string",
@@ -1924,6 +1945,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "auto": {
+            "type": "boolean",
+            "description": "true = the code is a system number (2026-12-15): the page may open, but the App never shows the code on screen."
           },
           "moved": {
             "type": "boolean",
@@ -2422,7 +2447,30 @@
                 "type": "object",
                 "properties": {
                   "value": {
-                    "$ref": "#/components/schemas/FieldValue"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/MemberNumberEntry"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ],
+                    "description": "A boolean only for field_key number_unknown (不知道編號, 2026-12-15)."
                   }
                 },
                 "required": [

@@ -133,3 +133,38 @@ export function mergeForSpouses(
 export function whoGetsNewNumber(binding: { initiator_id: string; partner_id: string }): string {
   return binding.initiator_id;
 }
+
+// ---------- 會員編號新規則（杜杜龍 2026-12-15，ADR 0063） ----------
+/** 系統自動編號：國碼＋0 開頭的數字（TW0112342）。本人輸入的編號不帶國碼、不可以 0 開頭，所以兩者不會相同。 */
+export function isSystemNumber(e: MemberNumberEntry): boolean {
+  return e.number.startsWith(e.country) && /^0\d{6,9}$/.test(e.number.slice(e.country.length));
+}
+
+/** 本人新輸入的編號：數字部分剛好 7 位數，而且不可以 0 開頭（0 開頭是系統自動編號專用）。合格回 null。 */
+export function manualNumberProblem(number: string): { reason: string; message: string } | null {
+  if (!/^\d+$/.test(number)) return { reason: "digits_only", message: "會員編號只能輸入數字" };
+  if (number.length !== 7) return { reason: "seven_digits", message: "會員編號必須剛好 7 位數" };
+  if (number.startsWith("0")) return { reason: "leading_zero", message: "會員編號不可以 0 開頭" };
+  return null;
+}
+
+/** 三種身分：安麗事業經營者、安麗會員消費者（勾了安麗新朋友）、非安麗會員。 */
+export type NumberIdentity = "business" | "consumer" | "non_amway";
+export interface NumberState {
+  identity: NumberIdentity;
+  /** 本人親手輸入過的編號（第一組不是系統自動編號）。 */
+  own: boolean;
+  /** 目前使用的是系統自動編號：非安麗會員，或勾了「不知道編號」的消費者。App 不可顯示。 */
+  auto: boolean;
+  /** 消費者勾了「不知道編號」。 */
+  unknown: boolean;
+  /** 有可以用的編號（own 或 auto）。false＝視為沒有會員編號，public_code 是 null。 */
+  usable: boolean;
+}
+export function numberState(m: { amwayEnabled: boolean; newcomer: boolean; numberUnknown: boolean }, first: MemberNumberEntry | null | undefined): NumberState {
+  const identity: NumberIdentity = !m.amwayEnabled ? "non_amway" : m.newcomer ? "consumer" : "business";
+  const own = !!first && !isSystemNumber(first);
+  const unknown = identity === "consumer" && m.numberUnknown && !own;
+  const auto = !!first && !own && (identity === "non_amway" || unknown);
+  return { identity, own, auto, unknown, usable: own || auto };
+}

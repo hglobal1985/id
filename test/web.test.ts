@@ -252,17 +252,19 @@ describe("public profile /<member number>", () => {
     expect(n).toMatch(/^TW0\d{6}$/);
     expect((await req(b, "GET", "/my")).headers.get("location")).toBe(`/my/${n}`);
     const prof = (await (await req(b, "GET", "/v1/me/profile")).json()) as { fields: { member_number: { public_url: string } } };
-    expect(prof.fields.member_number.public_url).toBe(`${ISSUER}/${n}`);
+    expect(prof.fields.member_number.public_url).toBeNull(); // 安麗事業經營者還沒自己輸入編號：視為沒有編號（2026-12-15）
   });
 
   it("bound spouses share one URL with a switcher", async () => {
     const a = await person("a", "甲");
     const b = await person("b", "乙");
+    db.raw.prepare("UPDATE members SET amway_enabled = 1").run();
+    db.raw.prepare("UPDATE member_numbers SET number = '2222222' WHERE member_id = ?").run(b.id); // b 自己的編號（系統自動編號不能拿來填，2026-12-15）
     const bn = db.raw.prepare("SELECT country, number FROM member_numbers WHERE member_id = ?").get(b.id) as { country: string; number: string };
     const dup = (await (await req(a, "PUT", "/v1/me/profile/fields/member_number", { value: [bn] })).json()) as { duplicate_candidates: { candidate_id: string }[] };
     expect((await req(a, "POST", "/v1/me/spouse", { candidate_id: dup.duplicate_candidates[0]?.candidate_id })).status).toBe(200);
-    const html = await (await req(null, "GET", `/${bn.number}?m=1`)).text();
-    expect(html).toContain(`href="/${bn.number}?m=0"`);
+    const html = await (await req(null, "GET", "/TW2222222?m=1")).text();
+    expect(html).toContain('href="/TW2222222?m=0"');
     expect(html).toContain('class="on">乙');
   });
 });
@@ -369,7 +371,7 @@ describe("member center template (same layout as starry.phd)", () => {
     await req(a, "PUT", "/v1/me/amway/fields/education_system", { value: "某系統" });
     db.raw.prepare("INSERT OR REPLACE INTO amway_field_values (member_id, field_key, value, pending_value, status, value_approved, updated_at) VALUES (?, 'education_center', '\"南京 062\"', NULL, 'not_required', 0, 'x')").run(a.id); // a center for a non-寰宇 system can no longer be saved through the API
     let html = await (await req(null, "GET", `/${n.number}`)).text();
-    expect(html).toContain("會員編號");
+    expect(html).not.toContain("會員編號"); // a system number is never shown (2026-12-15, ADR 0063)
     expect(html).toMatch(/<span class="rank k-system rk0" title="系統：某系統">某系統<\/span>/);
     expect(html).toMatch(/<span class="rank k-center rk0" title="中心：南京 062">南京 062<\/span>/);
     expect(html).not.toContain("k-rank"); // no reviewed rank yet

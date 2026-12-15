@@ -6,8 +6,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-14.1";
-export const HANDOFF_UPDATED = "2026-12-14 12:12（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-15.1";
+export const HANDOFF_UPDATED = "2026-12-15 11:14（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -268,6 +268,16 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     `   - 【如何得知此 App？app_referral】新的 Amway 欄位，type select，選項在 field-definitions 的 app_referral.options（代碼固定：friend 朋友介紹、line_group Line群組、hglobal_site 寰宇官網、app_store App Store、play_store Play 商店；名稱以 options 的 label 為準），null＝未填；不審核、不公開。讀 GET /v1/me/amway 的 fields.app_referral，寫 PUT ${origin}/v1/me/amway/fields/app_referral，body {"value": "friend"}（不是選項回 422 not_an_option）。`,
     `   - 【補充說明 app_referral_detail】文字、最長 50 字、不審核、不公開，只有 app_referral 是 friend 或 line_group 時可以填（其他情況寫入非空值回 422 reason not_applicable；請先存 app_referral 再存它）。field-definitions 的 app_referral_detail 多 detail_of: "app_referral" 與 detail_when: [{option: "friend", label: "哪一位朋友介紹？", suggest: "app_referral_friend"}, {option: "line_group", label: "哪一個line群組看到？", suggest: "app_referral_line_group"}]：畫面依目前選的 option 顯示對應的問句與建議清單，沒有對應就把這一列藏起來。app_referral 換成其他選項（或清空）時，中央自動把 app_referral_detail 清空。建議清單：GET ${origin}/v1/vocab/suggestions?pool=app_referral_friend|app_referral_line_group&q=<文字>（同其他關聯詞）；app_referral_friend 和上手白金一樣先列已註冊會員的名字（回應多 member_suggestions），再接會員填過的關聯詞。兩個關聯詞池在中央後台「關聯詞」頁可以管理。`,
     `   - 【代改與讀別人】協助窗口與超級管理員代改 PUT ${origin}/v1/eligibility/members/<member_id>/profile 多三個欄位：amway_newcomer（布林）、app_referral（選項代碼或 null）、app_referral_detail（文字或 null；規則同上，同一次送出的 app_referral 優先；換成不需要補充的選項時中央一併清空，changed 會多一個 app_referral_detail），上手白金、上手鑽石、系統、中心也接受「不知道」（中心的「不知道」與「無」不檢查中心詞庫）。協助窗口讀到的會員資料（assist/members、team/members、GET members/<member_id>/profile）多 amway_newcomer、app_referral（代碼）、app_referral_detail。members/lookup 的 fields 可以要 amway_newcomer、app_referral、app_referral_detail（要先在中央後台「App › 平台設定」勾選才會回；沒開 Amway 專區的會員回 null）。中央後台的會員列表與會員明細也看得到，方便統計新朋友從哪裡來。`,
+    "26. 會員編號新規則（平台規範，杜杜龍 2026-12-15 定案，2026-12-15.1 新增；所有 App 一體適用，取代之前「還沒輸入就先用系統隨機編號」的做法）：",
+    "   - 三種身分（中央判斷，GET /v1/me/profile 的 fields.member_number.identity 回 business｜consumer｜non_amway）：安麗事業經營者＝沒勾「非安麗會員」也沒勾安麗新朋友；安麗會員消費者＝amway_newcomer 為 true；非安麗會員＝勾了「非安麗會員」。",
+    "   - (1) 安麗事業經營者：會員編號一定要本人親手輸入。還沒輸入的（customized 為 false）一律視為「沒有會員編號」：不可以使用或顯示系統隨機編號，也沒有「不知道編號」的選項。(2) 安麗會員消費者：預設也要本人輸入；但可以自己勾選「不知道編號」，勾了之後改用系統自動編號，照常使用所有需要編號的功能；之後知道編號了可以取消勾選、改填自己的編號（本人一輸入編號，中央就自動取消這個勾選）。這個勾選只開放給安麗會員消費者。(3) 非安麗會員：註冊或切換成這個身分時自動配一組固定的系統編號（國碼＋0 開頭的 7 位亂數），不可修改、沒有輸入欄位、任何前台畫面都不顯示，只當內部代碼與網址代碼使用。",
+    `   - 【讀】GET ${origin}/v1/me/profile 的 fields.member_number 多三個欄位：auto（boolean，true＝目前使用的是系統自動編號：非安麗會員，或勾了「不知道編號」的消費者；App 不可顯示、不提供修改欄位）、number_unknown（boolean，消費者是否勾了「不知道編號」）、identity（上面三種身分）。customized 的意思改為「目前的第一組編號是本人輸入的」（本人輸入後又變回系統編號，例如切換過身分，會回到 false）。customized 與 auto 都是 false＝沒有可用的編號：public_url 是 null，value 裡那組系統編號不可以使用或顯示。`,
+    `   - 【寫「不知道編號」】PUT ${origin}/v1/me/profile/fields/number_unknown，body {"value": true|false}（需要 profile.basic.write）。只有安麗會員消費者可以設成 true，其他身分送 true 回 422 invalid_field（details.reason not_consumer）；已經和配偶用同一組編號綁定的回 422 reason bound；不是布林回 422 reason type。設成 true 時，原本自己輸入過編號的會換回系統自動編號（同一位會員永遠是同一組）。回 {field_key, value, auto, customized, updated_at}。換成其他身分時中央自動取消這個勾選。`,
+    `   - 【手動輸入的檢查】PUT ${origin}/v1/me/profile/fields/member_number 對本人新輸入的每一組編號檢查（不合格回 422 invalid_field，error.message 是可以直接顯示的中文原因，details.reason 如下）：只能是數字（digits_only）；數字部分必須剛好 7 位數（seven_digits）；不可以 0 開頭（leading_zero，0 開頭 7 位數是系統自動編號專用）；不可以和任何會員的系統自動編號相同、也不可以把系統自動編號當成自己的送進來（system_number）；非安麗會員不能修改編號（auto_number）。原本就存著的舊編號不重新檢查。夫妻共用同一組編號（-1／-2）的規則照舊。`,
+    "   - 【讀別人】members/lookup：fields 要 public_code（或 member_number）時，本人輸入過編號的會員照舊回他的代碼；auto 為 true 的會員回系統自動編號的代碼（網址可以用，但 App 不顯示）；安麗事業經營者還沒輸入、消費者還沒輸入也沒勾「不知道編號」的回 null。每位會員多回一個 auto（boolean，和 member_id、fields 同一層），讓 App 知道這組代碼不可顯示。members/resolve-code 的回應也多 auto（true＝這個代碼是系統自動編號）。",
+    "   - 【舊連結】已經用系統隨機編號分享出去的舊連結：會員填入真編號前，resolve-code 照舊找得到（即使 lookup 的 public_code 已經是 null）；填入後照 2026-12-09.5 的舊代碼轉址規則回 moved:true，App 轉到新代碼。",
+    "   - 【現有資料】安麗事業經營者與安麗會員消費者裡 customized 為 false 的會員，一律視為未填（public_code 回 null）；下次使用需要編號的功能時由 App 請他輸入（消費者另外可以勾「不知道編號」）。非安麗會員維持原本那組系統編號。",
+    "   - 【App 要做的事】(1) 凡是會用到會員編號的功能（分享網址、邀請註冊、邀請分享連結、個人頁分享、儲存櫃等），會員沒有可用編號時（customized 與 auto 都是 false；看別人時是 public_code 為 null），App 必須先請他輸入並寫回中央；安麗會員消費者另外提供「不知道編號」勾選；安麗事業經營者沒有這個選項。(2) auto 為 true 的編號，App 不可顯示在畫面上、不提供修改欄位，只能用在網址與內部代碼。(3) 帳號綁定（例如 LINE）一律用「按連結綁定」，不再請會員傳送或輸入會員編號。中央自己的會員中心頁與公開頁已照做（公開頁不顯示系統自動編號）。",
     "",
     "## 四、規則",
     "- 不要自行改用原生 Google 登入或舊的 OIDC（/oauth/authorize）流程；這款 App 不需要也不應持有 client secret。如果現有程式或 Worker 設定裡還有 HGLOBAL_ID_CLIENT_SECRET 之類的機密，改用本指令的登入方式後就不再讀取它，並回報杜杜龍（移除機密需要杜杜龍核准，不要自己刪）。",
@@ -364,7 +374,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "77. 上下線關係查詢（2026-12-12.2，三、24）：App 有「開放給自己團隊的上線與下線」這類規則時（例如行動大學的 Line儲存櫃），用 POST /v1/eligibility/team/related 問關係（upline／downline／both 可以看，none 不行），不要自己比對名字或獎銜；結果只放記憶體最多 10 分鐘，不保存、不寫日誌；非 200 一律當作沒有關係。沒有這類規則的 App 回報「不適用」。",
     "78. 超級管理員代看會員的團隊（2026-12-12.3，三、24）：有「檢視身份」功能的 App（行動大學），超級管理員用某位會員的身份看「我的團隊」時，team/me 與 team/members 帶 as_member_id=<那位會員的 member_id>（用超級管理員本人的 Token）；只能在檢視身份時使用，名單只放記憶體、不保存、不寫日誌，非 200 一律當作看不到。沒有「檢視身份」功能的 App 回報「不適用」。",
     "79. 安麗新朋友、不知道、如何得知此 App？（2026-12-14.1，三、25）：(1)「非安麗會員」改讀 non_amway_label，畫面不要再寫死舊字；(2) 在「非安麗會員」下面加「安麗新朋友」勾勾（amway_newcomer，勾了非安麗會員就藏起來）；勾了以後只顯示 newcomer.fields 的欄位，其他欄位隱藏、不必填；(3) upline_platinum、upline_diamond、education_system、education_center 在安麗新朋友時提供「不知道」勾勾（存文字「不知道」），系統是「不知道」時中心可選中心清單或「不知道」；(4) 加「如何得知此 App？」單選（app_referral）與補充說明（app_referral_detail，依 detail_when 顯示問句與建議清單，換選項時清空）；(5) 有代改畫面的 App 把三個新欄位與「不知道」接上 PUT members/<member_id>/profile；(6) 必填提醒一律照 GET /v1/me/amway 的 missing，不自己推算。沒有會員基本資料畫面的 App 回報「不適用」。",
-    "80. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "80. 會員編號新規則（2026-12-15.1，三、26）：(1) 凡是會用到會員編號的功能（分享網址、邀請註冊、邀請分享連結、個人頁分享、儲存櫃等），會員沒有可用編號時（自己：member_number 的 customized 與 auto 都是 false；別人：public_code 為 null）先請他輸入並寫回中央；安麗會員消費者另外提供「不知道編號」勾選（PUT /v1/me/profile/fields/number_unknown），安麗事業經營者沒有這個選項；(2) auto 為 true 的編號不可顯示在畫面上、不提供修改欄位，只用在網址與內部代碼；非安麗會員沒有編號輸入欄位；(3) 輸入檢查的原因直接顯示中央回的 error.message（7 位數、不可 0 開頭、不可是系統編號）；(4) 帳號綁定（例如 LINE）一律用「按連結綁定」，不再請會員傳送或輸入會員編號；(5) 不要再把 customized 為 false 的系統隨機編號拿來用或顯示。沒有用到會員編號的 App 回報「不適用」。",
+    "81. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }

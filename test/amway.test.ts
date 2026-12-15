@@ -283,7 +283,7 @@ describe("enable switch", () => {
     expect((await prof()).value).toEqual(body.member_number);
     expect((await prof()).note).toBe("隨機產生，不可修改");
     await enable(m);
-    expect((await prof()).note).toBeUndefined();
+    expect((await prof()).note).toBe("建議修改會員編號"); // back on with the system number: no number of their own yet (2026-12-15)
     // Every time it is turned off the same fixed random number comes back (杜杜龍 2026-12-03).
     const again = (await (await call(m, "PUT", "/v1/me/amway/enabled", { enabled: false })).json()) as { member_number: { number: string }[] };
     expect(again.member_number[0]?.number).toBe(body.member_number[0]?.number);
@@ -306,6 +306,7 @@ describe("enable switch", () => {
     const b = await member("g-b", "乙");
     await enable(a);
     await enable(b);
+db.raw.prepare("UPDATE member_numbers SET number = '2222222' WHERE member_id = ?").run(b.id); // b 自己輸入過的編號（系統自動編號不能拿來填，2026-12-15）
     const bNumber = db.raw.prepare("SELECT country, number FROM member_numbers WHERE member_id = ?").get(b.id);
     const dup = (await (await call(a, "PUT", "/v1/me/profile/fields/member_number", { value: [bNumber] })).json()) as { duplicate_candidates: { candidate_id: string }[] };
     expect((await call(a, "POST", "/v1/me/spouse", { candidate_id: dup.duplicate_candidates[0]?.candidate_id })).status).toBe(200);
@@ -533,6 +534,7 @@ describe("spouses share rank", () => {
     }
     await put(a, "rank", "12");
     await put(b, "rank", "15");
+db.raw.prepare("UPDATE member_numbers SET number = '2222222' WHERE member_id = ?").run(b.id); // b 自己輸入過的編號（系統自動編號不能拿來填，2026-12-15）
     const bNumber = db.raw.prepare("SELECT country, number FROM member_numbers WHERE member_id = ?").get(b.id);
     const dup = (await (await call(a, "PUT", "/v1/me/profile/fields/member_number", { value: [bNumber] })).json()) as { duplicate_candidates: { candidate_id: string; rank: string | null }[] };
     expect(dup.duplicate_candidates[0]?.rank).toBeNull(); // only reviewed ranks are shown

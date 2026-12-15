@@ -40,6 +40,8 @@ export interface MemberRow {
   search_indexable: number;
   /** 1 once the member has changed the member number themselves. */
   number_customized: number;
+  /** 安麗會員消費者勾了「不知道編號」（ADR 0063）。 */
+  number_unknown: number;
 }
 
 /** The picture URL when it is an https address (Google serves profile pictures from googleusercontent.com). */

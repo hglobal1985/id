@@ -91,7 +91,7 @@ const memberDataRoute = createRoute({
     body: { required: true, content: json(z.object({ member_ids: z.array(z.string().uuid()).min(1).max(MEMBER_LOOKUP_MAX), fields: z.array(z.string().max(40)).min(1).max(60), use: z.enum(DATA_USES) })) },
   },
   responses: {
-    200: { description: "Members", content: json(z.object({ members: z.array(z.object({ member_id: z.string(), fields: z.record(z.string(), z.unknown()), rank_label: z.string().nullable().optional().openapi({ description: "Only when `rank` is in `fields`: the Chinese wording of the member's approved rank (same text as GET /v1/amway/field-definitions rank.options), or null." }), rank_label_short: z.string().nullable().optional().openapi({ description: "Only when `rank` is in `fields`: rank_label shortened for display (全球獎銜→GAR , 執行專才鑽石→EDC, 創辦人→F.; short_label in rank.options), or null. Display only, never store." }), rank_label_en: z.string().nullable().optional().openapi({ description: "Only when `rank` is in `fields`: the official English name of the member's approved rank with spaces (Founders Platinum; label_en in rank.options), or null." }), rank_badge: z.object({ badge_url: z.string(), badge: z.object({ width: z.number(), height: z.number(), art_top: z.number(), art_bottom: z.number() }) }).nullable().optional().openapi({ description: "Only when `rank` is in `fields`: the badge picture (public absolute address and canvas geometry), or null when the rank has none." }) })), not_found: z.array(z.string()) }).openapi("MemberDataLookup")) },
+    200: { description: "Members", content: json(z.object({ members: z.array(z.object({ member_id: z.string(), fields: z.record(z.string(), z.unknown()), auto: z.boolean().optional().openapi({ description: "Only when member_number or public_code is in `fields` (2026-12-15): true = the code is a system number (a 非安麗會員, or a 安麗會員消費者 who ticked 不知道編號): usable in addresses, never shown. A member with no usable number (a 安麗事業經營者 or 消費者 who has not typed one) has public_code null." }), rank_label: z.string().nullable().optional().openapi({ description: "Only when `rank` is in `fields`: the Chinese wording of the member's approved rank (same text as GET /v1/amway/field-definitions rank.options), or null." }), rank_label_short: z.string().nullable().optional().openapi({ description: "Only when `rank` is in `fields`: rank_label shortened for display (全球獎銜→GAR , 執行專才鑽石→EDC, 創辦人→F.; short_label in rank.options), or null. Display only, never store." }), rank_label_en: z.string().nullable().optional().openapi({ description: "Only when `rank` is in `fields`: the official English name of the member's approved rank with spaces (Founders Platinum; label_en in rank.options), or null." }), rank_badge: z.object({ badge_url: z.string(), badge: z.object({ width: z.number(), height: z.number(), art_top: z.number(), art_bottom: z.number() }) }).nullable().optional().openapi({ description: "Only when `rank` is in `fields`: the badge picture (public absolute address and canvas geometry), or null when the rank has none." }) })), not_found: z.array(z.string()) }).openapi("MemberDataLookup")) },
     401: err("unauthenticated"),
     403: err("forbidden or field_not_allowed"),
     422: err("invalid_field"),
@@ -109,7 +109,7 @@ const resolveCodeRoute = createRoute({
   security: [{ bearer: [] }],
   request: { params: AppIdParam, body: { required: true, content: json(z.object({ code: z.string().regex(/^[A-Za-z]{2}[0-9]{1,30}$/) })) } },
   responses: {
-    200: { description: "Found", content: json(z.object({ member_id: z.string().optional(), member_ids: z.array(z.string()).optional(), moved: z.literal(true).optional().openapi({ description: "Present when the code is a former one: forward to the member's current code" }) }).openapi("ResolveCodeResult")) },
+    200: { description: "Found", content: json(z.object({ member_id: z.string().optional(), member_ids: z.array(z.string()).optional(), auto: z.boolean().optional().openapi({ description: "true = the code is a system number (2026-12-15): the page may open, but the App never shows the code on screen." }), moved: z.literal(true).optional().openapi({ description: "Present when the code is a former one: forward to the member's current code" }) }).openapi("ResolveCodeResult")) },
     401: err("unauthenticated"),
     403: err("forbidden or field_not_allowed"),
     404: err("not_found (also a malformed code)"),
@@ -230,10 +230,10 @@ export function registerPlatformRoutes(app: OpenAPIHono<AppBindings>, deps: Deps
         return c.json(errorBody("rate_limited", "Too many requests", c.get("requestId"), { retry_after: 60 }), 429) as never;
       }
       c.header("cache-control", "no-store");
-      const { ids, moved } = await resolvePublicCode(c.env.DB, appId, c.req.valid("json").code);
+      const { ids, moved, auto } = await resolvePublicCode(c.env.DB, appId, c.req.valid("json").code);
       if (!ids.length) return c.json(errorBody("not_found", "找不到會員", c.get("requestId")), 404) as never;
       // moved: the code is one the member used before changing their number; the App forwards to the member's current code.
-      return c.json({ ...(ids.length === 1 ? { member_id: ids[0] as string } : { member_ids: ids }), ...(moved ? { moved: true as const } : {}) }, 200);
+      return c.json({ ...(ids.length === 1 ? { member_id: ids[0] as string } : { member_ids: ids }), ...(moved ? { moved: true as const } : {}), auto }, 200);
     },
     (result, c) => {
       if (result.success) return;
