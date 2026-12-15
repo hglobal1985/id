@@ -9,7 +9,8 @@ import { taipeiIso } from "../lib/time";
 import { getAmwayField, validateAmwayValue } from "../amway/fields";
 import { getFieldDefinition, isValidIsoDate, validateFieldValue } from "../profile/definitions";
 import { normTerm } from "../vocab/terms";
-import { canonicalTerms, listTerms } from "./vocab";
+import { canonicalTerms, hglobalNorms, listTerms } from "./vocab";
+import { hglobalOf } from "../amway/hglobal";
 import { listOptions } from "./amway";
 import { badgeFor, loadGallery } from "./rank-badges";
 import { rankEnglishName } from "../amway/rank-codes";
@@ -351,13 +352,13 @@ export async function listPeople(db: D1Database, q: string | undefined, cursor: 
 /** 加上顯示用的獎銜名稱與獎章（格式同 members/lookup，預設獎章版本）。 */
 export async function withRankInfo(db: D1Database, rows: PersonRow[], issuer: string) {
   const needRank = rows.some((r) => r.rank);
-  const [options, gallery] = needRank ? await Promise.all([listOptions(db), loadGallery(db)]) : [null, null];
+  const [[options, gallery], norms] = await Promise.all([needRank ? Promise.all([listOptions(db), loadGallery(db)]) : Promise.resolve([null, null] as const), hglobalNorms(db)]);
   const labels = options?.get("rank") ?? [];
   return rows.map((r) => {
     const p = toPerson(r);
     const label = p.rank ? (labels.find((o) => o.value === p.rank)?.label ?? null) : null;
     const b = gallery && p.rank && label ? badgeFor(issuer, gallery, gallery.defaultSet, p.rank) : null;
-    return { ...p, rank_label: label, rank_label_short: shortRank(label), rank_label_en: label ? rankEnglishName(p.rank as string) : null, rank_badge: b && b.badge_url ? b : null, badge_set: gallery?.defaultSet ?? null };
+    return { ...p, rank_label: label, rank_label_short: shortRank(label), rank_label_en: label ? rankEnglishName(p.rank as string) : null, rank_badge: b && b.badge_url ? b : null, badge_set: gallery?.defaultSet ?? null, hglobal: p.merged_into ? null : hglobalOf(p.non_amway, p.education_system, p.education_center, norms) };
   });
 }
 

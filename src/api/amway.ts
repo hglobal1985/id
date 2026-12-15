@@ -23,6 +23,7 @@ import { rankEnglishName } from "../amway/rank-codes";
 import { bearerAuth, missingScope } from "./auth";
 import { taipeiIso } from "../lib/time";
 import { kickDelivery } from "../webhooks/notify";
+import { watchHglobal } from "../db/hglobal";
 
 const security = [{ bearer: [] }];
 const common = { 401: err("unauthenticated"), 403: err("forbidden (scope) or amway_disabled") };
@@ -266,7 +267,10 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     // Turning it on: remember the system's random number (once) so turning it off later brings back the same one.
     if (enabled) await rememberRandomNumber(c.env.DB, memberId);
     await setAmwayEnabled(c.env.DB, memberId, enabled, { appId: clientId, requestId: c.get("requestId"), now });
-    if (enabled) return c.json({ enabled }, 200);
+    if (enabled) {
+      if (await watchHglobal(c.env.DB, now, [memberId])) kickDelivery(c, deps);
+      return c.json({ enabled }, 200);
+    }
     await c.env.DB.prepare("UPDATE members SET number_unknown = 0 WHERE id = ?").bind(memberId).run(); // 「不知道編號」只屬於安麗會員消費者（ADR 0063）
     // 非安麗會員：安麗新朋友一併取消（杜杜龍 2026-12-14）。
     await writeAmwayField(c.env.DB, memberId, "amway_newcomer", false, { appId: clientId, requestId: c.get("requestId"), now });
@@ -274,6 +278,7 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     const binding = await getActiveBinding(c.env.DB, memberId);
     if (binding) await unbindSpouse(c.env.DB, { memberId, binding, fallbackCountry: "TW", appId: clientId, requestId: c.get("requestId"), now });
     const member_number = await resetRandomNumber(c.env.DB, memberId, now, c.get("requestId"));
+    if (await watchHglobal(c.env.DB, now, [memberId])) kickDelivery(c, deps);
     return c.json({ enabled, member_number }, 200);
   });
 
@@ -309,7 +314,9 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     }
     const r = await writeAmwayField(c.env.DB, memberId, field_key, v.value, { appId: clientId, requestId: c.get("requestId"), now: deps.now() }, { referrerMemberId: field_key === "education_center" ? c.req.valid("json").referrer_member_id : null });
     if (!r.ok) return c.json(errorBody("invalid_field", r.message, c.get("requestId"), { field_key, reason: r.reason }), 422);
-    if (r.updated_members.length > 1) kickDelivery(c, deps);
+    // 是不是寰宇、身份改變時立刻通知 App（ADR 0066）；其他寫入途徑由每 5 分鐘的排程發現。
+    const hgChanged = ["education_system", "education_center", "amway_newcomer"].includes(field_key) ? await watchHglobal(c.env.DB, deps.now(), [memberId]) : 0;
+    if (r.updated_members.length > 1 || hgChanged) kickDelivery(c, deps);
     // 不再是安麗會員消費者：「不知道編號」取消，回到「還沒輸入編號」（ADR 0063）。
     if (field_key === "amway_newcomer" && r.row.value !== true) await c.env.DB.prepare("UPDATE members SET number_unknown = 0 WHERE id = ?").bind(memberId).run();
     // 換成不需要補充說明的選項（或清空）：補充說明一併清掉。

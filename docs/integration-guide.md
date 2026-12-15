@@ -466,3 +466,8 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 
 ## 6.62 通行金鑰：沒建立成功就永久不再詢問（2026-12-15.6）
 - 杜杜龍 2026-12-15 再更正：建立畫面只問一次，沒成功（取消或錯誤）就永久不再詢問；只有會員手動登出後再手動登入才重新判斷條件、再問一次。取代 6.61 的「7 天後再問、最多 3 次」。只改串接指令文字，中央程式不變。
+
+## 6.63 是不是寰宇的人由中央回答（2026-12-16.1）
+- members/lookup 可以要 `hglobal`（true／false／null）與 `identity`（business／consumer／non_amway）；人名簿的每個人多 `hglobal`。規則只在中央（`src/amway/hglobal.ts`），App 不要另寫。
+- 這兩個結果可以長期存進 App 資料庫（不受 1 日快取限制）：收到 fields 含 hglobal／identity 的 member.profile_changed 立刻重查、每天整批重查、會員刪除時一起刪。
+- 結果改變時中央送 member.profile_changed（本人修改立刻送，其他途徑 5 分鐘內）。見 ADR 0066。

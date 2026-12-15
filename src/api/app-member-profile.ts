@@ -23,6 +23,7 @@ import { getFieldDefinition, validateFieldValue } from "../profile/definitions";
 import { normTerm } from "../vocab/terms";
 import { auditStatement } from "../db/audit";
 import { kickDelivery, notifyProfileChanged } from "../webhooks/notify";
+import { watchHglobal } from "../db/hglobal";
 
 
 const FIELDS = ASSIST_FIELDS;
@@ -211,6 +212,8 @@ export function registerAppMemberProfileRoutes(app: OpenAPIHono<AppBindings>, de
         if (r.changed) changed.push("job_title");
       }
       await auditStatement(db, { actorType: "member", actorId: auth.memberId, action: "member_profile.set", targetType: "member", targetId: member_id, result: "success", appId: auth.appId, requestId: rid, detail: { fields: sent.join(","), changed: changed.join(",") } }, now).run();
+      // 改了系統或中心：是不是寰宇的結果改變就一起通知（ADR 0066）。
+      if (changed.includes("education_system") || changed.includes("education_center")) await watchHglobal(db, now, [member_id]);
       if (changed.length) await notifyProfileChanged(c, deps, member_id, changed);
       const fields: Record<string, unknown> = {};
       for (const k of sent) fields[k] = k === "job_title" ? (title ?? null) : k === "legal_name" ? (legal ?? null) : (amway.get(k) ?? null);
