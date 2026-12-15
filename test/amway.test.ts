@@ -672,3 +672,63 @@ describe("安麗新朋友、不知道、如何得知此 App (ADR 0062)", () => {
     expect((await me(m)).fields.app_referral?.value).toBeNull();
   });
 });
+
+describe("邀請註冊：中心和邀請人相同就免審核 (ADR 0064)", () => {
+  const hglobal = () => db.raw.prepare("INSERT OR REPLACE INTO vocab_terms (pool, norm, term, uses, hglobal, created_at, updated_at) VALUES ('education_system', '寰宇', '寰宇', 0, 1, 'x', 'x')").run();
+  const putCenter = (m: M, value: string, referrer?: string) => call(m, "PUT", "/v1/me/amway/fields/education_center", { value, ...(referrer !== undefined ? { referrer_member_id: referrer } : {}) });
+  /** A 寰宇 member whose center was approved by a reviewer. */
+  async function approvedAt(sub: string, name: string, center: string) {
+    const m = await member(sub, name);
+    await enable(m);
+    await put(m, "education_system", "寰宇");
+    await put(m, "education_center", center);
+    for (const r of await pendingReviews(db)) await decideReview(db, r.id, "approve", "staff-1", ctx());
+    return m;
+  }
+  async function newcomer(sub: string) {
+    const m = await member(sub, "新會員");
+    await enable(m);
+    await put(m, "education_system", "寰宇");
+    return m;
+  }
+
+  it("the same center as the referrer's approved one is approved at once, recorded and audited; only the first time", async () => {
+    hglobal();
+    const inviter = await approvedAt("g-i", "邀請人", "台北中心");
+    const m = await newcomer("g-n");
+    const res = await putCenter(m, " 台北中心 ", inviter.id);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ value: "台北中心", pending_value: null, status: "approved" });
+    expect(await pendingReviews(db)).toEqual([]);
+    expect(db.raw.prepare("SELECT status, close_reason, decided_by FROM amway_review_requests WHERE member_id = ? AND field_key = 'education_center'").all(m.id)).toEqual([{ status: "approved", close_reason: "referrer_same_center", decided_by: null }]);
+    const audit = db.raw.prepare("SELECT actor_type, detail FROM audit_log WHERE action = 'amway.review.auto_approve' AND target_id = ?").get(m.id) as { actor_type: string; detail: string };
+    expect(audit.actor_type).toBe("system");
+    expect(JSON.parse(audit.detail)).toEqual({ field_key: "education_center", reason: "referrer_same_center", referrer_member_id: inviter.id });
+    // once only: changing the center later is reviewed as usual, referrer or not
+    db.raw.prepare("INSERT INTO amway_options (field_key, value, label, sort_order) VALUES ('education_center', 'c_k', '高雄中心', 20)").run();
+    const other = await approvedAt("g-o", "另一位", "高雄中心");
+    expect(await (await putCenter(m, "高雄中心", other.id)).json()).toMatchObject({ value: "台北中心", pending_value: "高雄中心", status: "pending" });
+  });
+
+  it("anything else goes to the normal review", async () => {
+    hglobal();
+    const inviter = await approvedAt("g-i", "邀請人", "台北中心");
+    const pending = async (m: M, value: string, referrer?: string) => expect(await (await putCenter(m, value, referrer)).json()).toMatchObject({ pending_value: value, status: "pending" });
+    await pending(await newcomer("g-1"), "高雄中心", inviter.id); // a different center
+    await pending(await newcomer("g-2"), "台北中心"); // no referrer
+    await pending(await newcomer("g-3"), "台北中心", "00000000-0000-7000-8000-000000000000"); // unknown referrer
+    const self = await newcomer("g-4");
+    await pending(self, "台北中心", self.id); // oneself
+    // a referrer whose center is still waiting for review does not count
+    const waiting = await newcomer("g-5");
+    await putCenter(waiting, "台北中心");
+    await pending(await newcomer("g-6"), "台北中心", waiting.id);
+    // a member who already sent a center for review cannot use it afterwards
+    const late = await newcomer("g-7");
+    await putCenter(late, "高雄中心");
+    await pending(late, "台北中心", inviter.id);
+    // a disabled referrer does not count
+    db.raw.prepare("UPDATE members SET status = 'disabled' WHERE id = ?").run(inviter.id);
+    await pending(await newcomer("g-8"), "台北中心", inviter.id);
+  });
+});
