@@ -247,7 +247,7 @@ export function registerOidcRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
       if (!form.refresh_token) return oauthError(c, 400, "invalid_request", "refresh_token is required");
       const r = await useRefreshToken(c.env.DB, form.refresh_token, now);
       if (r.kind === "reused") {
-        await revokeRefreshFamily(c.env.DB, r.row.family_id, now);
+        // 杜杜龍 2026-12-15（ADR 0065）：用過的憑證再送一次只拒絕這一次，不再把整組登入作廢。
         await writeAudit(c.env.DB, { actorType: "app", actorId: client.client_id, action: "oauth.refresh.reuse", targetType: "member", targetId: r.row.member_id, result: "denied", appId: client.client_id, requestId: c.get("requestId") }, now);
         return oauthError(c, 400, "invalid_grant", "Refresh token is invalid");
       }

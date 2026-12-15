@@ -1587,7 +1587,7 @@
           },
           "refresh_token": {
             "type": "string",
-            "description": "Replace the stored one every time; reusing an old one revokes the session."
+            "description": "The session's refresh token. Since 2026-12-15 it is no longer rotated (the same value comes back on every refresh) and using it twice never signs the member out; keep storing whatever comes back."
           },
           "refresh_expires_in": {
             "type": "integer",
@@ -12463,7 +12463,7 @@
             }
           },
           "401": {
-            "description": "invalid_refresh or refresh_reused",
+            "description": "invalid_refresh (the session was signed out, suspended or deleted; never because a token was used twice)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12974,6 +12974,640 @@
           },
           "403": {
             "description": "app_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "app_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "server_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/transfer": {
+      "post": {
+        "tags": [
+          "app sign-in"
+        ],
+        "summary": "A one-time sign-in pass for the same member in another place on the device (the App installed to the home screen, another browser).",
+        "description": "Called by a signed-in App with the member's access token. `purpose` \"install\" (default): for the App added to the home screen, valid 24 hours; \"switch\": to continue in another browser right now, valid 10 minutes. Returns `{transfer_code, expires_in}`. The code works once, only for this App, and only at POST /v1/auth/transfer/redeem. Never log it; put it only in the address the other place opens (and remove it from the address after redeeming).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "purpose": {
+                    "type": "string",
+                    "enum": [
+                      "install",
+                      "switch"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Pass",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "transfer_code": {
+                      "type": "string"
+                    },
+                    "expires_in": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "transfer_code",
+                    "expires_in"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/transfer/redeem": {
+      "post": {
+        "tags": [
+          "app sign-in"
+        ],
+        "summary": "Exchange a one-time sign-in pass for this place's own sign-in (same answer as POST /v1/auth/google).",
+        "description": "No token needed. A pass that is unknown, used, expired or made for another App → 401 invalid_transfer (show the normal sign-in; never an error page). The member's other sign-ins are untouched.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "app_id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "transfer_code": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "device_label": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "app_id",
+                  "transfer_code"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSignIn"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "invalid_transfer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "app_unavailable / account_disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "app_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "server_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/passkeys": {
+      "get": {
+        "tags": [
+          "app sign-in"
+        ],
+        "summary": "The member's passkeys (快速登入: Face ID / fingerprint / device unlock).",
+        "description": "Returns `{has_passkey, passkeys: [{id, name, created_at, last_used_at}], rp_id, max}`. An App creates one right after the first sign-in when `has_passkey` is false.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Passkeys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/passkeys/register/options": {
+      "post": {
+        "tags": [
+          "app sign-in"
+        ],
+        "summary": "Start creating a passkey for the signed-in member (WebAuthn creation options).",
+        "description": "Pass the answer to `navigator.credentials.create({publicKey})` after turning `challenge`, `user.id` and every `excludeCredentials[].id` from base64url into bytes. The rp id is the ecosystem's parent domain, so the passkey works in every browser and home-screen App on the device and on every App's web version. Needs an App sign-in token; the page must be on one of the App's registered web origins under that domain. Valid 5 minutes.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Creation options",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_passkey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/passkeys/register/verify": {
+      "post": {
+        "tags": [
+          "app sign-in"
+        ],
+        "summary": "Finish creating the passkey.",
+        "description": "Send base64url values from the created credential: `credential_id` (rawId), `client_data_json` (response.clientDataJSON), `authenticator_data` (response.getAuthenticatorData()), `public_key` (response.getPublicKey(), SPKI), `alg` (response.getPublicKeyAlgorithm(): -7 or -257), optional `name` (shown in the list, ≤40). Returns `{id, ok: true}`. Already saved → 409 passkey_exists (treat as done).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "credential_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "client_data_json": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "authenticator_data": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "public_key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "alg": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "credential_id",
+                  "client_data_json",
+                  "authenticator_data",
+                  "public_key",
+                  "alg"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_passkey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "passkey_exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/passkeys/{id}": {
+      "delete": {
+        "tags": [
+          "app sign-in"
+        ],
+        "summary": "Remove one of the member's passkeys (the device's own copy is removed by the member in the device settings).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/passkey/options": {
+      "post": {
+        "tags": [
+          "app sign-in"
+        ],
+        "summary": "Start signing in with a passkey (no token needed).",
+        "description": "Returns `{challenge, rpId, userVerification: \"required\", timeout}` for `navigator.credentials.get({publicKey})` (turn `challenge` into bytes; no allowCredentials: the device offers the member's passkey for this domain). Valid 5 minutes, one use.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "app_id": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "app_id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Request options",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "app_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "app_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/passkey/verify": {
+      "post": {
+        "tags": [
+          "app sign-in"
+        ],
+        "summary": "Finish signing in with a passkey (same answer as POST /v1/auth/google).",
+        "description": "Send base64url values from the assertion: `credential_id` (rawId), `client_data_json` (response.clientDataJSON), `authenticator_data` (response.authenticatorData, a property here, not a function), `signature` (response.signature). Any failed check → 401 invalid_passkey (fall back to the normal sign-in; do not explain which check failed). A disabled account → 403 account_disabled.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "app_id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "credential_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "client_data_json": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "authenticator_data": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "signature": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "device_label": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "app_id",
+                  "credential_id",
+                  "client_data_json",
+                  "authenticator_data",
+                  "signature"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSignIn"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "invalid_passkey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "app_unavailable / account_disabled",
             "content": {
               "application/json": {
                 "schema": {

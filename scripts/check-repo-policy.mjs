@@ -1,5 +1,5 @@
 // Repository policy checks (kept deliberately small and explicit).
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 const problems = [];
 const need = (cond, msg) => cond || problems.push(msg);
@@ -12,6 +12,15 @@ need(existsSync("openapi/hglobal-id.v1.json"), "openapi/hglobal-id.v1.json is mi
 if (existsSync("wrangler.jsonc")) {
   const w = readFileSync("wrangler.jsonc", "utf8");
   need(!/"account_id"/.test(w), "wrangler.jsonc must not contain account_id (public repo)");
+}
+
+// 登入永久維持（杜杜龍 2026-12-15，ADR 0065）：部署不可以把會員登出。從 0064 起，任何 migration 都不可以刪除或作廢登入資料。
+if (existsSync("migrations")) {
+  const guarded = /\b(DELETE\s+FROM|UPDATE|DROP\s+TABLE(\s+IF\s+EXISTS)?)\s+(app_sessions|device_sso|login_sessions|oauth_refresh_tokens|member_passkeys)\b/i;
+  for (const f of readdirSync("migrations").filter((x) => x.endsWith(".sql") && x >= "0064")) {
+    const sql = readFileSync(`migrations/${f}`, "utf8").replace(/--.*$/gm, "");
+    need(!guarded.test(sql), `migrations/${f} changes or removes sign-in data: a deploy must never sign members out (ADR 0065)`);
+  }
 }
 
 if (problems.length) {

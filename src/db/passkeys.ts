@@ -4,10 +4,12 @@ import { epochSeconds, taipeiIso } from "../lib/time";
 
 export const CHALLENGE_TTL = 300;
 export const MAX_PASSKEYS = 10;
+/** register／authenticate：後台管理員；member_register／member_signin：會員的通行金鑰（member_signin 還不知道是誰，member_id 存空字串）。 */
+export type ChallengePurpose = "register" | "authenticate" | "member_register" | "member_signin";
 
 export interface PasskeyRow { id: string; member_id: string; credential_id: string; public_key: string; alg: number; sign_count: number; name: string; created_at: string; last_used_at: string | null }
 
-export async function newChallenge(db: D1Database, memberId: string, purpose: "register" | "authenticate", challenge: string, now: Date): Promise<void> {
+export async function newChallenge(db: D1Database, memberId: string, purpose: ChallengePurpose, challenge: string, now: Date): Promise<void> {
   const t = epochSeconds(now);
   await db.batch([
     db.prepare("DELETE FROM passkey_challenges WHERE expires_epoch < ?").bind(t),
@@ -16,7 +18,7 @@ export async function newChallenge(db: D1Database, memberId: string, purpose: "r
 }
 
 /** 單次使用：取走就刪；不是這位會員、用途不對或過期都回 false。 */
-export async function consumeChallenge(db: D1Database, memberId: string, purpose: "register" | "authenticate", challenge: string, now: Date): Promise<boolean> {
+export async function consumeChallenge(db: D1Database, memberId: string, purpose: ChallengePurpose, challenge: string, now: Date): Promise<boolean> {
   const r = await db.prepare("DELETE FROM passkey_challenges WHERE challenge = ? AND member_id = ? AND purpose = ? AND expires_epoch >= ?").bind(challenge, memberId, purpose, epochSeconds(now)).run();
   return (r.meta?.changes ?? 0) > 0;
 }

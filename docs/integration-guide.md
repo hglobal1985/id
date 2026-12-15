@@ -456,3 +456,7 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 杜杜龍 2026-12-15：`PUT /v1/me/amway/fields/education_center` 多選填欄位 `referrer_member_id`。第一次填中心（從未核准、從未送審）、邀請人已核准的中心等於送出的值、邀請人不是自己 → 直接核准（status approved）；否則照原流程。
 - 程式：`referrerSameCenter`（`src/db/amway.ts`）；審核紀錄一筆 status approved、close_reason `referrer_same_center`；稽核 `amway.review.auto_approve`（referrer_member_id）。
 - 檢查清單第 82 項（回報改為第 83 項）。ADR 0064。
+
+## 6.60 同一部裝置只登入一次、更新絕不登出（2026-12-15.4）
+- 杜杜龍 2026-12-15：(1) App 的 refresh token 不再輪替、重複使用不作廢（`rotateAppRefresh`，取消 refresh_reuse；舊 OIDC 流程重複使用也只拒絕那一次）；(2) 一次性登入通行證 `POST /v1/auth/transfer`、`/redeem`（`login_transfers`）；(3) 會員通行金鑰 `/v1/me/passkeys*`、`/v1/auth/passkey/*`（`member_passkeys`，rpId＝上層網域 `passkeyRpId`）；(4) 把關：`test/quick-login.test.ts` 鎖住會作廢登入的原因清單與 migration，`scripts/check-repo-policy.mjs` 擋下刪除或作廢登入資料的 migration。migration 0064。
+- 檢查清單第 83 項（回報改為第 84 項）。ADR 0065。
