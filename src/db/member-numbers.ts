@@ -8,6 +8,7 @@ import {
   MAX_ENTRIES_DEFAULT,
   SELF_CHANGES_PER_DAY,
   entryKey,
+  isSystemNumber,
   generateMemberNumber,
   numberState,
   PUBLIC_CODE_SQL,
@@ -46,7 +47,10 @@ export function replaceNumbersStatements(db: D1Database, memberId: string, list:
   // 所以在同一批指令裡、刪掉舊編號之前，把「改之前的代碼」記進 public_code_history（代碼沒變就不記，已經有就略過）。
   // 會員改回以前用過的代碼時，那個代碼又是「目前代碼」了，從歷史拿掉。不寫日誌、不寫稽核內容。
   const next = list[0] ? publicCode(list[0]) : "";
+  // 本人輸入的編號另外記一份（ADR 0067）：換成系統編號時不動它，切回時才能還原。
+  const own = list[0] && !isSystemNumber(list[0]) ? [db.prepare("UPDATE members SET own_numbers = ? WHERE id = ?").bind(JSON.stringify(list.map((e) => ({ country: e.country, number: e.number }))), memberId)] : [];
   return [
+    ...own,
     db
       .prepare(
         `INSERT OR IGNORE INTO public_code_history (code, member_id, created_at)
@@ -112,9 +116,43 @@ export async function resetRandomNumber(db: D1Database, memberId: string, now: D
     ...replaceNumbersStatements(db, memberId, [entry], now),
     // The number is remembered (the "recommended to change" reminder stays gone for good once the member changed it).
     db.prepare("UPDATE members SET reserved_number_country = ?, reserved_number = ? WHERE id = ?").bind(entry.country, entry.number, memberId),
-    auditStatement(db, { actorType: "member", actorId: memberId, action: "member_number.reset", targetType: "member", targetId: memberId, result: "success", requestId, detail: { restored: !!remembered } }, now),
+    auditStatement(db, { actorType: "member", actorId: memberId, action: "member_number.reset", targetType: "member", targetId: memberId, result: "success", requestId, detail: { restored: false, to_system: true, reserved: !!remembered } }, now),
   ]);
   return [entry];
+}
+
+/**
+ * 切回需要本人編號的身分時（非安麗會員 → 安麗會員、取消「不知道編號」、不再是安麗新朋友），把最近一次本人輸入的編號還原（杜杜龍 2026-12-16，ADR 0067）。
+ * 目前第一組已經是本人編號就不動；從來沒輸入過就維持「沒有可用編號」。第一組已經被別的會員使用就不還原（稽核記原因），
+ * 其他幾組被別人用了就略過那幾組。還原成功稽核 member_number.reset {restored: true}。
+ */
+export async function restoreOwnNumbers(db: D1Database, memberId: string, now: Date, requestId: string, appId?: string): Promise<{ restored: boolean; numbers: MemberNumberEntry[] | null; reason?: string }> {
+  const [current, m] = await Promise.all([readNumbers(db, memberId), db.prepare("SELECT own_numbers FROM members WHERE id = ?").bind(memberId).first<{ own_numbers: string | null }>()]);
+  if (current[0] && !isSystemNumber(current[0])) return { restored: false, numbers: null, reason: "already_own" };
+  let saved: MemberNumberEntry[] = [];
+  try {
+    const v = JSON.parse(m?.own_numbers ?? "[]") as unknown;
+    if (Array.isArray(v)) saved = v.filter((e): e is MemberNumberEntry => !!e && typeof e.country === "string" && typeof e.number === "string" && !isSystemNumber(e));
+  } catch {
+    saved = [];
+  }
+  if (!saved.length) return { restored: false, numbers: null, reason: "none" };
+  const takenByOther = async (e: MemberNumberEntry) =>
+    !!(await db.prepare(`SELECT 1 AS x FROM member_numbers n WHERE n.member_id <> ? AND ${PUBLIC_CODE_SQL} = ? LIMIT 1`).bind(memberId, publicCode(e)).first<{ x: number }>());
+  const audit = (detail: Record<string, string | number | boolean>) =>
+    auditStatement(db, { actorType: "member", actorId: memberId, action: "member_number.reset", targetType: "member", targetId: memberId, result: "success", appId, requestId, detail }, now);
+  if (await takenByOther(saved[0] as MemberNumberEntry)) {
+    await audit({ restored: false, reason: "taken_by_other" }).run();
+    return { restored: false, numbers: null, reason: "taken_by_other" };
+  }
+  const list: MemberNumberEntry[] = [saved[0] as MemberNumberEntry];
+  for (const e of saved.slice(1)) if (!(await takenByOther(e))) list.push(e);
+  await db.batch([
+    ...replaceNumbersStatements(db, memberId, list, now),
+    db.prepare("UPDATE members SET number_customized = 1, number_unknown = 0 WHERE id = ?").bind(memberId),
+    audit({ restored: true, entries: list.length }),
+  ]);
+  return { restored: true, numbers: list };
 }
 
 /** Number of self-service member number changes in the last 24 hours. */

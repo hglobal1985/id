@@ -883,7 +883,7 @@ export const ME_JS = String.raw`
     var m = msg();
     AROWS = {}; centerMode = null; customInit = customInitFor(); noteEl = null;
     // 「非Amway會員」勾勾（杜杜龍 2026-12-03，取代「我是Amway會員」）：預設不勾＝Amway 欄位（含會員編號）直接顯示；勾了＝非會員，這些欄位全部隱藏；隨時可改。
-    var kids = [HG.checkbox(S.adefs.non_amway_label || "非安麗會員", !isAmway(), function (on) { setAmway(!on); }), m];
+    var kids = [HG.checkbox(S.adefs.non_amway_label || "非安麗會員", !isAmway(), function (on) { setAmway(!on); }), el("p", { class: "help", text: "切換身分不會遺失你輸入過的會員編號，切回安麗會員時會自動恢復。" }), m];
     if (!isAmway()) kids.push(el("p", { class: "help", text: "已勾選：安麗相關欄位（會員編號、獎銜、系統、中心、上手…）已隱藏；取消勾選就會顯示。" }));
     if (isAmway()) {
       var newc = isNewcomer(), nd = S.adefs.fields.filter(function (x) { return x.key === "amway_newcomer"; })[0];

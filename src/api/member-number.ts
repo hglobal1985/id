@@ -17,8 +17,7 @@ import {
   resetRandomNumber,
   retryAfterSeconds,
   selfChangesLastDay,
-  systemNumberClash,
-} from "../db/member-numbers";
+  systemNumberClash, restoreOwnNumbers } from "../db/member-numbers";
 import { auditStatement } from "../db/audit";
 import { rolesOf } from "../db/staff";
 import { getActiveBinding, otherSide } from "../db/spouse";
@@ -120,6 +119,8 @@ export async function putNumberUnknown(c: C, deps: Deps): Promise<Response> {
     db.prepare("UPDATE members SET number_unknown = ?, updated_at = ? WHERE id = ?").bind(want ? 1 : 0, taipeiIso(now), memberId),
     auditStatement(db, { actorType: "member", actorId: memberId, action: "member_number.unknown", targetType: "member", targetId: memberId, result: "success", appId: clientId, requestId: rid, detail: { unknown: want } }, now),
   ]);
+  // 取消「不知道編號」：自動還原本人輸入過的編號（ADR 0067）。
+  if (!want) await restoreOwnNumbers(db, memberId, now, rid, clientId);
   await notifyProfileChanged(c, deps, memberId, ["member_number"]);
   const st = await numberStateOf(db, { id: memberId, amway_enabled: member.amway_enabled, number_unknown: want ? 1 : 0 });
   return c.json({ field_key: "number_unknown", value: st.unknown, auto: st.auto, customized: st.own, updated_at: taipeiIso(now) }, 200);

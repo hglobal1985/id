@@ -4167,7 +4167,7 @@
                           "number"
                         ]
                       },
-                      "description": "Present when turned off: the member's fixed random member number (only Amway members keep a number of their own choosing; a bound spouse is unbound first)."
+                      "description": "Present when turned off: the member's fixed random member number; when turned on, present only if the member's own number was restored (2026-12-16) (only Amway members keep a number of their own choosing; a bound spouse is unbound first)."
                     }
                   },
                   "required": [

@@ -197,12 +197,36 @@ describe("member number rules by identity (ADR 0063)", () => {
     expect((await unknown(a, true)).status).toBe(200);
     expect(await mn(a)).toMatchObject({ customized: false, auto: true, number_unknown: true, value: [sys] });
     expect((await unknown(a, false)).status).toBe(200);
-    expect(await mn(a)).toMatchObject({ customized: false, auto: false, number_unknown: false, public_url: null });
+    // 取消「不知道編號」：本人輸入過的編號自動還原（杜杜龍 2026-12-16，ADR 0067）
+    expect(await mn(a)).toMatchObject({ customized: true, auto: false, number_unknown: false, public_url: `${ISSUER}/TW9475831` });
     // no longer a 消費者: the tick is gone
     await unknown(a, true);
     expect((await call(a, "PUT", "/v1/me/amway/fields/amway_newcomer", { value: false })).status).toBe(200);
-    expect(await mn(a)).toMatchObject({ identity: "business", auto: false, number_unknown: false, public_url: null });
+    expect(await mn(a)).toMatchObject({ identity: "business", customized: true, auto: false, number_unknown: false, public_url: `${ISSUER}/TW9475831` });
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'member_number.unknown'").get()).toEqual({ n: 4 });
+  });
+
+  it("switching identity never loses the member's own number; a number someone else now uses is not restored (ADR 0067)", async () => {
+    const a = await member("g-a", "甲", "TW", `${ALL} amway.write`);
+    const b = await member("g-b", "乙", "TW", `${ALL} amway.write`);
+    // 從來沒輸入過：切回安麗會員仍然沒有可用編號
+    expect((await call(b, "PUT", "/v1/me/amway/enabled", { enabled: true })).status).toBe(200);
+    expect(await mn(b)).toMatchObject({ customized: false, public_url: null });
+    expect((await call(a, "PUT", "/v1/me/amway/enabled", { enabled: true })).status).toBe(200);
+    expect((await setNumbers(a, [{ country: "TW", number: "9475831" }])).status).toBe(200);
+    expect((await call(a, "PUT", "/v1/me/amway/enabled", { enabled: false })).status).toBe(200);
+    // 這段期間別人用了同一組：不還原、記原因
+    db.raw.prepare("UPDATE member_numbers SET number = '9475831' WHERE member_id = ?").run(b.id);
+    const back = (await (await call(a, "PUT", "/v1/me/amway/enabled", { enabled: true })).json()) as { member_number?: unknown };
+    expect(back.member_number).toBeUndefined();
+    expect(await mn(a)).toMatchObject({ customized: false, public_url: null });
+    expect(JSON.parse(db.raw.prepare("SELECT detail FROM audit_log WHERE action = 'member_number.reset' AND actor_id = ? ORDER BY rowid DESC LIMIT 1").get(a.id)?.detail as string)).toEqual({ restored: false, reason: "taken_by_other" });
+    // 別人改掉之後再切換一次：還原成功
+    db.raw.prepare("UPDATE member_numbers SET number = '1112223' WHERE member_id = ?").run(b.id);
+    await call(a, "PUT", "/v1/me/amway/enabled", { enabled: false });
+    const ok = (await (await call(a, "PUT", "/v1/me/amway/enabled", { enabled: true })).json()) as { member_number?: unknown };
+    expect(ok.member_number).toEqual([{ country: "TW", number: "9475831" }]);
+    expect(await mn(a)).toMatchObject({ customized: true, public_url: `${ISSUER}/TW9475831` });
   });
 
   it("非安麗會員: a fixed system number that cannot be changed", async () => {

@@ -22,7 +22,8 @@ import { AMWAY_FIELDS, HGLOBAL_CENTER_MESSAGE, HGLOBAL_CENTER_WORDS, NEWCOMER_FI
 import { rankEnglishName } from "../amway/rank-codes";
 import { bearerAuth, missingScope } from "./auth";
 import { taipeiIso } from "../lib/time";
-import { kickDelivery } from "../webhooks/notify";
+import { kickDelivery, notifyProfileChanged } from "../webhooks/notify";
+import { restoreOwnNumbers } from "../db/member-numbers";
 import { watchHglobal } from "../db/hglobal";
 
 const security = [{ bearer: [] }];
@@ -74,7 +75,7 @@ const enabledRoute = createRoute({
   summary: "Turn 「我是Amway會員」 on or off at once, no confirmation step (off keeps the data, pauses eligibility and gives the member back the same fixed random member number (first time: a new one that is then remembered))",
   security,
   request: { body: { required: true, content: json(z.object({ enabled: z.boolean() })) } },
-  responses: { 200: { description: "Saved", content: json(z.object({ enabled: z.boolean(), member_number: z.array(z.object({ country: z.string(), number: z.string() })).optional().openapi({ description: "Present when turned off: the member's fixed random member number (only Amway members keep a number of their own choosing; a bound spouse is unbound first)." }) })) }, ...common, 422: err("invalid_field") },
+  responses: { 200: { description: "Saved", content: json(z.object({ enabled: z.boolean(), member_number: z.array(z.object({ country: z.string(), number: z.string() })).optional().openapi({ description: "Present when turned off: the member's fixed random member number; when turned on, present only if the member's own number was restored (2026-12-16) (only Amway members keep a number of their own choosing; a bound spouse is unbound first)." }) })) }, ...common, 422: err("invalid_field") },
 });
 const fieldRoute = createRoute({
   method: "put",
@@ -268,8 +269,11 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     if (enabled) await rememberRandomNumber(c.env.DB, memberId);
     await setAmwayEnabled(c.env.DB, memberId, enabled, { appId: clientId, requestId: c.get("requestId"), now });
     if (enabled) {
+      // 切回安麗會員：自動還原本人輸入過的編號（ADR 0067）。
+      const back = await restoreOwnNumbers(c.env.DB, memberId, now, c.get("requestId"), clientId);
+      if (back.restored) await notifyProfileChanged(c, deps, memberId, ["member_number"]);
       if (await watchHglobal(c.env.DB, now, [memberId])) kickDelivery(c, deps);
-      return c.json({ enabled }, 200);
+      return c.json(back.numbers ? { enabled, member_number: back.numbers } : { enabled }, 200);
     }
     await c.env.DB.prepare("UPDATE members SET number_unknown = 0 WHERE id = ?").bind(memberId).run(); // 「不知道編號」只屬於安麗會員消費者（ADR 0063）
     // 非安麗會員：安麗新朋友一併取消（杜杜龍 2026-12-14）。
@@ -318,7 +322,11 @@ export function registerAmwayRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
     const hgChanged = ["education_system", "education_center", "amway_newcomer"].includes(field_key) ? await watchHglobal(c.env.DB, deps.now(), [memberId]) : 0;
     if (r.updated_members.length > 1 || hgChanged) kickDelivery(c, deps);
     // 不再是安麗會員消費者：「不知道編號」取消，回到「還沒輸入編號」（ADR 0063）。
-    if (field_key === "amway_newcomer" && r.row.value !== true) await c.env.DB.prepare("UPDATE members SET number_unknown = 0 WHERE id = ?").bind(memberId).run();
+    if (field_key === "amway_newcomer" && r.row.value !== true) {
+      await c.env.DB.prepare("UPDATE members SET number_unknown = 0 WHERE id = ?").bind(memberId).run();
+      // 不再是消費者：用的若是系統編號，自動還原本人輸入過的編號（ADR 0067）。
+      if ((await restoreOwnNumbers(c.env.DB, memberId, deps.now(), c.get("requestId"), clientId)).restored) await notifyProfileChanged(c, deps, memberId, ["member_number"]);
+    }
     // 換成不需要補充說明的選項（或清空）：補充說明一併清掉。
     if (field_key === "app_referral" && !(typeof r.row.value === "string" && REFERRAL_DETAIL[r.row.value])) await writeAmwayField(c.env.DB, memberId, "app_referral_detail", null, { appId: clientId, requestId: c.get("requestId"), now: deps.now() });
     return c.json({ field_key, value: r.row.value, pending_value: r.row.pending_value, status: r.row.status, updated_at: r.row.updated_at, updated_members: r.updated_members }, 200);
