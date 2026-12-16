@@ -31,7 +31,7 @@ const SELECT = `SELECT m.id AS id, m.amway_enabled AS amway,
 function infoOf(r: InputRow, norms: ReadonlySet<string>): HglobalInfo {
   const amwayEnabled = r.amway === 1;
   const identity = numberState({ amwayEnabled, newcomer: parse(r.newcomer) === true, numberUnknown: false }, null).identity;
-  return { hglobal: hglobalOf(!amwayEnabled, parse(r.sys), parse(r.center), norms), identity };
+  return { hglobal: hglobalOf(parse(r.sys), norms), identity };
 }
 
 async function readRows(db: D1Database, ids: string[] | null): Promise<InputRow[]> {
@@ -50,7 +50,7 @@ export async function hglobalFor(db: D1Database, ids: string[]): Promise<Map<str
   return new Map(rows.map((r) => [r.id, infoOf(r, norms)]));
 }
 
-const enc = (h: Hglobal): number | null => (h === null ? null : h ? 1 : 0);
+const enc = (h: Hglobal): number => (h ? 1 : 0);
 
 /**
  * 檢查結果有沒有改變（ids 省略＝全部會員）：改變的送 member.profile_changed（fields 只有改變的 hglobal／identity），並記下新結果。

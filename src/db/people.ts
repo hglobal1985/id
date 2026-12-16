@@ -358,7 +358,7 @@ export async function withRankInfo(db: D1Database, rows: PersonRow[], issuer: st
     const p = toPerson(r);
     const label = p.rank ? (labels.find((o) => o.value === p.rank)?.label ?? null) : null;
     const b = gallery && p.rank && label ? badgeFor(issuer, gallery, gallery.defaultSet, p.rank) : null;
-    return { ...p, rank_label: label, rank_label_short: shortRank(label), rank_label_en: label ? rankEnglishName(p.rank as string) : null, rank_badge: b && b.badge_url ? b : null, badge_set: gallery?.defaultSet ?? null, hglobal: p.merged_into ? null : hglobalOf(p.non_amway, p.education_system, p.education_center, norms) };
+    return { ...p, rank_label: label, rank_label_short: shortRank(label), rank_label_en: label ? rankEnglishName(p.rank as string) : null, rank_badge: b && b.badge_url ? b : null, badge_set: gallery?.defaultSet ?? null, hglobal: p.merged_into ? null : hglobalOf(p.education_system, norms) };
   });
 }
 
