@@ -331,7 +331,7 @@ describe("member data for Apps (hidden fields included)", () => {
     ins.run("p3", "上台丙", null, null, 0);
     ins.run("p4", "上台丁", "寰宇", null, 1);
     const people = await withRankInfo(db, await Promise.all(["p1", "p2", "p3", "p4"].map(async (id) => (await getPerson(db, id))!)), ISSUER);
-    expect(people.map((x) => x.hglobal)).toEqual([false, true, null, false]);
+    expect(people.map((x) => x.hglobal)).toEqual([true, true, null, false]); // 系統寰宇＋中心「無」也是 true（杜杜龍 2026-12-16）
   });
 
   it("public code: resolve-code finds the member, public_code turns the member back into a code; needs the owner's allowance", async () => {

@@ -7,8 +7,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-16.2";
-export const HANDOFF_UPDATED = "2026-12-16 04:12（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-16.3";
+export const HANDOFF_UPDATED = "2026-12-16 09:39（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -296,7 +296,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "29. 是不是寰宇的人：由中央直接回答（杜杜龍 2026-12-15，2026-12-16.1 新增；行動大學提出，其他 App 要用也照做）：",
     `   - 【讀取】POST ${origin}/v1/apps/<app_id>/members/lookup 的 fields 可以要 "hglobal"：true＝是寰宇、false＝確定不是、null＝資料不足（例如系統沒填或填「不知道」）；也可以要 "identity"：business（安麗事業經營者）／consumer（安麗會員消費者，勾了安麗新朋友）／non_amway（非安麗會員）。一次最多 100 位，其他限制同 members/lookup；兩個欄位都要杜杜龍在後台「平台設定」替這款 App 勾選（行動大學已勾好）。App 只拿這個是非值，不必再讀中心、系統、身份的原始值，也**不要在 App 裡另寫判斷規則**。`,
     `   - 【規則（唯一一份在中央，App 不要抄）】${HGLOBAL_RULE_TEXT}`,
-    "   - 【人名簿上的人也有】GET／POST /v1/people、/v1/people/lookup 等回傳的每個人多一個 hglobal（同一條規則：非安麗會員勾選＝false、中心「無」＝false、系統不是寰宇＝false、系統是寰宇＝true、其他 null；已綁定會員的那一筆是 null，請改查那位會員）。所以沒綁定會員、但在中央人名簿裡的上台者，也直接用中央的 hglobal，不必自己判斷；只有完全不在人名簿的名字才照舊由 App 自己處理。",
+    "   - 【2026-12-16.3 規則更正（杜杜龍 2026-12-16）】系統是寰宇就一定是 true，地區教育中心填「無」不再讓結果變成 false（有些寰宇的資深領導人沒有固定中心）；中心完全不影響結果。中央已重算所有會員，結果改變的會員都送了 member.profile_changed（fields 含 hglobal），App 照第 (1) 點收到就重查即可；App 若自己快取過人名簿的 hglobal，請重新讀一次。App 端不必改程式（規則只在中央）。",
+    "   - 【人名簿上的人也有】GET／POST /v1/people、/v1/people/lookup 等回傳的每個人多一個 hglobal（同一條規則：非安麗會員勾選＝false、系統是寰宇＝true（中心填什麼都一樣）、系統不是寰宇＝false、其他 null；已綁定會員的那一筆是 null，請改查那位會員）。所以沒綁定會員、但在中央人名簿裡的上台者，也直接用中央的 hglobal，不必自己判斷；只有完全不在人名簿的名字才照舊由 App 自己處理。",
     "   - 【保存（杜杜龍同意，取代三、11「最多快取 1 日」對這兩個欄位的限制）】hglobal 與 identity 是中央算好的結果、不含任何原始資料，App 可以長期存進自己的資料庫（不受 1 日限制）。條件：(1) 收到 member.profile_changed 且 fields 含 hglobal 或 identity 時，立刻重新查那位會員並更新；(2) 每天整批重查一次（例如凌晨分批，每批最多 100 位）；(3) 收到 member.deleted 一起刪掉。其他欄位（中心、系統等原始值）仍照三、11 最多快取 1 日、不可存資料庫。",
     "   - 【通知】某位會員的 hglobal 或 identity 改變時（改中心、改系統、切換「非安麗會員」、勾或取消「安麗新朋友」、杜杜龍在後台把某個系統寫法標成寰宇…任何途徑），中央送 member.profile_changed，fields 只列改變的那幾個（\"hglobal\"、\"identity\"）。會員本人在 App 改這幾個欄位時立刻送；其他途徑（後台、審核、批次）最慢 5 分鐘內送。中央第一次幫某位會員算結果時不送通知，所以 App 剛開始用時要先整批查一次。事件一樣不帶值，一律重新查詢。",
     "",
@@ -401,7 +402,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "83. 同一部裝置只登入一次、更新絕不登出（2026-12-15.4，三、28）：(1) refresh 改成：回應的 refresh_token 照存（值不變）、網路錯誤／429／5xx 保持已登入、只有 401 invalid_refresh 才登出，拿掉 refresh_reused 的處理與多分頁排隊；(2) 網頁版 manifest 動態帶一次性通行證（POST /v1/auth/transfer），主畫面 App 啟動時 redeem，裝好打開就是已登入；(3) 通行金鑰：先判斷裝置符不符合條件，不符合就整個跳過、不顯示任何提示（2026-12-15.5 更正）；符合才在登入後顯示全螢幕一顆按鈕建立（沒有略過），沒建立成功就直接進入 App、不顯示錯誤，之後永久不再詢問（2026-12-15.6 再更正；只有會員手動登出後再手動登入才重新判斷、再問一次）；登入畫面符合條件才放「用 Face ID／指紋登入」；(4) 部署前自動測試「舊版登入資料 → 新版仍然已登入」，並自動檢查清除登入的呼叫點只有「會員登出」與「401 invalid_refresh」。回報時請附：通行金鑰建立成功／失敗的實測（iPhone Safari、iPhone 主畫面 App、Android Chrome 各一次）。",
     "84. 是不是寰宇的人（2026-12-16.1，三、29）：(1) 相簿「人物封面照」等需要判斷寰宇的地方，已綁定會員改用 members/lookup 的 hglobal，人名簿上的人用 people 的 hglobal，拿掉 App 自己的判斷規則與「打開基本資料時順便記下」的做法；(2) 結果存進 App 資料庫，收到 fields 含 hglobal／identity 的 member.profile_changed 立刻重查，每天凌晨分批重查，收到 member.deleted 刪除；(3) 上線時先整批查一次全部會員。回報時請附：拿掉了哪些自己的判斷程式、整批查的筆數。",
     "85. 切換身分不會弄丟本人輸入的會員編號（2026-12-16.2，三、26）：中央已自動處理，App 只要確認：(1) 切換「非安麗會員」「不知道編號」「安麗新朋友」之後重新讀取會員編號（或用回應的 member_number），不要自己清空、也不要沿用畫面上的舊值；(2) App 內若有切換身分的勾選，旁邊加一行「切換身分不會遺失你輸入過的會員編號，切回安麗會員時會自動恢復。」；(3) 沒有身分切換畫面、本來就每次重讀的 App 回報「已符合」。",
-    "86. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "86. 是不是寰宇的規則更正（2026-12-16.3，三、29）：系統是寰宇就是 true，中心「無」不再算非寰宇。App 不必改程式；確認收到 fields 含 hglobal 的 member.profile_changed 會重查，並把自己快取的人名簿 hglobal 重新讀一次；若 App 裡還留著自己判斷「中心是無＝非寰宇」的程式，一律拿掉。",
+    "87. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }
