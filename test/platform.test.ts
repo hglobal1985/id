@@ -306,14 +306,14 @@ describe("member data for Apps (hidden fields included)", () => {
     expect((await req(m, "PUT", "/v1/me/amway/fields/education_system", { value: "寰宇" })).status).toBe(200);
     expect(await read()).toEqual({ hglobal: true, identity: "business" });
     expect(events().map((e) => e.fields)).toEqual(['["hglobal"]']);
-    // 系統「不知道」→ 資料不足（null）
+    // 系統「不知道」→ 非寰宇（2026-12-16 只看系統一條）
     await req(m, "PUT", "/v1/me/amway/fields/education_system", { value: "不知道" });
-    expect((await read()).hglobal).toBeNull();
-    // 非安麗會員 → false，identity 也改變
+    expect((await read()).hglobal).toBe(false);
+    // 身份不參與判斷：系統是寰宇的人勾「非安麗會員」仍是寰宇，只有 identity 改變
     await req(m, "PUT", "/v1/me/amway/fields/education_system", { value: "寰宇" });
     expect((await req(m, "PUT", "/v1/me/amway/enabled", { enabled: false })).status).toBe(200);
-    expect(await read()).toEqual({ hglobal: false, identity: "non_amway" });
-    expect(events().at(-1)!.fields).toBe('["hglobal","identity"]');
+    expect(await read()).toEqual({ hglobal: true, identity: "non_amway" });
+    expect(events().at(-1)!.fields).toContain('identity'); // 還沒送出的同一位會員事件會合併
     // 排程再檢查一次：沒有改變就不送
     const n = events().length;
     expect(await watchHglobal(db, now)).toBe(0);
@@ -331,7 +331,7 @@ describe("member data for Apps (hidden fields included)", () => {
     ins.run("p3", "上台丙", null, null, 0);
     ins.run("p4", "上台丁", "寰宇", null, 1);
     const people = await withRankInfo(db, await Promise.all(["p1", "p2", "p3", "p4"].map(async (id) => (await getPerson(db, id))!)), ISSUER);
-    expect(people.map((x) => x.hglobal)).toEqual([true, true, null, false]); // 系統寰宇＋中心「無」也是 true（杜杜龍 2026-12-16）
+    expect(people.map((x) => x.hglobal)).toEqual([true, true, false, true]); // 只看系統：中心、非安麗會員都不影響，沒填系統＝非寰宇（杜杜龍 2026-12-16）
   });
 
   it("public code: resolve-code finds the member, public_code turns the member back into a code; needs the owner's allowance", async () => {
