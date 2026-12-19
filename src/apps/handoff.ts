@@ -7,8 +7,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-16.4";
-export const HANDOFF_UPDATED = "2026-12-16 09:50（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-19.1";
+export const HANDOFF_UPDATED = "2026-12-19 09:15（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -97,7 +97,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 生日欄位（date 型態）：不要用日期選擇器或年曆，改成年、月、日三個各自獨立的自訂下拉選單並排一列；月份顯示阿拉伯數字加英文縮寫（1 Jan、2 Feb … 12 Dec）；欄位說明不再寫「格式：YYYY-MM-DD」。",
     "   - 生日與生命靈數是同一個區塊（block 是 birthday）：區塊大標題寫成「xxx生命靈數 x年x月x日」（沒有「的」、沒有括號，生命靈數與日期之間一個空格），xxx 是暱稱，年月日是會員的生日（例如「小美生命靈數 1985年7月3日」）；標題強制一行不換行，字太多就自動縮小字體；會員把生日設為隱藏時，對外只寫「xxx生命靈數」，不要露出日期。檢視畫面不要再另外顯示「生日」列和「生命靈數」小標題（日期已在大標題）；只有編輯畫面保留生日輸入欄。GET /v1/profile/field-definitions 的 blocks 只有 avatar、amway、basic、education、contact、birthday 六個，依 order 排列。",
     `   - 社群連結（取代原本的「個人網站」欄位，一律顯示）：名片照片下方一列置中的小圖示，每列 5 個；圖示總數超過兩排時改縮小，每列 7 個。最後一個是「＋」圖示，下方寫「新增連結」。每個圖示下方有「複製」小標籤（複製該網址），點圖示在新視窗開啟連結。可選平台與圖示由 GET ${origin}/v1/social/platforms 取得（順序與圖示由後台決定，不要寫死；custom 為 true 的是「自定義」）；GET／POST ${origin}/v1/me/social-links（body {"platform_key","url","label"?}，網址沒打 http:// 或 https:// 時由中央補上 https://、打了就照會員輸入的保留（只收這兩種開頭），最多 30 個，同一平台可重複新增）、DELETE ${origin}/v1/me/social-links/{id}；「自定義」連結可用 PUT ${origin}/v1/me/social-links/{id}/icon 直接送圖片位元組（先縮成約 64 px 的小圖，不超過 16 KB）。`,
-    "   - 審核規則（2026-11-24.2 改版，杜杜龍決定）：「系統」本身不需審核，選寰宇立刻生效。「獎銜」只要不是「無」，不論系統是什麼、有沒有中心，一律需審核；「中心」在系統是寰宇時需審核（選實際中心、或明確勾「無」都要），系統不是寰宇時中心自動「無」、不審核。送出後欄位 status 為 pending（顯示「等待審核中」），原本的值維持有效（沒有舊值就是空的），核准後才換成新值；駁回則維持原值。App 只顯示 status，不要自己判斷，也不要預期「沒選中心就不用審核」。審核通知的派送（2026-11-24.1，2026-11-24.2 起這類申請真的會產生）：申請當下沒有實際中心（中心是「無」或沒填）或系統不是寰宇（含「無」「其他」自訂）的審核申請，通知與審核權限只給總部秘書（secretary）與超級管理員（super_admin，杜杜龍本人就是超級管理員），任何中心的審核員都看不到、也不會被通知；系統是寰宇且有選中心的申請照舊給該中心的審核員（沒有同中心審核員時給秘書與超級管理員）。App 不用改，審核列表與通知完全以中央回傳的內容為準。",
+    "   - 審核規則（2026-11-24.2 改版，杜杜龍決定）：「系統」本身不需審核，選寰宇立刻生效。「獎銜」只要不是「無」，不論系統是什麼、有沒有中心，一律需審核；「中心」在系統是寰宇時需審核（選實際中心、或明確勾「無」都要），系統不是寰宇時中心自動「無」、不審核。送出後欄位 status 為 pending（顯示「等待審核中」），原本的值維持有效（沒有舊值就是空的），核准後才換成新值；駁回則維持原值。App 只顯示 status，不要自己判斷，也不要預期「沒選中心就不用審核」。審核通知的派送（2026-11-24.1，2026-11-24.2 起這類申請真的會產生）：申請當下沒有實際中心（中心是「無」或沒填）或系統不是寰宇（含「無」「其他」自訂）的審核申請，通知與審核權限只給總部秘書（secretary）與超級管理員（super_admin，杜杜龍本人就是超級管理員），任何中心的審核員都看不到、也不會被通知；系統是寰宇且有選中心的申請照舊給該中心的審核員與會長（同中心沒有審核員也沒有會長時，給所有秘書與所有超級管理員，同一人只通知一次；2026-12-19.1 確認）。App 不用改，審核列表與通知完全以中央回傳的內容為準。",
     "   - 本名（2026-11-14 起標籤由「本姓」改稱「本名」，舊稱「真實姓名」，欄位 legal_name，基本資料區塊，預設隱藏；欄位旁備註「（窗口對賬用途）」）：只用於付費課程報名與對帳，不要顯示在公開畫面。要辨識繳款人時，只在「報名付費課程」與「對帳」的當下，用會員本人的 Access Token 呼叫 GET /v1/me/profile 讀 fields.legal_name.value；沒有填就請會員到中央會員的編輯頁填寫，不要在 App 內另建一份姓名欄位，也不要把它存進 App 的資料庫、日誌或分析工具（對帳需要留存時只留訂單與 member_id 的對應，姓名每次現讀）。舊的 primary_name 已永久刪除，不會恢復。",
     "   - 獎銜「無」：獎銜選項（含「無」）一律來自 GET /v1/amway/field-definitions 的 rank.options，不要自己複製或寫死。會員的值在 GET /v1/me/amway 的 fields.rank.value：null（從未填寫）與 \"none\"（選了「無」）兩種都代表「無」，App 要一視同仁；各 App 對「無」要顯示什麼文字由該 App 自己決定，不要回寫中央會員。",
     `   - 會員資料的使用範圍（杜杜龍 2026-11-13 決定）：會員的「公開／隱藏」開關只管對外的公開頁，**不限制寰宇生態系內的 App**。杜杜龍在後台「平台設定」替這款 App 勾選可使用的欄位（含會員設為隱藏的，所有基本資料與 Amway 欄位都可以勾），不必再問會員。App 用 POST ${origin}/v1/apps/<app_id>/members/lookup 讀取（服務 Token；{"member_ids":[最多 100 個，超過回 422],"fields":["欄位代碼"],"use":"process 或 display"}），只能讀在這款 App 登入過的會員、只能讀被勾選的欄位（沒勾回 403 field_not_allowed）；use=process 是只在你們伺服器內處理，use=display 是顯示給生態系內其他會員看。限制：只取功能需要的欄位；只放記憶體或必要的短暫快取，不長期保存、不寫日誌與分析工具；不可轉給寰宇生態系以外的任何人；需要審核的 Amway 欄位（獎銜、中心）只有已審核的才會回傳；對外公開頁（不屬於生態系的訪客）仍然只顯示會員設為公開的欄位。中央每次讀取都有稽核（App、筆數、欄位名稱、用途；不含內容）。會員本人在 App 內看自己的資料，仍用會員自己的 Token 讀 GET /v1/me/profile、GET /v1/me/amway。`,
@@ -188,7 +188,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "16. 獎銜與中心的申請審核（平台功能，杜杜龍 2026-11-17；給需要讓審核人員在 App 內看到並處理中央「獎銜、教育中心」新申請的 App，例如在通知頁的「審核」分類顯示）：",
     `   - 列出：GET ${origin}/v1/eligibility/reviews；處理：POST ${origin}/v1/eligibility/reviews/{id}/decision，body {"decision":"approve"|"reject"}。都用呼叫者本人在這款 App 的會員 Access Token（需要 amway.read）；不可用服務 token。`,
     "   - 誰能看、誰能處理（與中央後台完全一致，由中央伺服器判斷，App 只負責顯示）：super_admin 與 secretary 看得到並可處理全部申請；reviewer（審核員）與 president（會長，2026-12-09.7 起不必另外指派審核員就自動有此權限）只看得到、只能處理自己「已審核教育中心」的申請，申請通知也會送給同中心的會長；其他人（含沒有已審核中心的審核員的別中心申請）一律看不到，沒有審核職務回 403。申請不屬於自己中心時處理回 403，已被處理過回 404。",
-    "   - 回傳：{ scope:\"all\"|\"center\", reviews:[{id, member_id, display_name, field_key（rank 或 education_center 等）, field_label, center（申請所屬中心名稱或 null）, current_value, requested_value, created_at}] }（最舊的在前、最多 200 筆）；沒有信箱、電話、會員編號。處理後中央會自動通知申請人，並把審核員的「等待審核」通知標成已完成。",
+    "   - 回傳：{ scope:\"all\"|\"center\", reviews:[{id, member_id, display_name, field_key（rank 或 education_center 等）, field_label, center（申請所屬中心名稱或 null）, current_value, requested_value, created_at}] }（最舊的在前、最多 200 筆）；沒有信箱、電話、會員編號。處理後中央會自動通知申請人，並把收到通知的每一位（審核員、會長、秘書、超級管理員）的「等待審核」通知都標成已完成。審核通知對象（2026-12-19.1 確認，杜杜龍決定）：有同中心的審核員或會長 → 只通知他們；沒有（孤兒審核：該中心沒有審核員與會長、申請沒有實際中心、或系統不是寰宇）→ 通知所有總部秘書（secretary）＋所有超級管理員（super_admin），同一個人兩種身分只通知一次。會員重送或取消申請、夫妻同步、後台直接調整，讓舊申請不再等待審核時，舊申請的「等待審核」通知也會一起標成已完成。App 不用改，誰能看、誰能處理、誰收到通知都由中央決定，App 只負責顯示。",
     "   - 授權：杜杜龍要在後台「平台設定」替這款 App 勾選會員資料的 display_name，否則回 403 field_not_allowed。每次列出與處理都有稽核（App、人、結果）。",
     "   - 列表每一筆另外有 member_id（申請人的中央會員識別碼，App 可用來通知申請人）；field_key 本來就有。處理的回應是 { id, member_id, field_key, decided, modified }。",
     "   - 修改後通過（2026-11-20.1 新增）：POST .../decision 的 body 可以多帶選填的 value，例如 {\"decision\":\"approve\",\"value\":\"新竹 122\"}；格式與欄位定義相同（文字，或 {option, custom_text}），中央伺服器驗證。只有 approve 可以帶 value，reject 帶 value 回 422；value 不合規則（不在選項內、空白、過長）回 422；只能修改 education_system、education_center、rank 三個欄位。",
@@ -405,7 +405,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "85. 切換身分不會弄丟本人輸入的會員編號（2026-12-16.2，三、26）：中央已自動處理，App 只要確認：(1) 切換「非安麗會員」「不知道編號」「安麗新朋友」之後重新讀取會員編號（或用回應的 member_number），不要自己清空、也不要沿用畫面上的舊值；(2) App 內若有切換身分的勾選，旁邊加一行「切換身分不會遺失你輸入過的會員編號，切回安麗會員時會自動恢復。」；(3) 沒有身分切換畫面、本來就每次重讀的 App 回報「已符合」。",
     "86. 是不是寰宇的規則更正（2026-12-16.3，三、29）：系統是寰宇就是 true，中心「無」不再算非寰宇。App 不必改程式；確認收到 fields 含 hglobal 的 member.profile_changed 會重查，並把自己快取的人名簿 hglobal 重新讀一次；若 App 裡還留著自己判斷「中心是無＝非寰宇」的程式，一律拿掉。",
     "87. 非寰宇只看系統一條（2026-12-16.4，三、29）：(1) 拿掉 App 自己所有的寰宇判斷程式與相關名單頁、設定，只用中央 hglobal：true 顯示、false 不顯示；(2) 拿掉把 null 當「照常列出」的處理；(3) 相簿與課程清單都套用；(4) 不在中央人名簿的上台者先搬進人名簿並填系統，否則當作非寰宇。回報時附：拿掉了哪些程式與頁面、相簿與課程清單各自實測一位寰宇與一位非寰宇的結果。",
-    "88. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "88. 孤兒審核通知（2026-12-19.1，三、16）：中央已處理，App 不必改程式。確認：「等待審核」通知與審核列表完全以中央為準，App 沒有自己過濾掉秘書或超級管理員的通知、也沒有自己補發；已處理或被取代的申請，通知顯示為已完成。回報「已符合」或附 PR。",
+    "89. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }
