@@ -120,6 +120,18 @@ function supersedePending(db: D1Database, memberId: string, key: string, ts: str
     .bind(ts, memberId, key);
 }
 
+/**
+ * 申請不再等待審核（被重送的新申請取代、夫妻同步、後台直接調整）時，收到「等待審核」通知的每一位都標成已完成
+ * （杜杜龍 2026-12-19：處理過的申請不可以留在審核人員的待辦裡）。放在同一批寫入的最後面。
+ */
+export function closeStaleReviewNotices(db: D1Database, ts: string): D1PreparedStatement {
+  return db
+    .prepare(
+      "UPDATE notifications SET read_at = ? WHERE kind = 'staff.review.requested' AND read_at IS NULL AND NOT EXISTS (SELECT 1 FROM amway_review_requests r WHERE r.id = json_extract(notifications.payload, '$.request_id') AND r.status = 'pending')",
+    )
+    .bind(ts);
+}
+
 /** The member's training system (effective or pending) is a term marked as H-Global1985. */
 export async function isHglobalMember(db: D1Database, memberId: string): Promise<boolean> {
   const [rows, hg] = await Promise.all([readAmwayFields(db, memberId), hglobalNorms(db)]);
@@ -331,6 +343,7 @@ export async function writeAmwayField(db: D1Database, memberId: string, key: str
       ctx.now,
     ),
   );
+  stmts.push(closeStaleReviewNotices(db, ts));
   await db.batch(stmts);
   const approvedNow = row.value_approved === "keep" ? (current?.value_approved ?? false) : row.value_approved;
   return { ok: true, row: { ...row, value_approved: approvedNow, updated_at: ts }, updated_members: holders };
@@ -382,6 +395,7 @@ export async function decideReview(db: D1Database, requestId: string, decision: 
             .filter((h) => h !== req.member_id)
             .map((h) => db.prepare("UPDATE amway_review_requests SET status = 'superseded', decided_at = ?, close_reason = 'couple_synced' WHERE member_id = ? AND field_key = 'rank' AND status = 'pending'").bind(ts, h)),
           ...(await rankSyncStatements(db, holders, req.member_id, row.value, ctx)),
+          closeStaleReviewNotices(db, ts),
         ]
       : []),
     auditStatement(db, { actorType: "staff", actorId: staffId, action: `amway.review.${decision}`, targetType: "member", targetId: req.member_id, result: "success", requestId: ctx.requestId, detail: { field_key: req.field_key, request_id: requestId, ...(modified ? { modified: true } : {}) } }, ctx.now),
@@ -409,6 +423,7 @@ export async function staffAdjustStatements(db: D1Database, memberId: string, ke
       notificationStatement(db, memberId, "amway.review.adjusted", { field_key: key }, ctx.now),
       auditStatement(db, { actorType: "staff", actorId: staffId, action: "amway.review.adjust", targetType: "member", targetId: memberId, result: "success", requestId: ctx.requestId, detail: { field_key: key } }, ctx.now),
       ...(key === "rank" ? await rankSyncStatements(db, holders, memberId, value, ctx) : []),
+      closeStaleReviewNotices(db, ts),
     ],
   };
 }

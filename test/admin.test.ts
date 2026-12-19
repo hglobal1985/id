@@ -199,6 +199,24 @@ describe("reviews", () => {
     expect(ids).not.toContain(rv.id);
   });
 
+  it("孤兒審核：同時是秘書和超級管理員的人只通知一次；重送申請後舊申請的通知全部標成已完成（杜杜龍 2026-12-19）", async () => {
+    const both = await person("both", "秘書兼超管", ["secretary", "super_admin"]);
+    const sa = await person("sa", "超管", ["super_admin"]);
+    const m = await amwayMember("m", "小美");
+    await member(m, "PUT", "/v1/me/amway/fields/rank", { value: "12" });
+    const open = (id: string) => db.raw.prepare("SELECT COUNT(*) AS n FROM notifications WHERE member_id = ? AND kind = 'staff.review.requested' AND read_at IS NULL").get(id)?.n;
+    expect(open(both.id)).toBe(1);
+    expect(open(sa.id)).toBe(1);
+    // 重送另一個獎銜：舊申請被取代，舊通知收掉，只剩新申請的一則
+    await member(m, "PUT", "/v1/me/amway/fields/rank", { value: "13" });
+    expect(open(both.id)).toBe(1);
+    expect(open(sa.id)).toBe(1);
+    // 改回原本（取消申請）：沒有等待中的申請，通知全部完成
+    await member(m, "PUT", "/v1/me/amway/fields/rank", { value: null });
+    expect(open(both.id)).toBe(0);
+    expect(open(sa.id)).toBe(0);
+  });
+
   it("the new positions exist: 會長, 課務, 音控, 票務, 活動 (and 審核員, 總部秘書)", async () => {
     const sa = await person("sa", "超管", ["super_admin"]);
     const target = await person("t", "某人");
