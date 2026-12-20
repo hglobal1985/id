@@ -7,8 +7,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-20.2";
-export const HANDOFF_UPDATED = "2026-12-20 22:42（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-20.3";
+export const HANDOFF_UPDATED = "2026-12-20 23:00（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -313,6 +313,16 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 【合併之後】被併掉帳號的登入方式、通行金鑰、職務與額外權限、協助窗口範圍、通知、同意紀錄、獎銜與中心的審核紀錄、人名簿綁定、舊的公開網址代碼都到保留的帳號；被併掉的帳號關閉，但那個人不用重新登入（2026-12-20.2，杜杜龍決定：登入永久維持）：他原本的每一個登入都自動變成保留帳號的登入。會員中心網站立刻生效；App 手上舊的 Access Token 最多 15 分鐘後回 401，照平常用 Refresh Token 換新的，換到的就是保留帳號的 Token（Refresh Token 本身不變）。POST /v1/auth/refresh 的回應從 2026-12-20.2 起多一個 member_id（這個登入現在屬於哪位會員）：App 每次換 Token 都比對，和自己記的 member_id 不一樣（＝被合併了）就把本機記的會員編號換成新的、重新讀會員資料與自己後端的資料，不可以把他登出、也不可以顯示錯誤。之後用任何一種登入方式登入也都是保留的帳號。中央留稽核（誰、何時、合併了誰、選了哪些欄位代碼，不記值）。",
     `   - 【通知各 App】兩個帳號用過的每一款 App（有設 webhook 的）收到事件 member.merged：{"id","type":"member.merged","created_at","app_id","member_id":"<保留的>","kept":"<保留的 member_id>","dropped":"<被併掉的 member_id>"}。App 收到後把自己資料庫裡屬於 dropped 的資料（報名紀錄、學習進度、我的最愛、留言、檔案…）搬到 kept，兩邊都有的資料自己決定合併方式，做完要可以重複執行（同一則事件可能重送）。選了被併掉那邊的欄位時另外會有一則 member.profile_changed（kept）。沒有 webhook 或怕漏接：App 後端用服務 Token 呼叫 GET ${origin}/v1/apps/<app_id>/members/merged?since=<上次的 next_since，第一次用 0>&limit=<預設 100、最多 500> → {"merges":[{"kept","dropped","merged_at"}],"next_since":<秒>}（由舊到新；建議每天補抓一次，並記住 next_since）。`,
     "   - 【會員中心網站】開通兩種以上登入方式後，登入頁會先讓會員選登入方式，並把上次用的那一種排第一、標「上次使用」。App 自己的登入畫面請自己記住上次用哪一種。",
+    "31. 登入一次永久保留：網頁版讓中央自己記住瀏覽器、不離開頁面就恢復登入（杜杜龍 2026-12-20，2026-12-20.3 新增；只適用網頁版，而且網頁版的網址要和會員中心同一個主網域，例如 learn.hglobal1985.com）：",
+    "   - 【為什麼】查正式站最近 14 天：有 29 位已登入過的會員又被要求重新登入（多數人從沒按過登出）。中央沒有登出他們；是瀏覽器把 App 存在網頁儲存空間的登入憑證清掉了（iPhone Safari 會清久沒開的網站、LINE 內建瀏覽器與主畫面 App 各有各的儲存空間），而原本「登入後整頁跳去 /auth/sso/adopt 讓中央記住瀏覽器」那一步只要沒成功就永遠沒記到。",
+    "   - 【App 要做的事 1：呼叫帶 Cookie】網頁版呼叫中央的 /v1/auth/ 開頭的網址（登入 POST /v1/auth/google、/line、/apple、/v1/auth/sso/web-exchange，換 Token POST /v1/auth/refresh，登出 POST /v1/auth/logout、/logout-all，以及下面的 restore）時，fetch 一律加 credentials: \"include\"。其他網址不用加（加了瀏覽器會擋）。原生 App 不用改。",
+    "   - 【中央會做的事】登入成功與每一次換 Token 時，自動讓會員中心記住這個瀏覽器（HttpOnly Cookie，App 讀不到也不用管），並把保存時間重新延長；所以已經登入的老會員，只要 App 更新後換過一次 Token 就自動補記，不用重新登入。",
+    "   - 【App 要做的事 2：憑證不見時先問中央】啟動時發現本機沒有登入憑證（或讀不到）：先 POST /v1/auth/sso/restore，body {\"app_id\":\"learn\",\"device_label\":\"…\"}，credentials: \"include\"。回 {\"restored\":true, access_token, refresh_token, user…}（格式和登入成功一樣）就直接存起來當作已登入，會員完全沒感覺；回 {\"restored\":false} 才顯示未登入。這一步是背景 fetch，不用整頁跳轉；原本整頁跳去 /auth/sso/check 的做法可以保留當備援（restore 連不上時），但不要兩個都跳。",
+    "   - 【登出】會員按登出時照舊呼叫 POST /v1/auth/logout（帶 credentials: \"include\"）：中央會同時忘記這個瀏覽器，之後 restore 回 restored:false，不會被默默登回去。整頁跳去 /auth/sso/logout 的舊做法仍可用，但不再需要。",
+    "   - 【不可以把連不上當成登出】restore、refresh 遇到網路錯誤、逾時、5xx、429 一律當作「暫時連不上」，保留本機憑證與已登入畫面，稍後再試；只有 refresh 回 401 invalid_refresh 才是真的登出（這時也先試一次 restore，成功就繼續登入）。",
+    "   - 【裝置名稱】登入、restore、sso exchange 請都帶 device_label（例如「iPhone Safari」「iPhone 主畫面 App」「LINE 內建瀏覽器」「Android Chrome」）。沒帶時中央會從瀏覽器資訊自動判斷一個粗略名稱，方便日後查是哪一種瀏覽器在掉登入。",
+    "   - 【建議一起做】登入憑證除了 localStorage，再存一份到 IndexedDB（讀不到一邊就讀另一邊）；啟動時呼叫 navigator.storage.persist() 請瀏覽器不要清這個網站的資料；程式更新（換版、清快取、Service Worker 更新）時不可清掉或改名登入憑證的鍵。",
+    "   - 【限制】只有登記在這款 App 的 web_origins、而且和會員中心同一個主網域的網址才有效；其他來源呼叫 restore 回 403 forbidden，登入與換 Token 照常但中央不會記住瀏覽器。會員自己清掉瀏覽器全部資料、換新手機或換瀏覽器，仍要登入一次。",
     "",
     "## 四、規則",
     "- 不要自行改用原生 Google 登入或舊的 OIDC（/oauth/authorize）流程；這款 App 不需要也不應持有 client secret。如果現有程式或 Worker 設定裡還有 HGLOBAL_ID_CLIENT_SECRET 之類的機密，改用本指令的登入方式後就不再讀取它，並回報杜杜龍（移除機密需要杜杜龍核准，不要自己刪）。",
@@ -419,7 +429,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "87. 非寰宇只看系統一條（2026-12-16.4，三、29）：(1) 拿掉 App 自己所有的寰宇判斷程式與相關名單頁、設定，只用中央 hglobal：true 顯示、false 不顯示；(2) 拿掉把 null 當「照常列出」的處理；(3) 相簿與課程清單都套用；(4) 不在中央人名簿的上台者先搬進人名簿並填系統，否則當作非寰宇。回報時附：拿掉了哪些程式與頁面、相簿與課程清單各自實測一位寰宇與一位非寰宇的結果。",
     "88. 孤兒審核通知（2026-12-19.1，三、16）：中央已處理，App 不必改程式。確認：「等待審核」通知與審核列表完全以中央為準，App 沒有自己過濾掉秘書或超級管理員的通知、也沒有自己補發；已處理或被取代的申請，通知顯示為已完成。回報「已符合」或附 PR。",
     "89. LINE／Apple 登入、連結登入方式、合併帳號（2026-12-20.1，三、30）：(1) 登入畫面改成先讀 GET /v1/auth/providers，只顯示有列出的按鈕，三種登入方式走同一套流程（/auth/{provider}/start → POST /v1/auth/{provider}），id_token 原樣送回；回應的 linked 是 true 時顯示「已連結到你原本的帳號」。(2) 帳號設定加「連結登入方式」：GET /v1/me/identities、link-code 連結、DELETE 取消；identity_in_use 與 last_identity 有對應的提示。(3) 有 webhook 的 App 處理 member.merged，把 dropped 的資料搬到 kept（可重複執行）；另外每天用服務 Token 補抓 GET /v1/apps/<app_id>/members/merged。(4) 【2026-12-20.2 更正】被併掉的那位不用重新登入：POST /v1/auth/refresh 的回應多了 member_id，每次換 Token 都比對，和 App 記的不一樣就改用新的 member_id 並重新讀會員資料（App 自己的後端若用 member_id 當登入身分，也要跟著換到 kept，不可以因為編號變了就把人登出）。(5) 現有 Google 登入、共用登入、已登入的會員完全不受影響：確認更新後不需要重新登入。只用 Google、沒有帳號設定頁的小型 App 至少做 (1)(3)(4)。回報時附：三種登入方式各自實測結果（還沒開通的寫「未開通」）、連結與取消連結實測、收到 member.merged 後搬了哪些資料表。",
-    "90. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "90. 登入一次永久保留（2026-12-20.3，三、31）：(1) 網頁版呼叫中央 /v1/auth/ 開頭的網址都有 credentials: \"include\"；(2) 啟動時沒有登入憑證先 POST /v1/auth/sso/restore，restored:true 就直接登入；(3) 網路錯誤、5xx、429 不當成登出；(4) 登入與 restore 都帶 device_label；(5) 登出後 restore 回 restored:false；(6) 換 Token 回應的 member_id 和本機不同就重新讀會員資料（2026-12-20.2）。實測：登入後把網站的 localStorage 清空再重新整理，應該仍是登入狀態。",
+    "91. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }

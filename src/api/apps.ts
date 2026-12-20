@@ -15,6 +15,7 @@ import { rolesOf } from "../db/staff";
 import { can, type Permission } from "../admin/roles";
 import { resolveIssuer } from "../oidc/config";
 import { bearerAuth } from "./auth";
+import { sameSite } from "./browser-remember";
 
 type C = Context<AppBindings>;
 const Any = z.record(z.string(), z.unknown());
@@ -172,7 +173,11 @@ function invalid(c: C, e: unknown) {
   return c.json(errorBody("invalid_field", e.message, c.get("requestId")), 422);
 }
 
-/** CORS for the web versions of registered Apps. Bearer tokens only: cookies are never allowed cross-site. */
+/**
+ * CORS for the web versions of registered Apps. Bearer tokens only: cookies are never allowed cross-site.
+ * 唯一的例外（杜杜龍 2026-12-20，登入永久保留）：和會員中心同一個主網域的 App 網頁版呼叫 /v1/auth/* 時可以帶 Cookie，
+ * 讓中央補記、續期「記住這個瀏覽器」的記號，並在 App 的儲存空間被清掉時恢復登入（api/browser-remember.ts）。
+ */
 export function registerAppCors(app: OpenAPIHono<AppBindings>, deps: Deps) {
   app.use("/v1/*", async (c, next) => {
     const origin = c.req.header("origin");
@@ -185,10 +190,12 @@ export function registerAppCors(app: OpenAPIHono<AppBindings>, deps: Deps) {
       ok = false;
     }
     if (!ok) return next();
+    const withCookies = path.startsWith("/v1/auth/") && sameSite(origin, resolveIssuer(c.env, c.req.url));
     if (c.req.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
         headers: {
+          ...(withCookies ? { "access-control-allow-credentials": "true" } : {}),
           "access-control-allow-origin": origin,
           "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
           "access-control-allow-headers": "authorization, content-type",
@@ -200,6 +207,7 @@ export function registerAppCors(app: OpenAPIHono<AppBindings>, deps: Deps) {
     }
     await next();
     c.header("access-control-allow-origin", origin);
+    if (withCookies) c.header("access-control-allow-credentials", "true");
     c.header("access-control-expose-headers", "x-request-id, retry-after");
     c.header("vary", "origin", { append: true });
   });

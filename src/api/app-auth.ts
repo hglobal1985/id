@@ -21,6 +21,7 @@ import { LIFETIME, linkIdentity, signInWithIdentity } from "../db/identity";
 import { APPLE_ISSUER, PROVIDER_LABELS, ProviderSignInError, appleAuthorizeUrl, appleConfig, completeAppleSignIn, completeLineSignIn, enabledProviders, lineAuthorizeUrl, lineConfig, peekJwt, verifyAppleIdToken, type Provider, type ProviderIdentity } from "../auth/providers";
 import { clearCookie, readCookie, writeCookie } from "../auth/cookies";
 import { hashSecret } from "../lib/crypto";
+import { deviceLabelOf, forgetBrowser, rememberBrowser } from "./browser-remember";
 import { writeAudit } from "../db/audit";
 import { GoogleSignInError, GOOGLE_AUTH_URL, exchangeGoogleCode, verifyGoogleIdToken } from "../auth/google";
 import { randomToken, sha256, timingSafeEqual } from "../lib/crypto";
@@ -248,8 +249,9 @@ async function finishSignIn(c: C, deps: Deps, a: AppEntry, identity: ProviderIde
     await writeAudit(c.env.DB, { actorType: "member", actorId: member.id, action: "app.login", appId: a.app_id, result: "denied", requestId, detail: { reason: member.status } }, now);
     return fail(c, 403, "account_disabled", "This account cannot sign in");
   }
-  const label = deviceLabel?.replace(/\p{Cc}/gu, "").trim().slice(0, 80) || null;
+  const label = deviceLabelOf(deviceLabel, c.req.header("user-agent"));
   const { session, refreshToken } = await createAppSession(c.env.DB, { memberId: member.id, appId: a.app_id, scope: a.scopes.join(" "), deviceLabel: label, requestId }, now);
+  await rememberBrowser(c, deps, a, session); // 網頁版：讓會員中心記住這個瀏覽器（不用再整頁跳去 /auth/sso/adopt）
   const tokens = await tokenPair(c.env, deps, resolveIssuer(c.env, c.req.url), session, refreshToken);
   return c.json({ ...tokens, user: { member_id: member.id, status: member.status, is_new: created }, provider: identity.provider, linked }, 200);
 }
@@ -374,6 +376,7 @@ export function registerAppAuthRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
     // The App's scopes are read again on every refresh, so a registration change applies within 15 minutes.
     const session = { ...r.session, scope: a.scopes.join(" ") };
     if (session.scope !== r.session.scope) await c.env.DB.prepare("UPDATE app_sessions SET scope = ? WHERE id = ?").bind(session.scope, session.id).run();
+    await rememberBrowser(c, deps, a, session); // 網頁版每次換 Token：補記或續期「記住這個瀏覽器」
     // member_id（2026-12-20.2）：帳號被管理員合併後，同一個登入換到的是保留帳號的 Token；App 發現和自己記的不一樣就重新讀會員資料。
     return c.json({ ...(await tokenPair(c.env, deps, resolveIssuer(c.env, c.req.url), session, r.refreshToken)), member_id: session.member_id }, 200);
   });
@@ -382,6 +385,7 @@ export function registerAppAuthRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
     const auth = c.get("auth");
     if (!auth.appId) return fail(c, 403, "forbidden", "Only for App sign-in tokens");
     await revokeAppSession(c.env.DB, { sessionId: auth.sessionId, memberId: auth.memberId, appId: auth.appId, requestId: c.get("requestId") }, deps.now());
+    await forgetBrowser(c, deps, (await getApp(c.env.DB, auth.appId, deps.now())) ?? null, auth.memberId);
     return c.body(null, 204);
   });
 
@@ -389,6 +393,7 @@ export function registerAppAuthRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
     const auth = c.get("auth");
     if (!auth.appId) return fail(c, 403, "forbidden", "Only for App sign-in tokens");
     await revokeEverything(c.env.DB, { memberId: auth.memberId, appId: auth.appId, requestId: c.get("requestId") }, deps.now());
+    await forgetBrowser(c, deps, (await getApp(c.env.DB, auth.appId, deps.now())) ?? null, auth.memberId);
     return c.body(null, 204);
   });
 

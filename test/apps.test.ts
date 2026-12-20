@@ -184,7 +184,7 @@ describe("handoff text", () => {
     expect(HANDOFF_VERSION).toMatch(HANDOFF_VERSION_PATTERN);
     expect(HANDOFF_VERSION > "2026-11-10.1").toBe(true);
     expect(text.startsWith(`【串接指令版本 ${HANDOFF_VERSION}｜更新時間 ${HANDOFF_UPDATED}】`)).toBe(true);
-    expect({ version: HANDOFF_VERSION, digest: sha256Hex(text).slice(0, 16) }).toEqual({ version: "2026-12-20.2", digest: "7befa02ff932fc18" });
+    expect({ version: HANDOFF_VERSION, digest: sha256Hex(text).slice(0, 16) }).toEqual({ version: "2026-12-20.3", digest: "192c2848a3c8cad5" });
     expect(isUpToDate(HANDOFF_VERSION)).toBe(true);
     expect(isUpToDate("2026-11-10.1")).toBe(false);
     expect(isUpToDate(null)).toBe(false);
@@ -687,6 +687,64 @@ describe("shared sign-in", () => {
     expect((await get("/v1/me/profile", bearer(shop.access_token))).status).toBe(401);
     expect((await get("/v1/me/profile", bearer(t.access_token))).status).toBe(401);
     expect(fragment(await get(checkUrl({}), cookie))).toEqual({ sso_none: "1", state: "st" });
+  });
+
+  // 登入一次永久保留（2026-12-20.3）：同一個主網域的網頁版帶 Cookie 呼叫，中央自己記住瀏覽器，不必整頁跳轉。
+  it("a same-site web version is remembered at sign-in and refresh, and restores without leaving the page", async () => {
+    const WEB = "https://learn.test.example";
+    db.raw.prepare("INSERT INTO registered_apps (app_id, definition, created_at, updated_at) VALUES ('web', ?, 'x', 'x')").run(JSON.stringify({ app_id: "web", name: "網頁版", status: "active", scopes: ["profile.read"], min_version: "0.0.0", web_origins: [WEB, "https://elsewhere.example.org"] }));
+    clearAppCache();
+    const from = { origin: WEB, "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1" };
+    const cookieOf = (r: Response) => ({ cookie: (r.headers.get("set-cookie") as string).split(";")[0] as string });
+    const restore = (headers: Record<string, string>) => post("/v1/auth/sso/restore", { app_id: "web" }, headers);
+
+    // Sign-in from the web version: the answer sets the cookie, CORS lets the browser keep it.
+    const { nonce } = (await (await post("/v1/auth/nonce", { app_id: "web" })).json()) as { nonce: string };
+    const signed = await post("/v1/auth/google", { app_id: "web", id_token: await googleIdToken(sha256Hex(nonce)), nonce }, from);
+    expect(signed.status).toBe(200);
+    expect(signed.headers.get("set-cookie")).toMatch(/^__Host-hgid_sso=[^;]+; Max-Age=34560000; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
+    expect(signed.headers.get("access-control-allow-credentials")).toBe("true");
+    expect(signed.headers.get("access-control-allow-origin")).toBe(WEB);
+    const t = (await signed.json()) as Tokens;
+    const cookie = cookieOf(signed);
+    // No device name sent: a coarse one is derived from the browser.
+    expect((db.raw.prepare("SELECT device_label FROM app_sessions WHERE app_id = 'web'").get() as { device_label: string }).device_label).toBe("iPhone 瀏覽器（自動判斷）");
+
+    // Every refresh renews the same cookie; no new record is made.
+    const refreshed = await post("/v1/auth/refresh", { refresh_token: t.refresh_token }, { ...from, ...cookie });
+    expect(refreshed.status).toBe(200);
+    expect(cookieOf(refreshed)).toEqual(cookie);
+    expect((db.raw.prepare("SELECT COUNT(*) AS n FROM device_sso").get() as { n: number }).n).toBe(1);
+
+    // The browser cleared the App's storage: restore gives a new sign-in for the same member, years later too.
+    later(300 * 24 * 3600);
+    const back = await restore({ ...from, ...cookie });
+    expect(back.status).toBe(200);
+    const again = (await back.json()) as Tokens & { restored: boolean };
+    expect(again).toMatchObject({ restored: true, user: { member_id: t.user.member_id } });
+    expect((await get("/v1/me/profile", bearer(again.access_token))).status).toBe(200);
+    // No cookie → restored:false. Other sites, other Apps' origins and non-browser calls are refused.
+    expect(await (await restore(from)).json()).toEqual({ restored: false });
+    expect((await restore({ ...cookie, origin: "https://elsewhere.example.org" })).status).toBe(403);
+    expect((await restore({ ...cookie, origin: "https://evil.test.example" })).status).toBe(403);
+    expect((await restore(cookie)).status).toBe(403);
+    // A call from another site never gets the cookie header or a cookie.
+    const { nonce: n2 } = (await (await post("/v1/auth/nonce", { app_id: "web" })).json()) as { nonce: string };
+    const far = await post("/v1/auth/google", { app_id: "web", id_token: await googleIdToken(sha256Hex(n2)), nonce: n2 }, { origin: "https://elsewhere.example.org" });
+    expect(far.status).toBe(200);
+    expect(far.headers.get("set-cookie")).toBeNull();
+    expect(far.headers.get("access-control-allow-credentials")).toBeNull();
+
+    // An old sign-in whose browser was never remembered gets remembered at its next refresh.
+    const old = await signIn("web");
+    const healed = await post("/v1/auth/refresh", { refresh_token: old.refresh_token }, from);
+    expect((await (await restore({ ...from, ...cookieOf(healed) })).json()) as { restored: boolean }).toMatchObject({ restored: true });
+
+    // The member presses sign out: the browser is forgotten and nothing brings the sign-in back.
+    const out = await post("/v1/auth/logout", {}, { ...from, ...cookie, ...bearer(again.access_token) });
+    expect(out.status).toBe(204);
+    expect(out.headers.get("set-cookie")).toContain("__Host-hgid_sso=;");
+    expect(await (await restore({ ...from, ...cookie })).json()).toEqual({ restored: false });
   });
 
   it("adopt with a return to the central /my/edit signs the browser in without asking for Google", async () => {
