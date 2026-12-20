@@ -58,7 +58,7 @@ function chooserPage(c: C, flowId: string) {
   const buttons = ordered
     .map((p) => `<p><a class="button${p === ordered[0] ? " primary" : ""}" style="width:100%" href="/login/${p}?flow=${encodeURIComponent(flowId)}">用 ${PROVIDER_LABELS[p]} 登入${p === last ? "（上次使用）" : ""}</a></p>`)
     .join("");
-  return html(c, sitePage({ title: "登入", nav: { signedIn: false }, body: `<section class="card"><h1>登入</h1><p class="help">選一種登入方式。之後可以在帳號設定把其他登入方式連結到同一個帳號。</p>${buttons}</section>` }));
+  return html(c, sitePage({ title: "登入", nav: { signedIn: false }, body: `<section class="card"><h1>登入</h1><p class="help">選一種登入方式。之後可以在帳號設定把其他登入方式連結到同一個帳號。</p>${buttons}<p class="help">登入時，我們會在你同意後取得你的<strong>名稱、頭像與電子信箱</strong>。電子信箱只用來建立你的會員帳號、辨識你是同一位會員（避免重複帳號），以及寄送帳號相關通知；不會公開，也不會提供給其他人。</p></section>` }));
 }
 
 /** 身分驗證過之後共用的收尾（會員中心網站）：找到或建立會員、開登入、回到原本要去的頁面。 */
