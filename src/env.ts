@@ -11,6 +11,14 @@ export interface Env {
   GOOGLE_CLIENT_ID?: string;
   /** Secret: Google OAuth client secret. */
   GOOGLE_CLIENT_SECRET?: string;
+  /** LINE 登入（ADR 0068）：LINE Login 頻道的 Channel ID 與 Channel secret。兩個都設定才開通。 */
+  LINE_CHANNEL_ID?: string;
+  LINE_CHANNEL_SECRET?: string;
+  /** Apple 登入（ADR 0068）：Services ID、Team ID、Key ID 與 .p8 金鑰內容。四個都設定才開通。 */
+  APPLE_SERVICES_ID?: string;
+  APPLE_TEAM_ID?: string;
+  APPLE_KEY_ID?: string;
+  APPLE_PRIVATE_KEY?: string;
   /** Secret: private RSA JWK (JSON, with kid) used to sign ID and access tokens. */
   OIDC_SIGNING_JWK?: string;
   /** Secret (optional): previous private JWK, still published in JWKS during key rotation. */

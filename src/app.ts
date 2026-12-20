@@ -8,6 +8,8 @@ import { registerOidcRoutes } from "./oidc/routes";
 import { registerOidcDocs } from "./oidc/openapi";
 import { ConfigError } from "./oidc/config";
 import { registerProfileRoutes } from "./api/profile";
+import { registerMemberMergeRoutes } from "./api/member-merge";
+import { registerIdentityRoutes } from "./api/identities";
 import { registerSpouseRoutes } from "./api/spouse";
 import { registerAccountRoutes } from "./api/account";
 import { registerSocialRoutes } from "./api/social";
@@ -110,6 +112,8 @@ export function createApp(overrides: Partial<Deps> = {}) {
   registerOidcDocs(app);
   registerProfileRoutes(app, deps);
   registerSpouseRoutes(app, deps);
+  registerIdentityRoutes(app, deps); // 登入方式（ADR 0068）
+  registerMemberMergeRoutes(app, deps); // 管理員合併重複帳號（ADR 0068）
   registerAccountRoutes(app, deps);
   registerAmwayRoutes(app, deps);
   registerEligibilityRoutes(app, deps);

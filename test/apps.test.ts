@@ -184,7 +184,7 @@ describe("handoff text", () => {
     expect(HANDOFF_VERSION).toMatch(HANDOFF_VERSION_PATTERN);
     expect(HANDOFF_VERSION > "2026-11-10.1").toBe(true);
     expect(text.startsWith(`【串接指令版本 ${HANDOFF_VERSION}｜更新時間 ${HANDOFF_UPDATED}】`)).toBe(true);
-    expect({ version: HANDOFF_VERSION, digest: sha256Hex(text).slice(0, 16) }).toEqual({ version: "2026-12-19.1", digest: "1cd76925f5aff10f" });
+    expect({ version: HANDOFF_VERSION, digest: sha256Hex(text).slice(0, 16) }).toEqual({ version: "2026-12-20.1", digest: "93daa61624233920" });
     expect(isUpToDate(HANDOFF_VERSION)).toBe(true);
     expect(isUpToDate("2026-11-10.1")).toBe(false);
     expect(isUpToDate(null)).toBe(false);
@@ -198,7 +198,7 @@ describe("handoff text", () => {
     // the design standard: the document is linked and its key numbers are in the text
     for (const must of ["先讀這三份文件", "docs/design-standard.md", "#f8f6ef", "#0c603c", "裁切視窗", "sub_lines", "有圈或三角形", "xxx生命靈數 x年x月x日", "對外顯示的公開頁（別人看到的）一律不顯示全部圖例", "只在中央會員網站、App 不需要做", "/my/edit"]) expect(text).toContain(must);
     // 「安麗」自 2026-12-14 起可以出現（杜杜龍：非安麗會員、安麗新朋友）。
-    for (const never of ["繁星", "Battery", "電池", "Passkey", "Apple 登入"]) expect(text).not.toContain(never);
+    for (const never of ["繁星", "Battery", "電池", "Passkey"]) expect(text).not.toContain(never);
   });
 });
 
@@ -415,15 +415,15 @@ describe("sign-in relay", () => {
     expect(done.status).toBe(200);
     expect(done.headers.get("cache-control")).toBe("no-store");
     expect(done.headers.get("set-cookie")).toBeNull();
-    expect(await done.text()).toContain('href="learn://auth/google?id_token=ID.TOKEN.VALUE&amp;state=abc"');
+    expect(await done.text()).toContain('href="learn://auth/google?id_token=ID.TOKEN.VALUE&amp;state=abc&amp;provider=google"');
     expect(exchanges[0]).toMatchObject({ grant_type: "authorization_code", client_id: GOOGLE_CLIENT, redirect_uri: `${ISSUER}/login/google/callback` });
     const denied = await callback({ error: "access_denied", state });
-    expect(await denied.text()).toContain('href="learn://auth/google?error=access_denied&amp;state=abc"');
-    expect(await (await callback({ code: "bad-code", state })).text()).toContain('href="learn://auth/google?error=sign_in_failed&amp;state=abc"');
+    expect(await denied.text()).toContain('href="learn://auth/google?error=access_denied&amp;state=abc&amp;provider=google"');
+    expect(await (await callback({ code: "bad-code", state })).text()).toContain('href="learn://auth/google?error=sign_in_failed&amp;state=abc&amp;provider=google"');
     // Web pages get the result in the fragment, which never reaches a server.
     const web = await start({ app_id: "learn", nonce: hash, return: "https://learn.hglobal1985.com/auth/done", state: "s" });
     const webState = new URL(web.headers.get("location") as string).searchParams.get("state") as string;
-    expect(await (await callback({ code: "good-code", state: webState })).text()).toContain('href="https://learn.hglobal1985.com/auth/done#id_token=ID.TOKEN.VALUE&amp;state=s"');
+    expect(await (await callback({ code: "good-code", state: webState })).text()).toContain('href="https://learn.hglobal1985.com/auth/done#id_token=ID.TOKEN.VALUE&amp;state=s&amp;provider=google"');
     // The state expires after 10 minutes and cannot be forged or altered; the old callback path is gone.
     later(601);
     expect((await callback({ code: "good-code", state })).status).toBe(400);
@@ -613,7 +613,7 @@ describe("shared sign-in", () => {
     expect((await status(ssoA)).active).toBe(false);
     expect((await get("/v1/me/profile", bearer(shopA.access_token))).status).toBe(200);
     // Another member takes over the device.
-    const b = await signIn("learn", { sub: "g-2" });
+    const b = await signIn("learn", { sub: "g-2", email: "g-2@example.com" });
     const ssoB = await startSso(b, ssoA2);
     expect((await get("/v1/me/profile", bearer(shopA.access_token))).status).toBe(401);
     expect((await get("/v1/me/profile", bearer(a2.access_token))).status).toBe(401);

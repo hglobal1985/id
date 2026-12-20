@@ -1561,6 +1561,19 @@
                   "status",
                   "is_new"
                 ]
+              },
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "google",
+                  "line",
+                  "apple"
+                ],
+                "description": "The sign-in method used this time (POST /v1/auth/google|line|apple only, since 2026-12-20.1)"
+              },
+              "linked": {
+                "type": "boolean",
+                "description": "true = this sign-in method was just linked automatically to the member's existing account (same verified e-mail). Show one line such as 已連結到你原本的帳號."
               }
             },
             "required": [
@@ -3465,6 +3478,1002 @@
           },
           "404": {
             "description": "not_found (not bound)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/identities": {
+      "get": {
+        "tags": [
+          "sign-in methods"
+        ],
+        "summary": "The member's linked sign-in methods and the ones that can still be added",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "LINE rows carry `subject` (the LINE userId, the same id the official account sees). E-mails are masked; an Apple relay address is never returned.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "identities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "enum": [
+                              "google",
+                              "line",
+                              "apple"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "email": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "subject": {
+                            "type": "string"
+                          },
+                          "linked_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "label",
+                          "email",
+                          "linked_at"
+                        ]
+                      }
+                    },
+                    "available": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "google",
+                          "line",
+                          "apple"
+                        ]
+                      },
+                      "description": "Switched-on methods the member has not linked yet"
+                    },
+                    "can_unlink": {
+                      "type": "boolean",
+                      "description": "false when only one method is left"
+                    }
+                  },
+                  "required": [
+                    "identities",
+                    "available",
+                    "can_unlink"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden (needs profile.read)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/identities/link-code": {
+      "post": {
+        "tags": [
+          "sign-in methods"
+        ],
+        "summary": "A single-use code (10 minutes) to link another sign-in method to this member",
+        "description": "Open `/auth/{provider}/start?app_id=<app>&link=<code>&return=<registered return URL>&state=<random>` in the browser. It returns to the App with `linked=<provider>&state=…&provider=…`, or `error=identity_in_use` when that LINE／Apple／Google account already belongs to another member (nothing is moved).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "expires_in": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "expires_in"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden (App sign-in tokens only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/identities/{provider}": {
+      "delete": {
+        "tags": [
+          "sign-in methods"
+        ],
+        "summary": "Unlink a sign-in method (refused when it is the last one)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "google",
+                "line",
+                "apple"
+              ]
+            },
+            "required": true,
+            "name": "provider",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Unlinked"
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found (the member has no such method)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "last_identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/members/merge-suggestions": {
+      "get": {
+        "tags": [
+          "member merge"
+        ],
+        "summary": "Accounts that look like the same person (super admin only)",
+        "description": "Pairs whose sign-in e-mail, 本名 or 暱稱 is the same after folding full-width forms, spaces, punctuation and letter case (`similar_name`: one's 本名 equals the other's 暱稱). A bound couple is never suggested. `a` signed up first. With `include_members=1` the answer also lists every member (`members`) so the App can run its own matching (同音、繁簡).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "required": false,
+            "name": "app_id",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ]
+            },
+            "required": false,
+            "name": "include_members",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Suggestions (at most 200)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "suggestions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "a": {
+                            "type": "object",
+                            "properties": {
+                              "member_id": {
+                                "type": "string"
+                              },
+                              "display_name": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "legal_name": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "avatar_url": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "providers": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Linked sign-in methods: google, line, apple"
+                              },
+                              "status": {
+                                "type": "string"
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "last_login_at": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "member_id",
+                              "display_name",
+                              "legal_name",
+                              "avatar_url",
+                              "providers",
+                              "status",
+                              "created_at",
+                              "last_login_at"
+                            ]
+                          },
+                          "b": {
+                            "type": "object",
+                            "properties": {
+                              "member_id": {
+                                "type": "string"
+                              },
+                              "display_name": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "legal_name": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "avatar_url": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "providers": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Linked sign-in methods: google, line, apple"
+                              },
+                              "status": {
+                                "type": "string"
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "last_login_at": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "member_id",
+                              "display_name",
+                              "legal_name",
+                              "avatar_url",
+                              "providers",
+                              "status",
+                              "created_at",
+                              "last_login_at"
+                            ]
+                          },
+                          "reasons": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "same_email",
+                                "same_legal_name",
+                                "same_display_name",
+                                "similar_name"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "a",
+                          "b",
+                          "reasons"
+                        ]
+                      }
+                    },
+                    "members": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "member_id": {
+                            "type": "string"
+                          },
+                          "display_name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "legal_name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "avatar_url": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "providers": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Linked sign-in methods: google, line, apple"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "last_login_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "member_id",
+                          "display_name",
+                          "legal_name",
+                          "avatar_url",
+                          "providers",
+                          "status",
+                          "created_at",
+                          "last_login_at"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "suggestions"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden (super_admin only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/members/merge-preview": {
+      "get": {
+        "tags": [
+          "member merge"
+        ],
+        "summary": "Both accounts side by side, with the fields that differ (super admin only)",
+        "description": "`fields[]`: key, group (basic / profile / amway), label, keep, drop, differs, takeable. Put a `takeable` key into `take` of POST /v1/members/merge to use the dropped side's value; a field only the dropped side has is carried over automatically. `blockers` non-empty = the merge is refused as asked (for example the dropped account has a spouse binding: keep that account instead).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "keep",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "drop",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Comparison",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "keep": {
+                      "type": "object",
+                      "properties": {
+                        "member_id": {
+                          "type": "string"
+                        },
+                        "display_name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "legal_name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "avatar_url": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "providers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Linked sign-in methods: google, line, apple"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "last_login_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "member_id",
+                        "display_name",
+                        "legal_name",
+                        "avatar_url",
+                        "providers",
+                        "status",
+                        "created_at",
+                        "last_login_at"
+                      ]
+                    },
+                    "drop": {
+                      "type": "object",
+                      "properties": {
+                        "member_id": {
+                          "type": "string"
+                        },
+                        "display_name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "legal_name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "avatar_url": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "providers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Linked sign-in methods: google, line, apple"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "last_login_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "member_id",
+                        "display_name",
+                        "legal_name",
+                        "avatar_url",
+                        "providers",
+                        "status",
+                        "created_at",
+                        "last_login_at"
+                      ]
+                    },
+                    "fields": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "group": {
+                            "type": "string",
+                            "enum": [
+                              "basic",
+                              "profile",
+                              "amway"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "keep": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "drop": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "differs": {
+                            "type": "boolean"
+                          },
+                          "takeable": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "group",
+                          "label",
+                          "keep",
+                          "drop",
+                          "differs",
+                          "takeable"
+                        ]
+                      }
+                    },
+                    "blockers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "keep",
+                    "drop",
+                    "fields",
+                    "blockers"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden (super_admin only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/members/merge": {
+      "post": {
+        "tags": [
+          "member merge"
+        ],
+        "summary": "Merge `drop` into `keep` (super admin only; cannot be undone)",
+        "description": "Everything of the dropped account moves to the kept one: sign-in methods, passkeys, positions, notices, review records, 人名簿 bindings. Fields listed in `take` use the dropped side's value. The dropped account can no longer sign in (all its sessions end; the person signs in again and is the kept member). Every App either of them used gets the webhook `member.merged` {kept, dropped}. Audited (who, when, which accounts, which field keys; never values).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "keep": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "drop": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "take": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "drop"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "keep",
+                  "drop"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Merged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "merge_id": {
+                      "type": "string"
+                    },
+                    "kept": {
+                      "type": "string"
+                    },
+                    "dropped": {
+                      "type": "string"
+                    },
+                    "taken": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "merge_id",
+                    "kept",
+                    "dropped",
+                    "taken"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden (super_admin only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "same_member, drop_has_spouse, both_have_spouse or self_drop",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_field (take names a field that cannot be taken)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/apps/{app_id}/members/merged": {
+      "get": {
+        "tags": [
+          "member merge"
+        ],
+        "summary": "Merges since a point in time, for an App that missed the member.merged webhook (service token)",
+        "description": "`since` = the `next_since` of the previous answer (epoch seconds; 0 the first time). Oldest first, at most `limit` (default 100, max 500). Ids and time only.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "required": true,
+            "name": "app_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "required": false,
+            "name": "since",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Merges",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "merges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kept": {
+                            "type": "string"
+                          },
+                          "dropped": {
+                            "type": "string"
+                          },
+                          "merged_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kept",
+                          "dropped",
+                          "merged_at"
+                        ]
+                      }
+                    },
+                    "next_since": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "merges",
+                    "next_since"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
             "content": {
               "application/json": {
                 "schema": {
@@ -12415,6 +13424,292 @@
           },
           "503": {
             "description": "server_error (sign-in is not configured)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/providers": {
+      "get": {
+        "tags": [
+          "app sign-in"
+        ],
+        "summary": "The sign-in methods that are switched on (show a button only for these)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "required": false,
+            "name": "app_id",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "In display order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "providers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "enum": [
+                              "google",
+                              "line",
+                              "apple"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "providers"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "app_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/line": {
+      "post": {
+        "tags": [
+          "app sign-in"
+        ],
+        "summary": "Sign in (or sign up) with LINE: same body and answer as POST /v1/auth/google",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "app_id": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "example": "learn"
+                  },
+                  "id_token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192,
+                    "description": "The id_token the sign-in relay returned"
+                  },
+                  "nonce": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 128,
+                    "description": "The raw nonce from POST /v1/auth/nonce"
+                  },
+                  "device_label": {
+                    "type": "string",
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "app_id",
+                  "id_token",
+                  "nonce"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSignIn"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "invalid_token or invalid_nonce",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "app_unavailable or account_disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "app_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "server_error (this sign-in method is not configured)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/apple": {
+      "post": {
+        "tags": [
+          "app sign-in"
+        ],
+        "summary": "Sign in (or sign up) with Apple: same body and answer as POST /v1/auth/google",
+        "description": "id_token is the one the sign-in relay returned, or the identityToken of the native Sign in with Apple on iOS (its audience must be the App's registered ios_bundle_id; the nonce given to Apple is the SHA-256 hex of the raw nonce, or the raw nonce).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "app_id": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "example": "learn"
+                  },
+                  "id_token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192,
+                    "description": "The id_token the sign-in relay returned"
+                  },
+                  "nonce": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 128,
+                    "description": "The raw nonce from POST /v1/auth/nonce"
+                  },
+                  "device_label": {
+                    "type": "string",
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "app_id",
+                  "id_token",
+                  "nonce"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSignIn"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "invalid_token or invalid_nonce",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "app_unavailable or account_disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "app_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "server_error (this sign-in method is not configured)",
             "content": {
               "application/json": {
                 "schema": {

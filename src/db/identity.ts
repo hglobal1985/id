@@ -3,6 +3,7 @@ import { hashSecret, randomToken, uuidv7 } from "../lib/crypto";
 import { epochSeconds, taipeiIso } from "../lib/time";
 import { auditStatement } from "./audit";
 import { ensureMemberNumber, rememberRandomNumber } from "./member-numbers";
+import type { Provider, ProviderIdentity } from "../auth/providers";
 
 /**
  * 登入「永不過期」（杜杜龍 2026-11-27）：會員中心網站、所有 App 與共用登入，只要沒有按登出、沒有被停權或「登出所有裝置」，就一直保持登入。
@@ -57,32 +58,148 @@ export interface GoogleIdentity {
   picture?: string;
 }
 
+/** 比對用的信箱寫法（去空白、小寫）。 */
+export function emailNorm(email: string | undefined | null): string | null {
+  const e = email?.trim().toLowerCase();
+  return e && e.includes("@") && e.length <= 254 ? e : null;
+}
+
+/** members.google_sub 放的值：Google 是 sub 本身；其他登入方式建立的會員放「line:<userId>」這類代號（那一欄不能空、不能重複）。 */
+function primaryKeyOf(g: ProviderIdentity): string {
+  return g.provider === "google" ? g.sub : `${g.provider}:${g.sub}`;
+}
+
+function identityInsert(db: D1Database, g: ProviderIdentity, memberId: string, ts: string): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO member_identities (provider, subject, member_id, email, email_verified, private_email, linked_at, last_login_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (provider, subject) DO NOTHING`,
+    )
+    .bind(g.provider, g.sub, memberId, emailNorm(g.email), g.emailVerified ? 1 : 0, g.privateEmail ? 1 : 0, ts, ts);
+}
+
+/** 這個登入方式的帳號掛在哪位會員底下（沒有就是 null）。舊資料保險：Google 也查 members.google_sub，查到就補一列。 */
+export async function memberOfIdentity(db: D1Database, g: ProviderIdentity, ts: string): Promise<MemberRow | null> {
+  const linked = await db
+    .prepare("SELECT m.* FROM member_identities i JOIN members m ON m.id = i.member_id WHERE i.provider = ? AND i.subject = ?")
+    .bind(g.provider, g.sub)
+    .first<MemberRow>();
+  if (linked) return linked;
+  if (g.provider !== "google") return null;
+  const legacy = await db.prepare("SELECT * FROM members WHERE google_sub = ?").bind(g.sub).first<MemberRow>();
+  if (legacy) await identityInsert(db, g, legacy.id, ts).run();
+  return legacy ?? null;
+}
+
 /**
- * Finds the member bound to this Google `sub`, or creates one. Binding is by `sub` only:
- * a different Google account with the same email is a different member.
+ * 自動連結（杜杜龍 2026-12-20）：新的登入方式給的是「已驗證的真實信箱」，而且剛好只有一位會員的已驗證登入信箱相同，
+ * 就是同一個人。Apple 代轉信箱、沒有信箱、沒驗證、或同信箱有兩位以上會員，都不自動連結。
  */
-export async function upsertMemberByGoogle(
-  db: D1Database,
-  g: GoogleIdentity,
-  country: string,
-  now: Date,
-  requestId: string,
-): Promise<{ member: MemberRow; created: boolean }> {
+async function memberByVerifiedEmail(db: D1Database, g: ProviderIdentity): Promise<MemberRow | null> {
+  const email = emailNorm(g.email);
+  if (!email || !g.emailVerified || g.privateEmail || email.endsWith("@privaterelay.appleid.com")) return null;
+  const rows = await db
+    .prepare(
+      `SELECT m.* FROM members m WHERE m.status != 'deleted' AND (
+         (lower(m.google_email) = ?1 AND m.google_email_verified = 1)
+         OR m.id IN (SELECT member_id FROM member_identities WHERE email = ?1 AND email_verified = 1 AND private_email = 0)
+       ) LIMIT 2`,
+    )
+    .bind(email)
+    .all<MemberRow>();
+  const found = rows.results ?? [];
+  return found.length === 1 ? (found[0] ?? null) : null;
+}
+
+/** 每次登入：更新這個登入方式的信箱與時間；是會員最初那個登入方式時，連同會員主檔的信箱、大頭貼一起更新。 */
+async function touchSignIn(db: D1Database, member: MemberRow, g: ProviderIdentity, ts: string): Promise<void> {
+  const primary = member.google_sub === primaryKeyOf(g);
+  const realEmail = g.privateEmail ? null : (g.email ?? null);
+  await db.batch([
+    db
+      .prepare("UPDATE member_identities SET email = ?, email_verified = ?, private_email = ?, last_login_at = ? WHERE provider = ? AND subject = ?")
+      .bind(emailNorm(g.email), g.emailVerified ? 1 : 0, g.privateEmail ? 1 : 0, ts, g.provider, g.sub),
+    primary && (g.provider === "google" || realEmail || g.picture)
+      ? db
+          .prepare(
+            `UPDATE members SET google_email = COALESCE(?, google_email), google_email_verified = CASE WHEN ? IS NULL THEN google_email_verified ELSE ? END,
+               google_picture_url = COALESCE(?, google_picture_url),
+               avatar_url = CASE WHEN avatar_source = 'google' AND ? IS NOT NULL THEN ? ELSE avatar_url END, last_login_at = ?, updated_at = ?
+             WHERE id = ?`,
+          )
+          .bind(realEmail, realEmail, g.emailVerified ? 1 : 0, g.picture ?? null, httpsOrNull(g.picture), httpsOrNull(g.picture), ts, ts, member.id)
+      : db.prepare("UPDATE members SET last_login_at = ?, updated_at = ? WHERE id = ?").bind(ts, ts, member.id),
+  ]);
+}
+
+/** 把一個登入方式加到會員底下。已經屬於別的會員回 in_use（不搬，那是管理員合併的工作）。 */
+export async function linkIdentity(db: D1Database, memberId: string, g: ProviderIdentity, now: Date, requestId: string, how: "member" | "auto"): Promise<"linked" | "already" | "in_use"> {
   const ts = taipeiIso(now);
-  const existing = await db.prepare("SELECT * FROM members WHERE google_sub = ?").bind(g.sub).first<MemberRow>();
+  const owner = await memberOfIdentity(db, g, ts);
+  if (owner) return owner.id === memberId ? "already" : "in_use";
+  const realEmail = g.privateEmail || !g.emailVerified ? null : emailNorm(g.email);
+  const res = await identityInsert(db, g, memberId, ts).run();
+  if (!res.meta.changes) return (await memberOfIdentity(db, g, ts))?.id === memberId ? "already" : "in_use";
+  await db.batch([
+    // 會員原本沒有登入信箱（例如只用 LINE 且沒給信箱）：補上這次的真實信箱。
+    db.prepare("UPDATE members SET google_email = ?, google_email_verified = 1, updated_at = ? WHERE id = ? AND google_email IS NULL AND ? IS NOT NULL").bind(realEmail, ts, memberId, realEmail),
+    auditStatement(db, { actorType: how === "auto" ? "system" : "member", actorId: memberId, action: "member.identity.link", targetType: "member", targetId: memberId, result: "success", requestId, detail: { provider: g.provider, how } }, now),
+  ]);
+  return "linked";
+}
+
+export interface IdentityRow {
+  provider: Provider;
+  subject: string;
+  email: string | null;
+  private_email: number;
+  linked_at: string;
+}
+
+export async function listIdentities(db: D1Database, memberId: string): Promise<IdentityRow[]> {
+  const r = await db.prepare("SELECT provider, subject, email, private_email, linked_at FROM member_identities WHERE member_id = ? ORDER BY linked_at, provider").bind(memberId).all<IdentityRow>();
+  return r.results ?? [];
+}
+
+/** 取消連結一種登入方式。只剩一種時不能取消（last_identity）；沒有這種登入方式回 not_found。 */
+export async function unlinkProvider(db: D1Database, memberId: string, provider: Provider, now: Date, requestId: string): Promise<"unlinked" | "last_identity" | "not_found"> {
+  const all = await listIdentities(db, memberId);
+  const mine = all.filter((i) => i.provider === provider);
+  if (!mine.length) return "not_found";
+  const rest = all.filter((i) => i.provider !== provider);
+  const keep = rest[0];
+  if (!keep) return "last_identity";
+  const ts = taipeiIso(now);
+  await db.batch([
+    db.prepare("DELETE FROM member_identities WHERE member_id = ? AND provider = ?").bind(memberId, provider),
+    // 會員主檔記的是被取消的那個登入方式：改記剩下的其中一個（那一欄不能空）。
+    db
+      .prepare("UPDATE members SET google_sub = ?, updated_at = ? WHERE id = ? AND google_sub IN (" + mine.map(() => "?").join(",") + ")")
+      .bind(keep.provider === "google" ? keep.subject : `${keep.provider}:${keep.subject}`, ts, memberId, ...mine.map((i) => (provider === "google" ? i.subject : `${provider}:${i.subject}`))),
+    auditStatement(db, { actorType: "member", actorId: memberId, action: "member.identity.unlink", targetType: "member", targetId: memberId, result: "success", requestId, detail: { provider } }, now),
+  ]);
+  return "unlinked";
+}
+
+/**
+ * 登入（或註冊）：找出這個登入方式掛在哪位會員底下；沒有的話先試自動連結（同一個已驗證信箱），再沒有才建立新會員。
+ * linked = 這次是自動連結到原本的帳號。
+ */
+export async function signInWithIdentity(db: D1Database, g: ProviderIdentity, country: string, now: Date, requestId: string): Promise<{ member: MemberRow; created: boolean; linked: boolean }> {
+  const ts = taipeiIso(now);
+  const existing = await memberOfIdentity(db, g, ts);
   if (existing) {
-    await db
-      .prepare(
-        `UPDATE members SET google_email = ?, google_email_verified = ?, google_picture_url = ?,
-           avatar_url = CASE WHEN avatar_source = 'google' THEN ? ELSE avatar_url END, last_login_at = ?, updated_at = ?
-         WHERE id = ?`,
-      )
-      .bind(g.email ?? null, g.emailVerified ? 1 : 0, g.picture ?? null, httpsOrNull(g.picture), ts, ts, existing.id)
-      .run();
-    return { member: { ...existing, last_login_at: ts }, created: false };
+    await touchSignIn(db, existing, g, ts);
+    return { member: { ...existing, last_login_at: ts }, created: false, linked: false };
+  }
+  const same = await memberByVerifiedEmail(db, g);
+  if (same && (await linkIdentity(db, same.id, g, now, requestId, "auto")) !== "in_use") {
+    await touchSignIn(db, same, g, ts);
+    return { member: { ...same, last_login_at: ts }, created: false, linked: true };
   }
   const id = uuidv7(now.getTime());
   const cc = /^[A-Z]{2}$/.test(country) && country !== "XX" && country !== "T1" ? country : "TW";
+  const realEmail = g.privateEmail ? null : (g.email ?? null);
   const res = await db
     .prepare(
       `INSERT INTO members (id, google_sub, google_email, google_email_verified, google_picture_url, display_name,
@@ -90,19 +207,19 @@ export async function upsertMemberByGoogle(
        VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)
        ON CONFLICT (google_sub) DO NOTHING`,
     )
-    .bind(id, g.sub, g.email ?? null, g.emailVerified ? 1 : 0, g.picture ?? null, g.name?.slice(0, 100) ?? null, cc, ts, ts, ts, httpsOrNull(g.picture), httpsOrNull(g.picture) ? "google" : "none")
+    .bind(id, primaryKeyOf(g), realEmail, realEmail && g.emailVerified ? 1 : 0, g.picture ?? null, g.name?.slice(0, 100) ?? null, cc, ts, ts, ts, httpsOrNull(g.picture), httpsOrNull(g.picture) ? "google" : "none")
     .run();
   if (!res.meta.changes) {
-    // Lost a race with a concurrent first sign-in for the same Google account.
-    const row = await db.prepare("SELECT * FROM members WHERE google_sub = ?").bind(g.sub).first<MemberRow>();
+    // Lost a race with a concurrent first sign-in for the same account.
+    const row = await db.prepare("SELECT * FROM members WHERE google_sub = ?").bind(primaryKeyOf(g)).first<MemberRow>();
     if (!row) throw new Error("member upsert failed");
-    return { member: row, created: false };
+    await identityInsert(db, g, row.id, ts).run();
+    return { member: row, created: false, linked: false };
   }
-  await auditStatement(
-    db,
-    { actorType: "member", actorId: id, action: "member.create", targetType: "member", targetId: id, result: "success", requestId },
-    now,
-  ).run();
+  await db.batch([
+    identityInsert(db, g, id, ts),
+    auditStatement(db, { actorType: "member", actorId: id, action: "member.create", targetType: "member", targetId: id, result: "success", requestId, detail: { provider: g.provider } }, now),
+  ]);
   // Every member has a member number from the start (random, from the sign-up country).
   await ensureMemberNumber(db, id, cc, now, requestId);
   // 新會員預設就是 Amway 會員（杜杜龍 2026-12-03）：Amway 欄位直接顯示；不是會員的人自己勾「非Amway會員」。先記下隨機編號，之後取消會回到同一組。
@@ -110,7 +227,12 @@ export async function upsertMemberByGoogle(
   await db.prepare("UPDATE members SET amway_enabled = 1 WHERE id = ?").bind(id).run();
   const member = await db.prepare("SELECT * FROM members WHERE id = ?").bind(id).first<MemberRow>();
   if (!member) throw new Error("member upsert failed");
-  return { member, created: true };
+  return { member, created: true, linked: false };
+}
+
+/** Google 登入（舊名稱，行為同 signInWithIdentity）。 */
+export async function upsertMemberByGoogle(db: D1Database, g: GoogleIdentity, country: string, now: Date, requestId: string): Promise<{ member: MemberRow; created: boolean; linked: boolean }> {
+  return signInWithIdentity(db, { ...g, provider: "google" }, country, now, requestId);
 }
 
 export async function getMember(db: D1Database, id: string): Promise<MemberRow | null> {

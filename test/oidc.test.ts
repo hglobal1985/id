@@ -332,11 +332,15 @@ describe("Google sign-in and the code flow", () => {
     expect(google.tokenCalls).toBe(2);
   });
 
-  it("binds members by Google sub only, never by email", async () => {
+  it("同一個已驗證信箱的另一個登入帳號自動連結到原本的會員；信箱不同才是新會員（杜杜龍 2026-12-20）", async () => {
     await signInAndGetCode(new Jar());
     await signInAndGetCode(new Jar());
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM members").get()?.n).toBe(1);
-    google.identity = { ...google.identity, sub: "google-sub-2" }; // same email, different Google account
+    google.identity = { ...google.identity, sub: "google-sub-2" }; // same verified email, different Google account
+    await signInAndGetCode(new Jar());
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM members").get()?.n).toBe(1);
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM member_identities").get()?.n).toBe(2);
+    google.identity = { ...google.identity, sub: "google-sub-3", email: "someone-else@example.com" };
     await signInAndGetCode(new Jar());
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM members").get()?.n).toBe(2);
   });

@@ -52,6 +52,8 @@ export async function deleteAccount(db: D1Database, memberId: string, now: Date,
     db.prepare("DELETE FROM member_passkeys WHERE member_id = ?").bind(m),
     db.prepare("DELETE FROM login_transfers WHERE member_id = ?").bind(m),
     db.prepare("DELETE FROM member_hglobal WHERE member_id = ?").bind(m),
+    // 登入方式全部放掉：同一個 Google／LINE／Apple 之後可以重新註冊成新會員（ADR 0068）
+    db.prepare("DELETE FROM member_identities WHERE member_id = ?").bind(m),
     // 已綁定到這位會員的人名簿那一筆只剩名字＋merged_into，一起刪掉，不留這個人的名字（ADR 0058）
     db.prepare("DELETE FROM people WHERE merged_into = ?").bind(m),
     // 夫妻名單：手動建立的那對只留名字，不再連到這個帳號（ADR 0054）
