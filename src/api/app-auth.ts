@@ -189,7 +189,7 @@ const refreshRoute = createRoute({
   summary: "Rotate tokens; reusing an old refresh token revokes the session",
   request: { body: { required: true, content: json(z.object({ refresh_token: z.string().max(200) })) } },
   responses: {
-    200: { description: "New token pair; replace the stored refresh token", content: json(TokenPairSchema) },
+    200: { description: "New token pair; replace the stored refresh token. `member_id` (since 2026-12-20.2) is the member the session belongs to now: it differs from the one the App remembers only after an administrator merged the account into another one (ADR 0068); reload the member then.", content: json(TokenPairSchema.extend({ member_id: z.string() })) },
     401: err("invalid_refresh (the session was signed out, suspended or deleted; never because a token was used twice)"),
     403: err("app_unavailable or account_disabled"),
     429: err("rate_limited"),
@@ -374,7 +374,8 @@ export function registerAppAuthRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
     // The App's scopes are read again on every refresh, so a registration change applies within 15 minutes.
     const session = { ...r.session, scope: a.scopes.join(" ") };
     if (session.scope !== r.session.scope) await c.env.DB.prepare("UPDATE app_sessions SET scope = ? WHERE id = ?").bind(session.scope, session.id).run();
-    return c.json(await tokenPair(c.env, deps, resolveIssuer(c.env, c.req.url), session, r.refreshToken), 200);
+    // member_id（2026-12-20.2）：帳號被管理員合併後，同一個登入換到的是保留帳號的 Token；App 發現和自己記的不一樣就重新讀會員資料。
+    return c.json({ ...(await tokenPair(c.env, deps, resolveIssuer(c.env, c.req.url), session, r.refreshToken)), member_id: session.member_id }, 200);
   });
 
   app.openapi(logoutRoute, async (c) => {
