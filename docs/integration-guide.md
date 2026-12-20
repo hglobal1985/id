@@ -486,3 +486,11 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 審核通知對象：有同中心審核員或會長 → 只通知他們；沒有（孤兒審核）→ 所有總部秘書＋所有超級管理員，同一人兩種身分只通知一次（2026-11-24 起就是這樣，這次確認並寫清楚）。
 - 修正：會員重送、取消申請、夫妻同步或後台直接調整讓舊申請不再等待審核時，舊申請的「等待審核」通知也標成已完成（以前會留在待辦裡）。正式站已一次補完舊資料。
 - App 不用改，檢查清單第 88 項。
+
+## 6.68 LINE／Apple 登入、連結登入方式、合併重複帳號（2026-12-20.1）
+
+- `GET /v1/auth/providers`：已開通的登入方式（公開）。`/auth/{provider}/start`、`POST /v1/auth/{provider}`（google／line／apple）流程與參數相同；回應多 `provider`、`linked`，回傳網址多 `provider`。LINE／Apple 的 id_token 是中央簽的短期憑證，App 原樣送回。
+- 自動連結：已驗證的真實信箱和唯一一位會員相同 → 加到那位會員（`linked:true`）。Apple 代轉信箱不比對。
+- `GET /v1/me/identities`（LINE 帶 `subject`＝LINE userId）、`POST /v1/me/identities/link-code` ＋ `start?link=`、`DELETE /v1/me/identities/{provider}`（`last_identity`、`identity_in_use`）。
+- 合併（超級管理員的會員 Token）：`GET /v1/members/merge-suggestions`、`GET /v1/members/merge-preview`、`POST /v1/members/merge`；事件 `member.merged {kept, dropped}`；補抓 `GET /v1/apps/{app_id}/members/merged?since=`（服務 Token）。
+- 細節：ADR 0068、串接指令三、30、檢查清單第 89 項；杜杜龍的設定步驟：`docs/login-providers-setup.md`。

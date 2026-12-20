@@ -6,6 +6,9 @@ import { taipeiParts } from "./error-digest";
 /** 要備份的資料表與欄位（明確列出；新資料表預設不備份，要備份就加進來並更新測試）。 */
 export const BACKUP_TABLES: Readonly<Record<string, readonly string[]>> = {
   members: ["id", "google_sub", "google_email", "google_email_verified", "display_name", "registration_country", "status", "avatar_source", "number_customized", "search_indexable", "created_at", "updated_at", "last_login_at"],
+  // 登入方式（Google／LINE／Apple 掛在哪位會員底下，ADR 0068）：還原後會員才能用原本的方式登入。
+  member_identities: ["provider", "subject", "member_id", "email", "email_verified", "private_email", "linked_at", "last_login_at"],
+  member_merges: ["id", "kept", "dropped", "merged_by", "takes", "created_at", "created_epoch"],
   member_numbers: ["member_id", "position", "country", "number", "updated_at"],
   // 舊的公開網址代碼（等同會員編號資料）：還原後舊網址才繼續找得到人。
   public_code_history: ["code", "member_id", "created_at"],

@@ -178,7 +178,8 @@ describe("member passkeys (快速登入)", () => {
 describe("登入永久維持：只有這幾種情況會讓登入作廢", () => {
   // 新增任何會作廢登入的程式都會讓這個測試失敗：要先得到杜杜龍同意，才能把新的原因加進這份清單。
   it("no code revokes an App sign-in except sign-out, suspension and account deletion", () => {
-    const allowed = new Set(["logout", "logout_all", "sso_logout", "sso_switch", "suspended", "deleted"]);
+    // merged（杜杜龍 2026-12-20 的需求第五段：管理員合併重複帳號時，被併掉那個帳號的登入失效，再登入就是保留的帳號；ADR 0068）。
+    const allowed = new Set(["logout", "logout_all", "sso_logout", "sso_switch", "suspended", "deleted", "merged"]);
     const found = new Set<string>();
     const walk = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
