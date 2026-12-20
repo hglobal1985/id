@@ -494,3 +494,8 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - `GET /v1/me/identities`（LINE 帶 `subject`＝LINE userId）、`POST /v1/me/identities/link-code` ＋ `start?link=`、`DELETE /v1/me/identities/{provider}`（`last_identity`、`identity_in_use`）。
 - 合併（超級管理員的會員 Token）：`GET /v1/members/merge-suggestions`、`GET /v1/members/merge-preview`、`POST /v1/members/merge`；事件 `member.merged {kept, dropped}`；補抓 `GET /v1/apps/{app_id}/members/merged?since=`（服務 Token）。
 - 細節：ADR 0068、串接指令三、30、檢查清單第 89 項；杜杜龍的設定步驟：`docs/login-providers-setup.md`。
+
+## 6.69 合併帳號不用重新登入（2026-12-20.2）
+
+- 被併掉帳號的登入全部改掛到保留的帳號，不作廢。`POST /v1/auth/refresh` 回應多 `member_id`；App 比對後發現不同就改用新的編號並重讀會員資料，不可以把人登出。檢查清單第 89 項 (4)。
+

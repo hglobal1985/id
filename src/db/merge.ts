@@ -1,5 +1,5 @@
 // 管理員合併重複帳號（杜杜龍 2026-12-20，ADR 0068）。把 drop 併進 keep：登入方式、通行金鑰、職務、通知、審核紀錄、人名簿綁定全部搬到 keep；
-// 基本資料有衝突的欄位預設留 keep 的，`take` 裡列的欄位改用 drop 的；drop 之後不能再登入。不能復原，所以留稽核與合併紀錄（只記欄位代碼，不記值）。
+// 基本資料有衝突的欄位預設留 keep 的，`take` 裡列的欄位改用 drop 的；drop 的登入全部改掛到 keep（不用重新登入）。不能復原，所以留稽核與合併紀錄（只記欄位代碼，不記值）。
 import { taipeiIso, epochSeconds } from "../lib/time";
 import { uuidv7 } from "../lib/crypto";
 import { avatarKey, dropFiles, loadFile, storeFile } from "../lib/files";
@@ -289,11 +289,9 @@ export async function mergeMembers(
   // 夫妻名單裡手動建立、連到 drop 的那一筆只留名字（有綁定的不會走到這裡）
   st.push(...forgetMemberStatements(db, d));
 
-  // drop 不能再登入：所有登入失效，帳號關閉（和刪除帳號一樣匿名化，登入方式已經搬走）
-  run("UPDATE login_sessions SET revoked_epoch = ? WHERE member_id = ? AND revoked_epoch IS NULL", t, d);
-  run("UPDATE oauth_refresh_tokens SET revoked_epoch = ? WHERE member_id = ? AND revoked_epoch IS NULL", t, d);
-  run("UPDATE app_sessions SET revoked_epoch = ?, revoke_reason = 'merged' WHERE member_id = ? AND revoked_epoch IS NULL", t, d);
-  run("UPDATE device_sso SET revoked_epoch = ? WHERE member_id = ? AND revoked_epoch IS NULL", t, d);
+  // 登入永久維持（杜杜龍 2026-12-20 決定）：被併掉帳號的登入不作廢，全部改掛到保留的帳號。那個人不用重新登入：
+  // 會員中心網站立刻就是保留的帳號；App 手上的 Access Token（最多 15 分鐘）失效後，用原本的 Refresh Token 換到的就是保留帳號的 Token。
+  for (const table of ["login_sessions", "oauth_refresh_tokens", "app_sessions", "device_sso"]) run(`UPDATE ${table} SET member_id = ? WHERE member_id = ?`, k, d);
   run(
     `UPDATE members SET status = 'deleted', amway_enabled = 0, google_sub = 'merged:' || id, google_email = NULL, google_email_verified = 0,
        google_picture_url = NULL, display_name = NULL, avatar_url = NULL, avatar_source = 'none', updated_at = ? WHERE id = ?`,

@@ -78,7 +78,7 @@ const mergeRoute = createRoute({
   tags: ["member merge"],
   summary: "Merge `drop` into `keep` (super admin only; cannot be undone)",
   description:
-    "Everything of the dropped account moves to the kept one: sign-in methods, passkeys, positions, notices, review records, 人名簿 bindings. Fields listed in `take` use the dropped side's value. The dropped account can no longer sign in (all its sessions end; the person signs in again and is the kept member). " +
+    "Everything of the dropped account moves to the kept one: sign-in methods, passkeys, positions, notices, review records, 人名簿 bindings. Fields listed in `take` use the dropped side's value. The dropped account is closed, but its sign-ins are not ended: they become sign-ins of the kept member (no new sign-in needed; POST /v1/auth/refresh answers with the kept `member_id`). " +
     "Every App either of them used gets the webhook `member.merged` {kept, dropped}. Audited (who, when, which accounts, which field keys; never values).",
   security,
   request: { body: { required: true, content: json(z.object({ keep: z.string().uuid(), drop: z.string().uuid(), take: z.record(z.string().max(40), z.literal("drop")).optional() })) } },

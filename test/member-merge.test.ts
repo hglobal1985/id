@@ -2,7 +2,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createApp } from "../src/app";
 import { createTestD1, type TestD1 } from "./helpers/d1.mjs";
-import { signInWithIdentity } from "../src/db/identity";
+import { createSession, signInWithIdentity } from "../src/db/identity";
+import { hashSecret, randomToken } from "../src/lib/crypto";
 import { clearAppCache } from "../src/db/apps";
 import { importSigningKey, signJwt } from "../src/lib/jwt";
 import { SERVICE_SCOPE } from "../src/db/service";
@@ -126,12 +127,18 @@ describe("比對與合併", () => {
     expect((await call(sa, "GET", `/v1/members/merge-preview?keep=${keep}&drop=${crypto.randomUUID()}`)).status).toBe(404);
   });
 
-  it("合併：選的欄位用被併掉那邊的、沒選的留原本的、只有一邊有的自動帶過來；登入方式與職務搬過來；被併掉的不能再登入", async () => {
+  it("合併：選的欄位用被併掉那邊的、沒選的留原本的、只有一邊有的自動帶過來；登入方式與職務搬過來；被併掉的那位不用重新登入", async () => {
     const { sa, admin, keep, drop } = await pair();
     db.raw.prepare("INSERT INTO app_webhooks (app_id, url, secret_version, enabled, created_at, updated_at) VALUES ('learn', 'https://learn.example.com/hook', 1, 1, 'x', 'x')").run();
     db.raw.prepare("INSERT INTO notifications (id, member_id, kind, payload, created_at) VALUES ('n1', ?, 'x', '{}', 'x')").run(drop);
     db.raw.prepare("INSERT INTO people (id, display_name, aliases, merged_into, created_at, updated_at) VALUES ('p1', '小明', '[]', ?, 'x', 'x')").run(drop);
     const dropToken = await token(drop);
+    // 被併掉那位在 App 的登入（有真的 Refresh Token）與會員中心網站的登入
+    const sid = "01930000-0000-7000-8000-000000000001";
+    const secret = randomToken();
+    const iat0 = Math.floor(now.getTime() / 1000);
+    db.raw.prepare("INSERT INTO app_sessions (id, member_id, app_id, refresh_hash, scope, auth_time_epoch, last_used_epoch, expires_epoch, created_at) VALUES (?,?,'learn',?,?,?,?,?,'x')").run(sid, drop, await hashSecret(secret), SCOPE, iat0, iat0, iat0 + 86400);
+    const site = (await createSession(db, drop, now)).token;
     const keepNumber = db.raw.prepare("SELECT number FROM member_numbers WHERE member_id = ? AND position = 0").get(keep)?.number;
     expect((await call(dropToken, "GET", "/v1/me/identities")).status).toBe(200);
 
@@ -155,12 +162,23 @@ describe("比對與合併", () => {
     expect(db.raw.prepare("SELECT role FROM staff_roles WHERE member_id = ?").get(keep)?.role).toBe("reviewer");
     expect(db.raw.prepare("SELECT member_id FROM notifications WHERE id = 'n1'").get()?.member_id).toBe(keep);
     expect(db.raw.prepare("SELECT merged_into FROM people WHERE id = 'p1'").get()?.merged_into).toBe(keep);
-    // 被併掉的帳號：關閉、沒有任何資料、登入失效；用原本的 LINE 登入就是保留的那位
+    // 被併掉的帳號：關閉、沒有任何資料；用原本的 LINE 登入就是保留的那位
     expect(db.raw.prepare("SELECT status, google_sub, display_name FROM members WHERE id = ?").get(drop)).toEqual({ status: "deleted", google_sub: `merged:${drop}`, display_name: null });
-    for (const t of ["profile_field_values", "amway_field_values", "member_numbers", "staff_roles", "member_identities", "member_apps"]) expect(db.raw.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE member_id = ?`).get(drop)?.n).toBe(0);
-    expect((await call(dropToken, "GET", "/v1/me/identities")).status).toBe(401);
+    for (const t of ["profile_field_values", "amway_field_values", "member_numbers", "staff_roles", "member_identities", "member_apps", "app_sessions", "login_sessions"]) expect(db.raw.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE member_id = ?`).get(drop)?.n).toBe(0);
     const back = await signInWithIdentity(db, { provider: "line", sub: "Udrop", emailVerified: false }, "TW", now, "r");
     expect(back).toMatchObject({ created: false, member: { id: keep } });
+    // 登入永久維持：被併掉那位不用重新登入。舊的 Access Token 失效（401），用原本的 Refresh Token 換到的是保留帳號的 Token
+    expect((await call(dropToken, "GET", "/v1/me/identities")).status).toBe(401);
+    const refreshed = await call(null, "POST", "/v1/auth/refresh", { refresh_token: `${sid}.${secret}` });
+    expect(refreshed.status).toBe(200);
+    const fresh = (await refreshed.json()) as { access_token: string; member_id: string };
+    expect(fresh.member_id).toBe(keep);
+    expect((await call(fresh.access_token, "GET", "/v1/me/identities")).status).toBe(200);
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM app_sessions WHERE revoked_epoch IS NOT NULL").get()?.n).toBe(0);
+    // 會員中心網站的登入也還在，而且已經是保留的帳號
+    const web = await app.request("/v1/me/identities", { headers: { cookie: `__Host-hgid_session=${site}` } }, env);
+    expect(web.status).toBe(200);
+    expect(((await web.json()) as { identities: { provider: string }[] }).identities.map((i) => i.provider)).toEqual(["google", "line"]);
 
     // 稽核與合併紀錄只記欄位代碼
     const audit = db.raw.prepare("SELECT actor_id, target_id, detail FROM audit_log WHERE action = 'member.merge' AND result = 'success'").get() as { actor_id: string; target_id: string; detail: string };
