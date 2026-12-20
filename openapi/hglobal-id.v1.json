@@ -14325,6 +14325,99 @@
         }
       }
     },
+    "/v1/auth/sso/restore": {
+      "post": {
+        "tags": [
+          "shared sign-in"
+        ],
+        "summary": "Web versions on the central site's own domain: get the sign-in back without leaving the page",
+        "description": "For a web version whose origin is registered for the App and shares the central site's parent domain (e.g. learn.hglobal1985.com). Call it with `credentials: \"include\"` when the App finds no saved sign-in (the browser cleared its storage): if the central site remembers this browser, the answer carries a fresh token pair for the same member; otherwise `restored:false`. Replaces the full-page round trip through /auth/sso/check for these Apps. Other origins get 403.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "app_id": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "device_label": {
+                    "type": "string",
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "app_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "restored:true with tokens and user, or restored:false",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "restored": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "restored"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden (not a web version on the central site's domain) or app_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "app_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "server_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/transfer": {
       "post": {
         "tags": [

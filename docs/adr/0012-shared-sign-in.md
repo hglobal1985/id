@@ -21,3 +21,8 @@
 - 網頁版只在同一個瀏覽器內連動；手機 App 與網頁版之間不連動。
 - 網頁版在下一次載入頁面時才會跟上登出或換人。
 - 會員網站（id.hglobal1985.com 自己的登入）不參與 App 的共用登入。
+
+## 2026-12-20.3 補充：中央自己記住瀏覽器（杜杜龍「登入一次永久保留」）
+- 和會員中心同一個主網域、登記在 `web_origins` 的網頁版，呼叫 `/v1/auth/*` 可以帶 Cookie（CORS 只對這些來源、這些網址回 `access-control-allow-credentials`）。
+- 登入成功與每次換 Token 時補記、續期 `__Host-hgid_sso`；`POST /v1/auth/sso/restore` 讓 App 不離開頁面就恢復登入；App 的登出同時忘記瀏覽器。
+- 安全：Cookie 是 HttpOnly、SameSite=Lax，restore 另外檢查 Origin 必須是這款 App 登記的網址；JSON 請求跨站會先被瀏覽器預檢擋下。沒有新增任何登出原因。

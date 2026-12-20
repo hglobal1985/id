@@ -27,10 +27,11 @@ import { bearerAuth } from "./auth";
 import { APP_STATE, NONCE_HASH, SignInSchema, fail, limited, resolveApp, sha256Hex, tokenPair } from "./app-auth";
 import { escapeHtml } from "../web/pages";
 import { SITE_CSP, sitePage } from "../web/layout";
+import { SSO_COOKIE, deviceLabelOf, trustedWebCall } from "./browser-remember";
 
 type C = Context<AppBindings>;
 const SsoToken = z.object({ sso_token: z.string().max(200) });
-export const SSO_COOKIE = "hgid_sso";
+export { SSO_COOKIE };
 const COOKIE_MAX_AGE = COOKIE_KEEP_SECONDS;
 /** Central pages an adopt may land on: the member center (/my/edit) and the member's own page (/my/<number>). */
 const CENTRAL_RETURN = /^\/my\/(edit|[A-Za-z0-9]{1,32})$/;
@@ -90,12 +91,30 @@ const webExchangeRoute = createRoute({
   responses: { 200: { description: "Signed in as the member of this browser", content: json(SignInSchema) }, 401: err("invalid_sso or invalid_nonce"), 403: err("app_unavailable"), 404: err("app_not_found"), 429: err("rate_limited"), 503: err("server_error") },
 });
 
+const restoreRoute = createRoute({
+  method: "post",
+  path: "/v1/auth/sso/restore",
+  tags: ["shared sign-in"],
+  summary: "Web versions on the central site's own domain: get the sign-in back without leaving the page",
+  description:
+    "For a web version whose origin is registered for the App and shares the central site's parent domain (e.g. learn.hglobal1985.com). Call it with `credentials: \"include\"` when the App finds no saved sign-in (the browser cleared its storage): if the central site remembers this browser, the answer carries a fresh token pair for the same member; otherwise `restored:false`. " +
+    "Replaces the full-page round trip through /auth/sso/check for these Apps. Other origins get 403.",
+  request: { body: { required: true, content: json(z.object({ app_id: z.string().max(32), device_label: z.string().max(80).optional() })) } },
+  responses: {
+    200: { description: "restored:true with tokens and user, or restored:false", content: json(z.object({ restored: z.boolean() }).passthrough()) },
+    403: err("forbidden (not a web version on the central site's domain) or app_unavailable"),
+    404: err("app_not_found"),
+    429: err("rate_limited"),
+    503: err("server_error"),
+  },
+});
+
 export function registerAppSsoRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) {
   /** Gives `a` its own session for the member of a live shared sign-in. */
   async function signInFromSso(c: C, sso: SsoRow, a: AppEntry, label: string | undefined) {
     if (!c.env.OIDC_SIGNING_JWK) return fail(c, 503, "server_error", "Sign-in is not configured");
     const now = deps.now();
-    const deviceLabel = label?.replace(/\p{Cc}/gu, "").trim().slice(0, 80) || null;
+    const deviceLabel = deviceLabelOf(label, c.req.header("user-agent"));
     const { session, refreshToken } = await createAppSession(c.env.DB, { memberId: sso.member_id, appId: a.app_id, scope: a.scopes.join(" "), deviceLabel, requestId: c.get("requestId"), ssoId: sso.id, method: "sso" }, now);
     await touchSso(c.env.DB, sso.id, now);
     const tokens = await tokenPair(c.env, deps, resolveIssuer(c.env, c.req.url), session, refreshToken);
@@ -197,6 +216,24 @@ export function registerAppSsoRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
     const path = ret.slice(issuer.length);
     return CENTRAL_RETURN.test(path) ? path : null;
   }
+
+  app.openapi(restoreRoute, async (c) => {
+    const busy = await limited(c);
+    if (busy) return busy as never;
+    c.header("cache-control", "no-store");
+    const body = c.req.valid("json");
+    const a = await resolveApp(c, deps, body.app_id);
+    if (a === "unknown") return fail(c, 404, "app_not_found", "Unknown app") as never;
+    if (a === "unavailable") return fail(c, 403, "app_unavailable", "This app is not available") as never;
+    if (!trustedWebCall(c, a)) return fail(c, 403, "forbidden", "Only for the App's web version on the central site's domain") as never;
+    const cookie = readCookie(c, SSO_COOKIE);
+    const sso = await liveSso(c.env.DB, cookie, "cookie", deps.now());
+    if (!sso || !cookie) return c.json({ restored: false }, 200);
+    writeCookie(c, SSO_COOKIE, cookie, COOKIE_MAX_AGE);
+    const res = await signInFromSso(c, sso, a, body.device_label);
+    if (res.status !== 200) return res as never;
+    return c.json({ restored: true, ...((await res.json()) as Record<string, unknown>) }, 200);
+  });
 
   app.get("/auth/sso/adopt", async (c) => {
     const central = centralReturn(c);

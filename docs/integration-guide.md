@@ -499,3 +499,10 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 
 - 被併掉帳號的登入全部改掛到保留的帳號，不作廢。`POST /v1/auth/refresh` 回應多 `member_id`；App 比對後發現不同就改用新的編號並重讀會員資料，不可以把人登出。檢查清單第 89 項 (4)。
 
+## 6.70 登入一次永久保留：中央自己記住瀏覽器（2026-12-20.3）
+- 原因：正式站 14 天內 29 位會員被要求重新登入，中央並沒有登出他們；是瀏覽器清掉 App 的網頁儲存空間，而「整頁跳去 /auth/sso/adopt」沒成功時中央沒記到瀏覽器。
+- 和會員中心同一個主網域、且登記在 `web_origins` 的網頁版，呼叫 `/v1/auth/*` 帶 `credentials: "include"`：中央在登入、每次換 Token 時補記並續期 `__Host-hgid_sso`（`src/api/browser-remember.ts`）。
+- 新端點 `POST /v1/auth/sso/restore {app_id, device_label?}`：背景 fetch，有記住就回 `restored:true` 加一組新 Token，沒有回 `restored:false`；其他來源 403。
+- `POST /v1/auth/logout`、`/logout-all` 從網頁版呼叫時一併忘記瀏覽器（按了登出就是登出）。
+- App 沒帶 `device_label` 時從 User-Agent 判斷粗略名稱。
+
