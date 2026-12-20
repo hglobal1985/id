@@ -7,8 +7,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-20.3";
-export const HANDOFF_UPDATED = "2026-12-20 23:00（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-21.1";
+export const HANDOFF_UPDATED = "2026-12-21 01:22（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -430,7 +430,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "88. 孤兒審核通知（2026-12-19.1，三、16）：中央已處理，App 不必改程式。確認：「等待審核」通知與審核列表完全以中央為準，App 沒有自己過濾掉秘書或超級管理員的通知、也沒有自己補發；已處理或被取代的申請，通知顯示為已完成。回報「已符合」或附 PR。",
     "89. LINE／Apple 登入、連結登入方式、合併帳號（2026-12-20.1，三、30）：(1) 登入畫面改成先讀 GET /v1/auth/providers，只顯示有列出的按鈕，三種登入方式走同一套流程（/auth/{provider}/start → POST /v1/auth/{provider}），id_token 原樣送回；回應的 linked 是 true 時顯示「已連結到你原本的帳號」。(2) 帳號設定加「連結登入方式」：GET /v1/me/identities、link-code 連結、DELETE 取消；identity_in_use 與 last_identity 有對應的提示。(3) 有 webhook 的 App 處理 member.merged，把 dropped 的資料搬到 kept（可重複執行）；另外每天用服務 Token 補抓 GET /v1/apps/<app_id>/members/merged。(4) 【2026-12-20.2 更正】被併掉的那位不用重新登入：POST /v1/auth/refresh 的回應多了 member_id，每次換 Token 都比對，和 App 記的不一樣就改用新的 member_id 並重新讀會員資料（App 自己的後端若用 member_id 當登入身分，也要跟著換到 kept，不可以因為編號變了就把人登出）。(5) 現有 Google 登入、共用登入、已登入的會員完全不受影響：確認更新後不需要重新登入。只用 Google、沒有帳號設定頁的小型 App 至少做 (1)(3)(4)。回報時附：三種登入方式各自實測結果（還沒開通的寫「未開通」）、連結與取消連結實測、收到 member.merged 後搬了哪些資料表。",
     "90. 登入一次永久保留（2026-12-20.3，三、31）：(1) 網頁版呼叫中央 /v1/auth/ 開頭的網址都有 credentials: \"include\"；(2) 啟動時沒有登入憑證先 POST /v1/auth/sso/restore，restored:true 就直接登入；(3) 網路錯誤、5xx、429 不當成登出；(4) 登入與 restore 都帶 device_label；(5) 登出後 restore 回 restored:false；(6) 換 Token 回應的 member_id 和本機不同就重新讀會員資料（2026-12-20.2）。實測：登入後把網站的 localStorage 清空再重新整理，應該仍是登入狀態。",
-    "91. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "91. LINE 登入與 Apple 登入已在正式站開通（2026-12-21.1）：GET /v1/auth/providers 現在回 google、line、apple 三種。App 的登入畫面應該自動出現三個按鈕（不用改版）；請實測每一種都能登入並回到 App，以及「連結登入方式」「解除連結」。上架 App Store 的 App 只要提供其他第三方登入，就必須同時提供 Apple 登入（Apple 審核規定）。",
+    "92. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }
