@@ -338,6 +338,7 @@ describe("會員中心網站", () => {
     expect(chooserUrl.startsWith("/login?flow=")).toBe(true);
     const page = await (await get(chooserUrl, { cookie: flowCookie })).text();
     expect(page).toContain("用 Google 登入");
+    expect(page).toContain("電子信箱只用來建立你的會員帳號");
     expect(page).toContain("用 LINE 登入");
     expect(page).toContain("用 Apple 登入");
     const go = await get(`/login/line?flow=${new URL(chooserUrl, ISSUER).searchParams.get("flow")}`, { cookie: flowCookie });
