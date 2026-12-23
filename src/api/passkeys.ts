@@ -13,6 +13,7 @@ import { base64url } from "../lib/crypto";
 import { ALG_ES256, ALG_RS256, SUPPORTED_ALGS, checkCeremony, decode, importPublicKey, parseClientData, randomChallenge, verifySignature } from "../auth/webauthn";
 import { MAX_PASSKEYS, addPasskey, consumeChallenge, deletePasskey, findPasskey, listPasskeys, markStepUp, newChallenge } from "../db/passkeys";
 import { auditStatement } from "../db/audit";
+import { isTransient } from "../lib/transient";
 
 type C = Context<AppBindings>;
 const Any = z.record(z.string(), z.unknown());
@@ -71,7 +72,8 @@ export function registerPasskeyRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
       const id = await addPasskey(c.env.DB, st.memberId, b.credential_id, b.public_key, b.alg, parsed.signCount, b.name?.trim() || "我的裝置", deps.now());
       await auditStatement(c.env.DB, { actorType: "staff", actorId: st.memberId, action: "passkey.add", targetType: "passkey", targetId: id, result: "success", requestId: c.get("requestId") }, deps.now()).run();
       return c.json({ id, ok: true }, 200);
-    } catch {
+    } catch (e) {
+      if (isTransient(e)) throw e; // 連不上資料庫不是「已經建立過」
       return c.json(errorBody("passkey_exists", "這個 passkey 已經建立過了", c.get("requestId")), 409) as never;
     }
   });

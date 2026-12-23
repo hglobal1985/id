@@ -23,6 +23,7 @@ import type { AppEntry } from "../apps/registry";
 import { bearerAuth } from "./auth";
 import { SignInSchema, fail, limited, resolveApp, tokenPair } from "./app-auth";
 import { MEMBER_PASSKEY_MAX, addMemberPasskey, createTransfer, deleteMemberPasskey, listMemberPasskeys, memberPasskeyByCredential, redeemTransfer, touchMemberPasskey } from "../db/quick-login";
+import { isTransient } from "../lib/transient";
 
 type C = Context<AppBindings>;
 const Any = z.record(z.string(), z.unknown());
@@ -226,7 +227,8 @@ export function registerAppQuickRoutes(app: OpenAPIHono<AppBindings>, deps: Deps
     try {
       const id = await addMemberPasskey(c.env.DB, { memberId: auth.memberId, credentialId: b.credential_id, publicKey: b.public_key, alg: b.alg, signCount: parsed.signCount, name: b.name?.trim() || "我的裝置", appId: auth.appId, requestId: c.get("requestId") }, deps.now());
       return c.json({ id, ok: true }, 200);
-    } catch {
+    } catch (e) {
+      if (isTransient(e)) throw e; // 連不上資料庫不是「已經建立過」
       return c.json(errorBody("passkey_exists", "這個快速登入已經建立過了", c.get("requestId")), 409) as never;
     }
   });
