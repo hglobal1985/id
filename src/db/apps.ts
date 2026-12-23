@@ -1,37 +1,48 @@
 // Data access for the App registry, App status switch, sign-in nonces and App sessions (ADR 0011).
 import { hashSecret, randomToken, timingSafeEqual, uuidv7 } from "../lib/crypto";
 import { NEVER_EXPIRES_SECONDS } from "./identity";
+import { errorLog } from "../lib/safe-error";
 import { epochSeconds, taipeiIso } from "../lib/time";
+import { UnavailableError } from "../lib/transient";
 import { appDefinition, parseApp, type AppEntry, type AppStatus } from "../apps/registry";
 import { auditStatement } from "./audit";
 
-// ---------- registry (memory cache, 30 seconds per isolate) ----------
+// ---------- registry (memory cache, 30 seconds per isolate; ADR 0069) ----------
+//
+// Only finished data is kept between requests, never a promise. Cloudflare drops the rest of a request whose client went
+// away: a promise shared through a module variable is then never settled and never cleared, and every later request of
+// that isolate fails until the isolate ends (2026-12-20～23: about 700 answers with 500 in three days).
 
 /** A registration or status change reaches every location within this time. Memory only (never a table). */
 export const REGISTRY_CACHE_MS = 30 * 1000;
-/** After a failed read the database is left alone this long. */
-const RETRY_MS = 10 * 1000;
+/** When the database cannot be read, the last good copy is used up to this age; after that every App is refused. */
+export const REGISTRY_STALE_MS = 5 * 60 * 1000;
+/** While an older copy is in use, the database is asked again this often. */
+const RETRY_MS = 5 * 1000;
 
 interface Snapshot {
   db: D1Database;
   loadedAt: number;
+  /** Set while the database cannot be read: until then this copy is used without asking again. */
   retryAt: number;
   apps: Map<string, AppEntry>;
   invalid: string[];
-  ok: boolean;
 }
 
 let snapshot: Snapshot | null = null;
-let inflight: Promise<Snapshot> | null = null;
+/** Goes up when the registry changes here, so a read that started before the change is not kept. */
+let generation = 0;
 
 export function clearAppCache(): void {
   snapshot = null;
-  inflight = null;
+  generation++;
 }
 
 async function read(db: D1Database, now: Date): Promise<Snapshot> {
-  const rows = await db.prepare("SELECT app_id, definition FROM registered_apps ORDER BY app_id").all<{ app_id: string; definition: string }>();
-  const overrides = await db.prepare("SELECT app_id, status FROM app_status_overrides").all<{ app_id: string; status: AppStatus }>();
+  const [rows, overrides] = (await db.batch([
+    db.prepare("SELECT app_id, definition FROM registered_apps ORDER BY app_id"),
+    db.prepare("SELECT app_id, status FROM app_status_overrides"),
+  ])) as unknown as [D1Result<{ app_id: string; definition: string }>, D1Result<{ app_id: string; status: AppStatus }>];
   const status = new Map((overrides.results ?? []).map((r) => [r.app_id, r.status]));
   const apps = new Map<string, AppEntry>();
   const invalid: string[] = [];
@@ -52,30 +63,42 @@ async function read(db: D1Database, now: Date): Promise<Snapshot> {
     const effective = status.get(app.app_id);
     apps.set(app.app_id, effective && effective !== app.status ? { ...app, status: effective } : app);
   }
-  return { db, loadedAt: now.getTime(), retryAt: 0, apps, invalid, ok: true };
+  return { db, loadedAt: now.getTime(), retryAt: 0, apps, invalid };
+}
+
+/** The copy in memory, if it is for this database and younger than `maxAge`. */
+function kept(db: D1Database, t: number, maxAge: number): Snapshot | null {
+  const s = snapshot;
+  return s && s.db === db && t >= s.loadedAt && t - s.loadedAt < maxAge ? s : null;
 }
 
 async function load(db: D1Database, now: Date): Promise<Snapshot> {
   const t = now.getTime();
-  const current = snapshot && snapshot.db === db ? snapshot : null;
-  if (current && current.ok && t - current.loadedAt < REGISTRY_CACHE_MS && t >= current.loadedAt) return current;
-  if (current && !current.ok && t < current.retryAt) throw new Error("app registry unavailable");
-  if (inflight) return inflight;
-  const run = read(db, now)
-    .then((s) => {
-      snapshot = s;
+  const fresh = kept(db, t, REGISTRY_CACHE_MS);
+  if (fresh) return fresh;
+  const old = kept(db, t, REGISTRY_STALE_MS);
+  if (old && t < old.retryAt) return old;
+  const started = generation;
+  let failure: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const s = await read(db, now);
+      // Every request reads for itself; the newest result is the one kept.
+      if (started === generation && (!snapshot || snapshot.db !== db || snapshot.loadedAt <= s.loadedAt)) snapshot = s;
       return s;
-    })
-    .catch((e: unknown) => {
-      // Fail closed: with the registry unreadable no App is known, so nobody signs in on stale data.
-      snapshot = { db, loadedAt: 0, retryAt: t + RETRY_MS, apps: new Map(), invalid: [], ok: false };
-      throw e;
-    })
-    .finally(() => {
-      if (inflight === run) inflight = null;
-    });
-  inflight = run;
-  return run;
+    } catch (e) {
+      failure = e;
+    }
+  }
+  // Asked for again here: another request may have read it, or a change may have cleared it, in the meantime.
+  const last = kept(db, t, REGISTRY_STALE_MS);
+  console.error(JSON.stringify({ event: "app_registry.read_failed", using_copy_of_seconds: last ? Math.round((t - last.loadedAt) / 1000) : null, ...errorLog(failure) }));
+  if (last) {
+    last.retryAt = t + RETRY_MS;
+    return last;
+  }
+  // Fail closed: with no usable copy no App is known, so nobody signs in.
+  throw new UnavailableError("app registry unavailable", { cause: failure });
 }
 
 /** The registered App with its effective status (back-office switch applied), or undefined. */

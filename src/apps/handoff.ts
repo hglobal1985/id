@@ -7,8 +7,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-21.1";
-export const HANDOFF_UPDATED = "2026-12-21 01:22（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-23.1";
+export const HANDOFF_UPDATED = "2026-12-23 17:57（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -132,7 +132,7 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     `   - 獎銜代碼不要寫死：一律從 GET ${origin}/v1/amway/field-definitions 取得（rank 欄位的選項，由低到高）。`,
     "   - 獎銜高低只看選項順序（2026-12-09.6 起共 43 階）：「執行專才鑽石」以上每個獎銜都有一個「全球獎銜」版本，排在原獎銜的上一階（例如 執行專才鑽石 < 全球獎銜執行專才鑽石 < 創辦人執行專才鑽石 < 全球獎銜創辦人執行專才鑽石 < 雙鑽石…，最高是全球獎銜創辦人皇冠大使），代碼是原代碼前加 GAR_（例如 GAR_Executive_Diamond，見下一點）。「某獎銜以上」一律交給 min_rank 由中央判斷（自動包含全球獎銜）；App 自己比較時用 field-definitions 回的選項順序，不可用代碼名稱、選項數量或寫死的清單判斷。",
     "   - 【2026-12-09.11 獎銜代碼是官方英文名稱（取代 2026-12-09.10 的寫法），杜杜龍 2026-12-08】每個獎銜的代碼（rank.options 的 value、fields.rank、min_rank、rank 欄位的值）是官方英文名稱，單字之間用底線 _：Bronze（15%銅章）、Silver_Producer、Gold_Producer、Platinum、Ruby、Founders_Platinum、Founders_Ruby、Pearl、Sapphire、Founders_Sapphire、Emerald、Founders_Emerald、Diamond、Founders_Diamond、Executive_Diamond、Founders_Executive_Diamond、Double_Diamond、Founders_Double_Diamond、Triple_Diamond、Founders_Triple_Diamond、Crown、Founders_Crown、Crown_Ambassador、Founders_Crown_Ambassador；沒有官方英文的用 Percent_ 開頭：Percent_3、Percent_6、Percent_9、Percent_12、Percent_12_Basic（12%初階）、Percent_15、Percent_18、Percent_21；全球獎銜在前面加 GAR_（例如 GAR_Executive_Diamond、GAR_Founders_Crown_Ambassador）；「無」仍是 none。前台顯示英文名稱一律用中央給的 label_en（rank.options 每個選項都有；members/lookup 含 rank 時多回 rank_label_en；協助窗口的會員資料也多回 rank_label_en）：就是代碼把底線換成空格（Founders Platinum、GAR Executive Diamond），百分比獎銜是 3%、12% Basic 這種寫法，「無」是 null；不要自己把代碼轉成文字。舊代碼對照：r03→Percent_3、r06→Percent_6、r09→Percent_9、r12→Percent_12、r12a→Percent_12_Basic、r15→Percent_15、r15b→Bronze、r18→Percent_18、r21→Percent_21、silver→Silver_Producer、gold→Gold_Producer、platinum→Platinum、ruby→Ruby、pearl→Pearl、sapphire→Sapphire、emerald→Emerald、diamond→Diamond、exec_diamond→Executive_Diamond、double_diamond→Double_Diamond、triple_diamond→Triple_Diamond、crown→Crown、crown_ambassador→Crown_Ambassador；f_ 開頭改成 Founders_ 開頭（f_platinum→Founders_Platinum）、g_ 開頭改成 GAR_ 開頭（g_f_crown→GAR_Founders_Crown）；2026-12-09.10 短暫用過的無底線寫法（FoundersPlatinum、GARCrown、Percent12Basic）就是同一個代碼去掉底線。中央已把所有會員資料換成新代碼，回應一律是新代碼；過渡期間 App 送舊代碼或無底線寫法（min_rank、PUT 的 rank 值、審核修改的 value），中央仍會自動換成新代碼，舊的徽章網址也仍可顯示，但 App 要盡快改用新代碼：自己資料庫裡存過的獎銜代碼（例如內容的 min_rank 設定、快取的會員獎銜）照上面對照表一次換掉；程式裡不要寫死任何代碼。代碼大小寫有分別，比對時不要轉小寫。",
-    "   - Fail closed：查不到、逾時、非 200、連不上，一律當作「不符合資格」並拒絕，不可以放行，也不可以沿用過期的結果。",
+    "   - Fail closed：查不到、逾時、非 200、連不上，先不要給看內容，不可以放行，也不可以沿用過期的結果。但「不知道」和「不符合」要分開（2026-12-23.1，三、32）：逾時、連不上、429、5xx 是「不知道」，畫面顯示「暫時連不上，請稍後再試」並自動重問，不可以顯示「沒有權限」「不符合資格」，也不可以把這個結果存進快取。",
     "   - 快取：查詢結果最多快取 1 日，只能放記憶體或短時效快取服務，不可以寫進 App 的資料庫或檔案；會員登出時清除。",
     "   - reason 只給 App 內部記錄用，絕對不要顯示給會員。不符合資格時只顯示一般的說明（例如「此內容需要符合資格才能觀看」）。",
     "7. Amway 資料不得被 App 保存：會員編號、獎銜、上手、資格查詢結果等 Amway 相關資料，App 與 App 後端都不可以寫入資料庫、檔案、日誌、分析工具或錯誤回報；需要時即時向中央會員查詢。日誌也不可以記錄 Token、信箱、姓名。唯一的例外（杜杜龍 2026-11-22）：三、16 獎銜與中心申請審核的「已處理紀錄」，只可保存申請當下的快照（姓名、申請欄位、原本的值、申請的值、修改後通過的值，獎銜存代碼或中文名稱皆可），僅供日後查詢，不得再用它判斷資格或權限（資格一律即時向中央查詢）；細節與限制見三、16。",
@@ -323,6 +323,15 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 【裝置名稱】登入、restore、sso exchange 請都帶 device_label（例如「iPhone Safari」「iPhone 主畫面 App」「LINE 內建瀏覽器」「Android Chrome」）。沒帶時中央會從瀏覽器資訊自動判斷一個粗略名稱，方便日後查是哪一種瀏覽器在掉登入。",
     "   - 【建議一起做】登入憑證除了 localStorage，再存一份到 IndexedDB（讀不到一邊就讀另一邊）；啟動時呼叫 navigator.storage.persist() 請瀏覽器不要清這個網站的資料；程式更新（換版、清快取、Service Worker 更新）時不可清掉或改名登入憑證的鍵。",
     "   - 【限制】只有登記在這款 App 的 web_origins、而且和會員中心同一個主網域的網址才有效；其他來源呼叫 restore 回 403 forbidden，登入與換 Token 照常但中央不會記住瀏覽器。會員自己清掉瀏覽器全部資料、換新手機或換瀏覽器，仍要登入一次。",
+    "32. 會員中心暫時連不上，代表「不知道」，不可以當成「沒有權限」或「沒有職務」（杜杜龍 2026-12-23，2026-12-23.1 新增；所有 App 都要檢查）：",
+    "   - 【為什麼】2026-12-20～23 會員中心有約 700 次一瞬間回 500，App 查不到職務就當成一般會員，連超級管理員都看到「需要課程管理權限」。會員中心的原因已修正，但任何網路服務都可能短暫連不上，App 一定要分得出來。",
+    "   - 【怎麼分】只有 401（登入無效）、403（沒有權限），以及 200 回來的內容本身（例如 allowed:false、職務清單是空的）才算會員中心的答案。5xx、429（問得太頻繁）、逾時、連線中斷一律是「不知道」。401 先用 /v1/auth/refresh 換一次 Token 再問，不可以直接當成沒有權限；refresh 也只有回 401 invalid_refresh 才算登出（三、31）。",
+    "   - 【不知道的時候怎麼做】查詢類（GET、/v1/eligibility/ 開頭、refresh、service/token）隔一下自動重問，最多 2～3 次；回應有 Retry-After 標頭就等那個秒數（暫時連不上是 503、Retry-After: 2；問得太頻繁是 429、Retry-After: 60）。還是不行：職務與身分沿用這次登入最近一次成功查到的結果，只放記憶體、最多 5 分鐘，只用來決定畫面（要不要顯示管理按鈕）；真正執行管理動作、或給看限定內容時仍要當下問得到才放行，問不到就顯示「暫時連不上，請稍後再試」，不可以說「沒有權限」，也不可以把會員降級、登出或清掉已存的資料。",
+    "   - 【不可以存錯的答案】「不知道」不可以寫進任何快取，否則幾秒的問題會變成幾分鐘甚至一天。",
+    "   - 【會寫入的呼叫】送出資料（POST、PUT、PATCH、DELETE，上面列的查詢類除外）遇到 5xx 或逾時，不可以自動重送：可能其實已經寫進去了。先重新讀一次現況，或請會員自己再按一次。",
+    "   - 【不要問得太頻繁】每位會員每分鐘最多讀 120 次；同一個畫面要用的資料只問一次、同時有好幾個地方要就共用結果（同一個請求內），清單用批次網址（check-batch、members/lookup）。",
+    "   - 【Cloudflare Workers 專用，會員中心這次就是踩到這個】模組最外層的變數只能放「已經讀好的資料」，不可以放還沒完成的 Promise（例如 let inflight = fetch(…) 給其他請求一起等）：發起的那個人一關掉頁面，Cloudflare 就會丟掉那個 Promise，之後同一台上的每個請求都失敗，而且不會自己好。請搜尋自己的程式有沒有這種寫法並改掉。",
+    "   - 【不等結果的呼叫】回報串接版本（GET /v1/apps/<app_id>/handoff?integrated=…）這類不等結果的呼叫，要用 ctx.waitUntil() 包住；沒包的話 App 一回應完連線就被切斷，版本回報可能沒有記到，會員中心也會多出「Network connection lost.」的紀錄。",
     "",
     "## 四、規則",
     "- 不要自行改用原生 Google 登入或舊的 OIDC（/oauth/authorize）流程；這款 App 不需要也不應持有 client secret。如果現有程式或 Worker 設定裡還有 HGLOBAL_ID_CLIENT_SECRET 之類的機密，改用本指令的登入方式後就不再讀取它，並回報杜杜龍（移除機密需要杜杜龍核准，不要自己刪）。",
@@ -431,7 +440,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "89. LINE／Apple 登入、連結登入方式、合併帳號（2026-12-20.1，三、30）：(1) 登入畫面改成先讀 GET /v1/auth/providers，只顯示有列出的按鈕，三種登入方式走同一套流程（/auth/{provider}/start → POST /v1/auth/{provider}），id_token 原樣送回；回應的 linked 是 true 時顯示「已連結到你原本的帳號」。(2) 帳號設定加「連結登入方式」：GET /v1/me/identities、link-code 連結、DELETE 取消；identity_in_use 與 last_identity 有對應的提示。(3) 有 webhook 的 App 處理 member.merged，把 dropped 的資料搬到 kept（可重複執行）；另外每天用服務 Token 補抓 GET /v1/apps/<app_id>/members/merged。(4) 【2026-12-20.2 更正】被併掉的那位不用重新登入：POST /v1/auth/refresh 的回應多了 member_id，每次換 Token 都比對，和 App 記的不一樣就改用新的 member_id 並重新讀會員資料（App 自己的後端若用 member_id 當登入身分，也要跟著換到 kept，不可以因為編號變了就把人登出）。(5) 現有 Google 登入、共用登入、已登入的會員完全不受影響：確認更新後不需要重新登入。只用 Google、沒有帳號設定頁的小型 App 至少做 (1)(3)(4)。回報時附：三種登入方式各自實測結果（還沒開通的寫「未開通」）、連結與取消連結實測、收到 member.merged 後搬了哪些資料表。",
     "90. 登入一次永久保留（2026-12-20.3，三、31）：(1) 網頁版呼叫中央 /v1/auth/ 開頭的網址都有 credentials: \"include\"；(2) 啟動時沒有登入憑證先 POST /v1/auth/sso/restore，restored:true 就直接登入；(3) 網路錯誤、5xx、429 不當成登出；(4) 登入與 restore 都帶 device_label；(5) 登出後 restore 回 restored:false；(6) 換 Token 回應的 member_id 和本機不同就重新讀會員資料（2026-12-20.2）。實測：登入後把網站的 localStorage 清空再重新整理，應該仍是登入狀態。",
     "91. LINE 登入與 Apple 登入已在正式站開通（2026-12-21.1）：GET /v1/auth/providers 現在回 google、line、apple 三種。App 的登入畫面應該自動出現三個按鈕（不用改版）；請實測每一種都能登入並回到 App，以及「連結登入方式」「解除連結」。上架 App Store 的 App 只要提供其他第三方登入，就必須同時提供 Apple 登入（Apple 審核規定）。",
-    "92. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "92. 會員中心暫時連不上不等於沒有權限（2026-12-23.1，三、32；所有 App 都要檢查）：(1) 5xx、429、逾時、連線中斷都不當成沒有權限、沒有職務、不符合資格或登出，只有 401／403 與 200 的內容才算；(2) 查詢類會依 Retry-After 自動重問，寫入類不自動重送；(3) 「不知道」不寫進快取；(4) 畫面顯示「暫時連不上，請稍後再試」，不顯示「沒有權限」；(5) 程式最外層的變數沒有放還沒完成的 Promise；(6) 版本回報這類不等結果的呼叫有用 ctx.waitUntil()。測試方法：把會員中心的回應暫時換成 500 與 429，超級管理員的管理按鈕不應該消失，也不應該出現「沒有權限」。",
+    "93. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }

@@ -4,6 +4,7 @@ import { ErrorBodySchema, errorBody } from "./errors";
 import { defaultDeps, type Deps } from "./deps";
 import { taipeiIso } from "./lib/time";
 import { errorLog } from "./lib/safe-error";
+import { RETRY_AFTER_SECONDS, isTransient } from "./lib/transient";
 import { registerAuthRoutes } from "./auth/routes";
 import { registerOidcRoutes } from "./oidc/routes";
 import { registerOidcDocs } from "./oidc/openapi";
@@ -154,6 +155,8 @@ export function createApp(overrides: Partial<Deps> = {}) {
       return c.json(errorBody("invalid_request", "Malformed request", c.get("requestId")), err.status);
     }
     if (err instanceof ConfigError) return c.json(errorBody("server_error", "Service is not configured", c.get("requestId")), 503);
+    // 「現在連不上」回 503＋Retry-After，和「沒有權限」（401／403）、程式錯誤（500）分開（ADR 0069）。
+    if (isTransient(err)) return c.json(errorBody("server_error", "Temporarily unavailable, please try again", c.get("requestId"), { retry_after: RETRY_AFTER_SECONDS }), 503, { "retry-after": String(RETRY_AFTER_SECONDS) });
     return c.json(errorBody("server_error", "Internal error", c.get("requestId")), 500);
   });
 

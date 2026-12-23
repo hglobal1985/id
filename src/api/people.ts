@@ -44,6 +44,7 @@ import {
   type Invalid,
   type PersonValues,
 } from "../db/people";
+import { isTransient } from "../lib/transient";
 
 type C = Context<AppBindings>;
 const Any = z.record(z.string(), z.unknown());
@@ -220,7 +221,8 @@ function registerPeopleSet(app: OpenAPIHono<AppBindings>, deps: Deps, R: ReturnT
       const { id, stmts } = insertPersonStatements(db, v.values, who.appId, now);
       try {
         await db.batch([...stmts, audit(c, who, "person.create", id, { fields: v.sent.join(",") })]);
-      } catch {
+      } catch (e) {
+        if (isTransient(e)) throw e; // 連不上資料庫不是「名字重複」
         const again = await nameTaken(db, [v.values.display_name!, ...(v.values.aliases ?? [])], null);
         return (again ? dupName(c, again) : c.json(errorBody("duplicate_name", "這個名字已經有人用了", c.get("requestId")), 409)) as never;
       }
@@ -350,7 +352,8 @@ function registerPeopleSet(app: OpenAPIHono<AppBindings>, deps: Deps, R: ReturnT
       await normalizeUplines(db, v.values);
       try {
         await db.batch([...updatePersonStatements(db, g.id, { ...v.values, aliases }, sent, { display_name: display, aliases }, now), audit(c, who, "person.update", g.id, { fields: v.sent.join(",") })]);
-      } catch {
+      } catch (e) {
+        if (isTransient(e)) throw e; // 連不上資料庫不是「名字重複」
         const again = await nameTaken(db, [display, ...aliases], g.id);
         return (again ? dupName(c, again) : c.json(errorBody("duplicate_name", "這個名字已經有人用了", c.get("requestId")), 409)) as never;
       }
