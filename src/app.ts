@@ -3,6 +3,7 @@ import type { AppBindings } from "./env";
 import { ErrorBodySchema, errorBody } from "./errors";
 import { defaultDeps, type Deps } from "./deps";
 import { taipeiIso } from "./lib/time";
+import { errorLog } from "./lib/safe-error";
 import { registerAuthRoutes } from "./auth/routes";
 import { registerOidcRoutes } from "./oidc/routes";
 import { registerOidcDocs } from "./oidc/openapi";
@@ -146,8 +147,9 @@ export function createApp(overrides: Partial<Deps> = {}) {
   app.notFound((c) => c.json(errorBody("not_found", "Not found", c.get("requestId")), 404));
 
   app.onError((err, c) => {
-    // Never echo internal details to clients; log only the request id and error name.
-    console.error(JSON.stringify({ request_id: c.get("requestId"), error: err.name }));
+    // Never echo internal details to clients. The log gets the request id, the error name, its message with every
+    // possible member value masked, and the function names (lib/safe-error.ts).
+    console.error(JSON.stringify({ request_id: c.get("requestId"), ...errorLog(err) }));
     if (err instanceof HTTPException && err.status < 500) {
       return c.json(errorBody("invalid_request", "Malformed request", c.get("requestId")), err.status);
     }
