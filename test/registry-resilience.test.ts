@@ -26,16 +26,26 @@ beforeEach(() => {
   plan = [];
   always = "ok";
   reads = 0;
+  // 攔在「讀登記表」那一句 SQL，不管程式用 batch 還是 all 讀都會套用。
+  const gate = async (sql: string | undefined): Promise<void> => {
+    if (!/FROM registered_apps ORDER BY/.test(sql ?? "")) return;
+    reads++;
+    const mode = plan.shift() ?? always;
+    if (mode === "fail") throw new Error("D1_ERROR: Network connection lost.");
+    if (mode === "hang") await new Promise(() => {}); // 請求中途被取消：Cloudflare 不會再讓它有結果
+  };
   const batch = db.batch.bind(db);
   db.batch = (async (stmts: { sql?: string }[]) => {
-    if (/FROM registered_apps ORDER BY/.test(stmts[0]?.sql ?? "")) {
-      reads++;
-      const mode = plan.shift() ?? always;
-      if (mode === "fail") throw new Error("D1_ERROR: Network connection lost.");
-      if (mode === "hang") return new Promise(() => {}); // 請求中途被取消：Cloudflare 不會再讓它有結果
-    }
+    await gate(stmts[0]?.sql);
     return batch(stmts as unknown as D1PreparedStatement[]);
   }) as typeof db.batch;
+  const prepare = db.prepare.bind(db);
+  db.prepare = ((sql: string) => {
+    const st = prepare(sql);
+    const all = st.all.bind(st);
+    st.all = (async () => { await gate(sql); return all(); }) as typeof st.all;
+    return st;
+  }) as typeof db.prepare;
   log = vi.spyOn(console, "error").mockImplementation(() => {});
   clearAppCache();
 });
