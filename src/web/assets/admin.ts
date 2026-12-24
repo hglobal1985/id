@@ -1075,7 +1075,7 @@ export const ADMIN_JS = String.raw`
           if (!key.value.trim()) { say(box, false, "請先貼上金鑰"); return; }
           send("PUT", "/v1/admin/usage/key", { key: key.value.trim() }, box, "已儲存，開始檢查");
         } })]), box,
-        el("details", { "class": "fold", open: !b.ready }, [el("summary", { text: "怎麼拿到用量金鑰" }), el("ol", { "class": "use-steps" }, steps.map(function (t) { return el("li", { text: t }); })), el("a", { "class": "button", href: "https://dash.cloudflare.com/?to=/:account/api-tokens", target: "_blank", rel: "noopener noreferrer", text: "打開 Cloudflare 金鑰頁" })]),
+        el("details", { "class": "fold", open: !b.ready }, [el("summary", { text: "怎麼拿到用量金鑰" }), el("ol", { "class": "use-steps" }, steps.map(function (t) { return el("li", { text: t }); })), el("a", { "class": "button", href: "https://dash.cloudflare.com/?to=/:account/settings/api-tokens", target: "_blank", rel: "noopener noreferrer", text: "打開 Cloudflare 金鑰頁" })]),
         el("hr", { "class": "part" }),
         el("label", { text: "帳單從每月幾號開始" }),
         HG.dropdown({ options: days, value: String(b.cycle_day), block: true, searchable: false, onchange: function (v) { if (Number(v) !== nowDay) { nowDay = Number(v); send("PUT", "/v1/admin/usage/cycle-day", { day: nowDay }, dayBox, "已儲存"); } } }).el,
