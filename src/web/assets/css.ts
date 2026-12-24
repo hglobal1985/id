@@ -176,6 +176,18 @@ details.fold>summary{color:var(--fg)}
 .statbox,.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;text-align:center;box-shadow:var(--shadow)}
 .statbox b,.stat b{display:block;font-size:1.6rem;line-height:1.3;color:var(--green-d)}.statbox span,.stat span{color:var(--muted);font-size:.9rem}
 .stat.warn{border-color:var(--orange)}.stat.bad{border-color:var(--danger)}
+/* 用量（ADR 0070） */
+.use{-webkit-appearance:none;appearance:none;display:block;width:100%;height:12px;border:0;border-radius:999px;overflow:hidden;background:var(--line);color:var(--ok);margin:4px 0}
+.use::-webkit-progress-bar{background:var(--line)}.use::-webkit-progress-value{background:var(--ok);border-radius:999px}.use::-moz-progress-bar{background:var(--ok);border-radius:999px}
+.use.over::-webkit-progress-value{background:var(--danger)}.use.over::-moz-progress-bar{background:var(--danger)}
+.use-row{padding:10px 0 2px;border-top:1px solid var(--line)}.use-row .help{margin:0 0 6px}
+.use-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px}.use-head span{font-weight:700;margin-left:auto}
+.use-ok{color:var(--ok)}.use-bad{color:var(--danger)}
+.use-total{font-size:1.7rem;font-weight:700;line-height:1.3;margin:0 0 6px}
+.chip.use-chip-bad{background:var(--danger-soft);color:var(--danger)}
+.use-legend{display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center}.use-dot{width:12px;height:12px;border-radius:50%;background:var(--ok)}.use-dot.over{background:var(--danger)}
+.secret{-webkit-text-security:disc}
+.use-steps{margin:6px 0;padding-left:1.4em}.use-steps li{margin:0 0 8px}
 .lights{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:12px 0}
 .light{display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
 .light i{flex:none;width:14px;height:14px;border-radius:50%;margin-top:6px;background:var(--ok)}

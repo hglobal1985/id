@@ -510,3 +510,9 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 暫時性錯誤回 503＋`Retry-After: 2`（錯誤代碼仍是 `server_error`）；問得太頻繁是 429＋`Retry-After: 60`。
 - App：5xx、429、逾時、連線中斷是「不知道」，不可以當成沒有權限、沒有職務或登出；只有 401／403 與 200 的內容才算答案。「不知道」不寫進快取；查詢類可自動重問，寫入類不可以。
 - 原因與修正見 ADR 0069。Workers 的模組層變數不可以放 Promise。
+
+## 6.72 用量保全與自動暫停（2026-12-24.1）
+- 獨立 Worker `hglobal-guard` 每 5 分鐘檢查整個寰宇 Cloudflare 帳號的用量，寄信通知，必要時要求 App 暫停背景工作。後台「用量」頁可以看、可以恢復。
+- App 接法：`services: [{ "binding": "GUARD", "service": "hglobal-guard", "entrypoint": "Gate" }]`，背景工作開始前 `await env.GUARD.paused("<App 代號>")`：`null` 照常、`{ at, reason }` 先不做。記憶體可放 60 秒；問不到就照常做。
+- 只能用在背景工作（AI、轉檔、批次、排程、佇列）；登入、看課程、報名絕對不可以受影響。工作留著不遺失，恢復後接著做。
+- 新的 App、資料庫要登記在 `guard/src/apps.ts`。設計與判斷規則見 ADR 0070、`guard/README.md`。

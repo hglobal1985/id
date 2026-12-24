@@ -59,6 +59,12 @@ jobs:
         run: |
           DB=$([ "$TARGET" = production ] && echo hglobal-id || echo hglobal-id-staging)
           npx wrangler d1 migrations apply "$DB" --env "$TARGET" --remote
+      # 用量保全（guard/，ADR 0070）：正式站才有。測試沒過就不部署；要在會員中心之前，因為會員中心會連到它。
+      - name: Test and deploy the usage guard
+        if: steps.secrets.outputs.ready == 'true' && env.TARGET == 'production'
+        run: |
+          npx vitest run test/guard.test.ts test/usage-admin.test.ts
+          npx wrangler deploy -c guard/wrangler.jsonc --var "CF_ACCOUNT_ID:$CLOUDFLARE_ACCOUNT_ID"
       - name: Deploy Worker
         if: steps.secrets.outputs.ready == 'true'
         env:

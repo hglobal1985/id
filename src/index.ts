@@ -7,6 +7,7 @@ import { requeueUnreviewed } from "./jobs/requeue";
 import { runUptime } from "./jobs/uptime";
 import { runErrorDigest } from "./jobs/error-digest";
 import { runWeeklyBackup } from "./jobs/backup";
+import { watchGuard } from "./jobs/guard-watch";
 import { moveAvatarsToR2, sweepAvatars } from "./jobs/files";
 // 這行要放在其他 import 之後（放第一行會改變模組載入順序，Cloudflare 部署會失敗：2026-12-16 code 10013）。
 import { watchHglobal } from "./db/hglobal";
@@ -38,6 +39,8 @@ export default {
     if (env.ENVIRONMENT === "production") ctx.waitUntil(runUptime(env.DB, mailer, (u, i) => fetch(u, i), now).then((n) => { if (n) console.log(JSON.stringify({ job: "uptime", probed: n })); }, () => console.log(JSON.stringify({ job: "uptime", error: true }))));
     if (env.ENVIRONMENT === "production") ctx.waitUntil(runErrorDigest(env.DB, mailer, now).then((n) => { if (n) console.log(JSON.stringify({ job: "error_digest", errors: n })); }, () => console.log(JSON.stringify({ job: "error_digest", error: true }))));
     if (env.ENVIRONMENT === "production") ctx.waitUntil(runWeeklyBackup(env.DB, env.FILES, now).then((n) => { if (n) console.log(JSON.stringify({ job: "weekly_backup", rows: n })); }, () => console.log(JSON.stringify({ job: "weekly_backup", error: true }))));
+    // 用量保全超過一小時沒檢查就通知（ADR 0070）；測試站沒有接保全。
+    ctx.waitUntil(watchGuard(env.DB, mailer, env.GUARD, now).then((r) => { if (r === "down") console.log(JSON.stringify({ job: "guard_watch", status: r })); }, () => console.log(JSON.stringify({ job: "guard_watch", error: true }))));
     if (now.getUTCHours() === 19 && now.getUTCMinutes() < 5) {
       ctx.waitUntil(
         Promise.all([runCleanup(env.DB, now), purgeOldEvents(env.DB, now), sweepAvatars(env.DB, env.FILES, now)]).then(([r, purged, swept]) => {

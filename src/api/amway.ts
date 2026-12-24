@@ -406,6 +406,12 @@ async function renderNotification(
       actions = ["open_review_queue"];
       break;
     case "eco.uptime":
+      if (payload.name === "用量保全") {
+        // 不是網站，用語不同（ADR 0070）。
+        title = payload.alert === "recovered" ? "用量保全已恢復" : "用量保全停了";
+        body = payload.alert === "recovered" ? "用量保全已經恢復，繼續每 5 分鐘檢查 Cloudflare 的用量。" : "用量保全超過一小時沒有檢查，用量異常不會通知您，請找 Claude 處理。";
+        break;
+      }
       title = payload.alert === "recovered" ? "網站已恢復" : "網站打不開";
       body = `${String(payload.name ?? "網站")}${payload.alert === "recovered" ? " 已恢復正常。" : " 巡檢失敗（" + String(payload.note ?? "") + "），請盡快查看。"}`;
       break;

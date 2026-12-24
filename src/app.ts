@@ -29,6 +29,7 @@ import { registerAppCors, registerAppRoutes } from "./api/apps";
 import { registerPlatformRoutes } from "./api/platform";
 import { registerPasskeyRoutes } from "./api/passkeys";
 import { registerEcoFeatureRoutes } from "./api/eco-features";
+import { registerUsageRoutes } from "./api/usage";
 import { HTTPException } from "hono/http-exception";
 import { serverTimingValue, serviceRoute } from "./lib/server-timing";
 
@@ -129,6 +130,7 @@ export function createApp(overrides: Partial<Deps> = {}) {
   registerAppQuickRoutes(app, deps);
   registerAppRoutes(app, deps);
   registerEcoFeatureRoutes(app, deps);
+  registerUsageRoutes(app, deps);
   registerPlatformRoutes(app, deps);
   registerPeopleRoutes(app, deps);
   registerPasskeyRoutes(app, deps);
