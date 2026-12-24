@@ -139,7 +139,7 @@ function deny(c: C, p: Permission): Response | null {
  * 危險操作的本人確認（杜杜龍 2026-11-28）：不再要求「重新登入 Google」。10 分鐘內剛登入或剛用 passkey 確認過就放行；
  * 否則有 passkey → 401 passkey_required（畫面跳出 passkey 確認）；還沒建立 passkey → 401 passkey_setup_required（畫面引導建立）。
  */
-async function reauth(c: C, deps: Deps): Promise<Response | null> {
+export async function reauth(c: C, deps: Deps): Promise<Response | null> {
   const st = c.get("staff");
   if (epochSeconds(deps.now()) - Math.max(st.authTime, st.stepupEpoch) <= REAUTH_MAX_AGE) return null;
   if ((await passkeyCount(c.env.DB, st.memberId)) > 0) return c.json(errorBody("passkey_required", "請用 passkey（指紋／臉部／手機解鎖）確認是本人", c.get("requestId")), 401);

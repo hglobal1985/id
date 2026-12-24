@@ -48,27 +48,32 @@ export async function contactEmails(db: D1Database, ids: string[]): Promise<stri
   return out;
 }
 
-async function sendAlerts(db: D1Database, mailer: Mailer | undefined, notifyPush: boolean, notifyEmail: boolean, items: { name: string; alert: Exclude<Alert, null>; note: string }[], now: Date): Promise<void> {
-  if (!items.length) return;
+type AlertItem = { name: string; alert: Exclude<Alert, null>; note: string };
+
+/** 通知每一位超級管理員：站內通知（並請 App 推播）與信件。 */
+export async function notifyAdmins(db: D1Database, mailer: Mailer | undefined, o: { push: boolean; email: boolean; items: AlertItem[]; subject: string; text: string; now: Date }): Promise<void> {
   const admins = await superAdmins(db);
-  const ts = taipeiIso(now);
+  const ts = taipeiIso(o.now);
   // 「推播」在中央等同站內通知：各 App 的通知頁會顯示；真正的手機推播由 App 端轉送。
-  if (notifyPush) {
+  if (o.push) {
     await db.batch(
-      admins.flatMap((id) => items.map((it) => db.prepare("INSERT INTO notifications (id, member_id, kind, payload, created_at) VALUES (lower(hex(randomblob(16))), ?, 'eco.uptime', ?, ?)").bind(id, JSON.stringify({ name: it.name, alert: it.alert, note: it.note }), ts))),
+      admins.flatMap((id) => o.items.map((it) => db.prepare("INSERT INTO notifications (id, member_id, kind, payload, created_at) VALUES (lower(hex(randomblob(16))), ?, 'eco.uptime', ?, ?)").bind(id, JSON.stringify({ name: it.name, alert: it.alert, note: it.note }), ts))),
     );
     // 手機推播：用 webhook 事件 eco.alert 通知各 App，由 App 自己推給這位超級管理員的裝置（沒設 webhook 的 App 收不到，站內通知照常）。
-    for (const it of items) {
-      const stmts = await enqueueEcoAlertStatements(db, admins, it, now);
+    for (const it of o.items) {
+      const stmts = await enqueueEcoAlertStatements(db, admins, it, o.now);
       if (stmts.length) await db.batch(stmts);
     }
   }
-  if (notifyEmail && mailer) {
-    const lines = items.map((it) => `${it.alert === "down" ? "【掛了】" : "【已恢復】"}${it.name}（${it.note}）`);
-    const subject = items.some((i) => i.alert === "down") ? "網站巡檢：有網站打不開" : "網站巡檢：網站已恢復";
-    const text = `${lines.join("\n")}\n\n時間：${ts}\n這是系統自動寄出的通知。`;
-    for (const to of await contactEmails(db, admins)) await sendMail(mailer, to, subject, text).catch(() => undefined);
+  if (o.email && mailer) {
+    for (const to of await contactEmails(db, admins)) await sendMail(mailer, to, o.subject, `${o.text}\n\n時間：${ts}\n這是系統自動寄出的通知。`).catch(() => undefined);
   }
+}
+
+async function sendAlerts(db: D1Database, mailer: Mailer | undefined, push: boolean, email: boolean, items: AlertItem[], now: Date): Promise<void> {
+  if (!items.length) return;
+  const text = items.map((it) => `${it.alert === "down" ? "【掛了】" : "【已恢復】"}${it.name}（${it.note}）`).join("\n");
+  await notifyAdmins(db, mailer, { push, email, items, subject: items.some((i) => i.alert === "down") ? "網站巡檢：有網站打不開" : "網站巡檢：網站已恢復", text, now });
 }
 
 /** 回傳這次巡檢的網站數（0＝沒到時間或功能關閉）。 */
@@ -82,7 +87,7 @@ export async function runUptime(db: D1Database, mailer: Mailer | undefined, fetc
   if (!due.length) return 0;
   const results = await Promise.all(due.map(async (site) => ({ site, r: await probe(fetcher, site.url) })));
   const ts = taipeiIso(now);
-  const alerts: { name: string; alert: Exclude<Alert, null>; note: string }[] = [];
+  const alerts: AlertItem[] = [];
   const stmts: D1PreparedStatement[] = [];
   for (const { site, r } of results) {
     const prev = states.get(site.url);

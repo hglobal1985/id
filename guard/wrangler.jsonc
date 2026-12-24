@@ -1,0 +1,17 @@
+{
+  // 用量保全（杜杜龍 2026-12-24，ADR 0070）：每 5 分鐘檢查整個寰宇 Cloudflare 帳號的用量。
+  // 沒有公開網址：只由排程執行，以及由會員中心後台（Settings）與各 App（Gate）透過內部入口呼叫。
+  // 帳號編號不寫在這裡（公開程式庫）：部署時由 GitHub 的 CLOUDFLARE_ACCOUNT_ID 帶入 CF_ACCOUNT_ID。
+  // Secret：GUARD_KEY（加密用量金鑰用，部署流程裡隨機產生，沒有人看得到）。
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "hglobal-guard",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["*/5 * * * *"] },
+  // 自己的小資料庫（只有 guard_state 一張表）：保全讀不到任何會員資料，會員中心壞掉也不影響它。
+  "d1_databases": [{ "binding": "DB", "database_name": "hglobal-guard", "database_id": "af0fd24c-a977-4795-9f46-e11b2dc22ec1" }],
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@learn.hglobal1985.com"] }],
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
+}

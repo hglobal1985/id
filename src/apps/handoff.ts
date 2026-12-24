@@ -7,8 +7,8 @@ import type { AppEntry } from "./registry";
  * so the owner can tell at a glance whether the copy an App's AI received is the latest one.
  * Format: YYYY-MM-DD.N (the earlier hand-written transitional copy for app_id learn was 2026-11-10.1).
  */
-export const HANDOFF_VERSION = "2026-12-23.1";
-export const HANDOFF_UPDATED = "2026-12-23 17:57（台灣時間）";
+export const HANDOFF_VERSION = "2026-12-24.1";
+export const HANDOFF_UPDATED = "2026-12-24 16:40（台灣時間）";
 export const HANDOFF_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}\.\d{1,3}$/;
 
 const REPO_RAW = "https://raw.githubusercontent.com/hglobal1985/id/main";
@@ -332,6 +332,15 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "   - 【不要問得太頻繁】每位會員每分鐘最多讀 120 次；同一個畫面要用的資料只問一次、同時有好幾個地方要就共用結果（同一個請求內），清單用批次網址（check-batch、members/lookup）。",
     "   - 【Cloudflare Workers 專用，會員中心這次就是踩到這個】模組最外層的變數只能放「已經讀好的資料」，不可以放還沒完成的 Promise（例如 let inflight = fetch(…) 給其他請求一起等）：發起的那個人一關掉頁面，Cloudflare 就會丟掉那個 Promise，之後同一台上的每個請求都失敗，而且不會自己好。請搜尋自己的程式有沒有這種寫法並改掉。",
     "   - 【不等結果的呼叫】回報串接版本（GET /v1/apps/<app_id>/handoff?integrated=…）這類不等結果的呼叫，要用 ctx.waitUntil() 包住；沒包的話 App 一回應完連線就被切斷，版本回報可能沒有記到，會員中心也會多出「Network connection lost.」的紀錄。",
+    "33. 用量保全與自動暫停（杜杜龍 2026-12-24，2026-12-24.1 新增；放在寰宇 Cloudflare 帳號、而且有背景工作的 App 都要接；放在其他帳號的不用）：",
+    "   - 【這是什麼】獨立的 Worker「hglobal-guard」每 5 分鐘檢查整個帳號的用量，異常就寄信給杜杜龍，必要時要求 App 暫停背景工作。杜杜龍在會員中心後台「用量」頁看得到，按「恢復」就表示同意繼續。",
+    "   - 【怎麼接】在 App 的 wrangler 設定加 services：{ \"binding\": \"GUARD\", \"service\": \"hglobal-guard\", \"entrypoint\": \"Gate\" }。背景工作開始前呼叫 await env.GUARD.paused(\"<App 代號>\")：回 null 就照常做；回 { at, reason } 就先不要做。結果可以在記憶體放 60 秒，不用每一筆都問。長時間的批次，每做一小批再問一次。",
+    "   - 【只能停背景工作】只用在 AI 處理、轉檔、批次、排程、佇列。會員登入、看課程、報名、任何會員正在等的畫面絕對不可以問它，也不可以因為暫停而失敗。",
+    "   - 【暫停時】工作留在原地（排隊中或等待中），不可以刪掉或標成失敗；畫面可以寫「已暫停，等杜杜龍恢復」。佇列要延後再試（至少 5 分鐘一次），不可以一直重試，重試本身也會用掉額度。恢復後自己接著做。",
+    "   - 【問不到時】呼叫失敗就當作沒有暫停、照常做，不可以因為保全壞掉就停工。App 自己原本的上限（例如 AI 每日上限）照舊保留，不可以因為有了保全就拿掉。",
+    "   - 【同一件事只通知一次】App 如果自己也會提醒 Cloudflare 的用量或費用，接上並啟用保全之後要關掉那些提醒（畫面可以保留）。其他廠商（例如影片平台、AI 公司）的費用不在保全範圍，照舊。",
+    "   - 【新的 App 或新的資料庫】告訴會員中心的 AI 登記（App 代號、Worker 名稱、D1 資料庫、有哪些背景工作可以暫停），沒登記的 App 永遠不會被暫停，只會算進整個帳號的用量。",
+    "   - 【省用量的規則，請寫進 App 自己的 CLAUDE.md】(1) 不可以讓 Cloudflare 在杜杜龍不知情時多花錢：會超過免費額度的事預設停下來，要先寫出金額、杜杜龍同意才繼續；(2) 新的資料庫查詢先看 EXPLAIN QUERY PLAN 與實際的 rows_read，不可以整張表掃過；(3) 頁面自動更新至少隔 15 秒，沒在看（切到背景）就停；(4) 容器、瀏覽器這類照時間計費的，做完要馬上關，並確認閒置時真的有關。",
     "",
     "## 四、規則",
     "- 不要自行改用原生 Google 登入或舊的 OIDC（/oauth/authorize）流程；這款 App 不需要也不應持有 client secret。如果現有程式或 Worker 設定裡還有 HGLOBAL_ID_CLIENT_SECRET 之類的機密，改用本指令的登入方式後就不再讀取它，並回報杜杜龍（移除機密需要杜杜龍核准，不要自己刪）。",
@@ -441,7 +450,8 @@ export function buildHandoff(app: AppEntry, origin: string): string {
     "90. 登入一次永久保留（2026-12-20.3，三、31）：(1) 網頁版呼叫中央 /v1/auth/ 開頭的網址都有 credentials: \"include\"；(2) 啟動時沒有登入憑證先 POST /v1/auth/sso/restore，restored:true 就直接登入；(3) 網路錯誤、5xx、429 不當成登出；(4) 登入與 restore 都帶 device_label；(5) 登出後 restore 回 restored:false；(6) 換 Token 回應的 member_id 和本機不同就重新讀會員資料（2026-12-20.2）。實測：登入後把網站的 localStorage 清空再重新整理，應該仍是登入狀態。",
     "91. LINE 登入與 Apple 登入已在正式站開通（2026-12-21.1）：GET /v1/auth/providers 現在回 google、line、apple 三種。App 的登入畫面應該自動出現三個按鈕（不用改版）；請實測每一種都能登入並回到 App，以及「連結登入方式」「解除連結」。上架 App Store 的 App 只要提供其他第三方登入，就必須同時提供 Apple 登入（Apple 審核規定）。",
     "92. 會員中心暫時連不上不等於沒有權限（2026-12-23.1，三、32；所有 App 都要檢查）：(1) 5xx、429、逾時、連線中斷都不當成沒有權限、沒有職務、不符合資格或登出，只有 401／403 與 200 的內容才算；(2) 查詢類會依 Retry-After 自動重問，寫入類不自動重送；(3) 「不知道」不寫進快取；(4) 畫面顯示「暫時連不上，請稍後再試」，不顯示「沒有權限」；(5) 程式最外層的變數沒有放還沒完成的 Promise；(6) 版本回報這類不等結果的呼叫有用 ctx.waitUntil()。測試方法：把會員中心的回應暫時換成 500 與 429，超級管理員的管理按鈕不應該消失，也不應該出現「沒有權限」。",
-    "93. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
+    "93. 用量保全與自動暫停（2026-12-24.1，三、33；寰宇 Cloudflare 帳號裡有背景工作的 App）：(1) 有 GUARD（hglobal-guard 的 Gate）連線，AI、轉檔、批次、排程、佇列開始前都會問 paused(\"<App 代號>\")；(2) 登入、看課程、報名與會員正在等的畫面都沒有問它；(3) 暫停時工作留著不遺失，恢復後自己接著做；(4) 問不到時照常做；(5) App 自己的 Cloudflare 費用提醒已關掉，不重複通知；(6) 省用量的規則已寫進 App 的 CLAUDE.md；(7) 有自動更新的頁面都至少隔 15 秒。測試方法：請會員中心的 AI 暫停一次，確認背景工作停下、會員照常使用，按「恢復」後接著做。",
+    "94. 檢查完回報：每一項是「已符合」或「已補上（PR 連結）」，以及需要杜杜龍處理的事項。更新一律只補差異，不要重做已正常的部分。",
   ];
   return lines.join("\n");
 }

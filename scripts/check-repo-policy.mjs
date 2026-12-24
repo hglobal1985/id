@@ -9,9 +9,9 @@ need(existsSync(".github/workflows/ci.yml"), "CI workflow is missing");
 need(existsSync(".github/workflows/deploy.yml"), "Deploy workflow is missing");
 need(existsSync("openapi/hglobal-id.v1.json"), "openapi/hglobal-id.v1.json is missing");
 
-if (existsSync("wrangler.jsonc")) {
-  const w = readFileSync("wrangler.jsonc", "utf8");
-  need(!/"account_id"/.test(w), "wrangler.jsonc must not contain account_id (public repo)");
+for (const f of ["wrangler.jsonc", "guard/wrangler.jsonc"].filter((x) => existsSync(x))) {
+  const w = readFileSync(f, "utf8");
+  need(!/"account_id"|"CF_ACCOUNT_ID"/.test(w), `${f} must not contain the account id (public repo)`);
 }
 
 // 登入永久維持（杜杜龍 2026-12-15，ADR 0065）：部署不可以把會員登出。從 0064 起，任何 migration 都不可以刪除或作廢登入資料。

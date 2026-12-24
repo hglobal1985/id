@@ -42,7 +42,7 @@ export const ADMIN_JS = String.raw`
   var me = null, pane = el("div"), menuBtns = [], visible = [];
   var TABS = [
     ["", "總覽", overview], ["members.read", "會員", members],
-    ["vocab.manage", "關聯詞", function () { vocab(); }], ["couples.manage", "夫妻名單", function () { couplesTab(); }], ["people.manage", "人名簿", function () { peopleTab(); }], ["layout.manage", "欄位順序", layoutTab], ["social.manage", "社群平台", socialAdmin], ["badges.manage", "獎銜徽章", function () { badgesAdmin(); }], ["apps.operate", "App", apps], ["apps.operate", "系統功能", ecoTab], ["staff.manage", "管理人員", staff], ["", "Passkey", passkeyTab], ["", "權限", permissionsTab], ["audit.read", "稽核", audit]
+    ["vocab.manage", "關聯詞", function () { vocab(); }], ["couples.manage", "夫妻名單", function () { couplesTab(); }], ["people.manage", "人名簿", function () { peopleTab(); }], ["layout.manage", "欄位順序", layoutTab], ["social.manage", "社群平台", socialAdmin], ["badges.manage", "獎銜徽章", function () { badgesAdmin(); }], ["apps.operate", "App", apps], ["apps.operate", "系統功能", ecoTab], ["super", "用量", function () { usageTab(); }, "usage"], ["staff.manage", "管理人員", staff], ["", "Passkey", passkeyTab], ["", "權限", permissionsTab], ["audit.read", "稽核", audit]
   ];
   function tab(i) {
     menuBtns.forEach(function (b, j) { b.className = j === i ? "on" : ""; });
@@ -51,7 +51,8 @@ export const ADMIN_JS = String.raw`
     visible[i][2]();
   }
   // Staff may open the overview without any special permission; every other tab needs its permission.
-  function allowed(t) { return t[0] === "" || me.permissions.indexOf(t[0]) >= 0; }
+  function isSuper() { return me.roles.some(function (x) { return x.role === "super_admin"; }); }
+  function allowed(t) { return t[0] === "" || (t[0] === "super" ? isSuper() : me.permissions.indexOf(t[0]) >= 0); }
   function buildMenu() {
     var menu = document.getElementById("menu"); if (!menu) return;
     menu.textContent = "";
@@ -1031,6 +1032,101 @@ export const ADMIN_JS = String.raw`
     });
   }
 
+  // 用量（ADR 0070）：整個 Cloudflare 帳號多花多少。每 5 分鐘才有新資料，所以畫面不自動更新。
+  function usageTab() {
+    var showAll = false;
+    function num(v) { return v >= 100 ? Math.round(v).toLocaleString("en-US") : String(Math.round(v * 100) / 100); }
+    function ago(t) { var n = Math.max(0, Math.round((Date.now() - t) / 60000)); return n < 1 ? "剛剛檢查" : n < 60 ? n + " 分鐘前檢查" : n < 1440 ? Math.floor(n / 60) + " 小時前檢查" : Math.floor(n / 1440) + " 天前檢查"; }
+    function day(t) { var d = new Date(t); return (d.getUTCMonth() + 1) + "/" + d.getUTCDate(); }
+    function clock(t) { var d = new Date(t); function two(n) { return (n < 10 ? "0" : "") + n; } return (d.getMonth() + 1) + "/" + d.getDate() + " " + two(d.getHours()) + ":" + two(d.getMinutes()); }
+    function over(i) { return i.extra_usd > 0 || i.share >= 1; }
+    function line(i) {
+      var bad = over(i), pct = Math.floor(i.share * 100);
+      var right = i.unknown ? "查不到" : !bad ? (i.share > 0 && pct < 1 ? "不到 1%" : pct + "%") : i.extra_twd >= 1 ? "超過，多 NT$" + i.extra_twd.toLocaleString("en-US") : "剛用完";
+      var bar = el("progress", { "class": "use" + (bad ? " over" : ""), max: "100", "aria-label": i.name + " " + right });
+      bar.value = i.unknown ? 0 : bad ? 100 : Math.max(pct, i.share > 0 ? 1 : 0);
+      var small = i.unknown ? "Cloudflare 沒有給這一項的資料" : i.period + "用了 " + num(i.used) + " " + i.unit + "，免費 " + num(i.included) + " " + i.unit + (bad && i.share < 1 ? "。多的錢是這期前面幾天超過的" : "") + (i.now === null ? "" : "（現在放了 " + num(i.now) + " GB，照每天的大小平均計算）");
+      return el("div", { "class": "use-row" }, [el("div", { "class": "use-head" }, [el("b", { text: i.name }), el("span", { "class": bad ? "use-bad" : "use-ok", text: right })]), bar, el("p", { "class": "help", text: small })]);
+    }
+    function send(method, path, body, box, okText) {
+      say(box, true, "處理中…");
+      api(method, path, body).then(function (r) {
+        if (r.status === 200) { draw(r); HG.toast(okText); return; }
+        if (reauthHandled(r)) { box.textContent = ""; return; }
+        say(box, false, errText(r));
+      });
+    }
+    function settings(b) {
+      var box = m(), dayBox = m(), nowDay = b.cycle_day;
+      var key = el("input", { type: "text", "class": "secret", autocomplete: "off", autocapitalize: "off", spellcheck: "false", maxlength: 400, placeholder: "貼上用量金鑰", "aria-label": "用量金鑰" });
+      var days = []; for (var i = 1; i <= 31; i++) days.push({ value: String(i), label: "每月 " + i + " 日" });
+      var steps = [
+        "按下面的「打開 Cloudflare 金鑰頁」。如果它問要用哪一個帳號，選寰宇的" + (b.account_name ? "（" + b.account_name + "）" : "") + "。",
+        "按「Create token（建立）」，名稱填「用量保全」，選「Start from scratch（從頭開始）」，範圍選「Entire Account（整個帳號）」。",
+        "在權限清單找到「Account Analytics（帳戶分析）」，只勾「Read（讀取）」。其他都不要勾。",
+        "期限「Token expiration」選「No expiration（不過期）」。",
+        "按「Review token」→「Create token」，複製那一串 cfat_ 開頭的文字（只會顯示一次）。",
+        "回到這裡貼上，按「試查並儲存」。"
+      ];
+      return card("設定", [
+        el("label", { text: b.ready ? "更換用量金鑰" : "用量金鑰" }), key,
+        el("p", { "class": "help", text: "會先試查一次，確定能用才加密存起來；存好之後誰都看不到原本的內容。" }),
+        el("div", { "class": "actions" }, [el("button", { type: "button", "class": "btn-save", text: "試查並儲存", onclick: function () {
+          if (!key.value.trim()) { say(box, false, "請先貼上金鑰"); return; }
+          send("PUT", "/v1/admin/usage/key", { key: key.value.trim() }, box, "已儲存，開始檢查");
+        } })]), box,
+        el("details", { "class": "fold", open: !b.ready }, [el("summary", { text: "怎麼拿到用量金鑰" }), el("ol", { "class": "use-steps" }, steps.map(function (t) { return el("li", { text: t }); })), el("a", { "class": "button", href: "https://dash.cloudflare.com/?to=/:account/api-tokens", target: "_blank", rel: "noopener noreferrer", text: "打開 Cloudflare 金鑰頁" })]),
+        el("hr", { "class": "part" }),
+        el("label", { text: "帳單從每月幾號開始" }),
+        HG.dropdown({ options: days, value: String(b.cycle_day), block: true, searchable: false, onchange: function (v) { if (Number(v) !== nowDay) { nowDay = Number(v); send("PUT", "/v1/admin/usage/cycle-day", { day: nowDay }, dayBox, "已儲存"); } } }).el,
+        el("p", { "class": "help", text: "免費額度從這一天重新計算。Cloudflare 後台「管理帳戶 → 帳單」看得到日期。" }), dayBox,
+        b.notify_email ? el("p", { "class": "help", text: "通知寄到：" + b.notify_email }) : null
+      ]);
+    }
+    function draw(r) {
+      pane.textContent = "";
+      if (r.status !== 200) { pane.appendChild(card("用量", [el("p", { "class": "msg bad", text: errText(r) })])); return; }
+      var b = r.body, late = b.ready && Date.now() - b.checked_at > 3600000, stopped = b.apps.filter(function (a) { return a.paused; });
+      pane.appendChild(el("h1", { text: "用量" }));
+      pane.appendChild(el("p", { "class": "help", text: "Cloudflare 帳號：寰宇" + (b.account_name ? "（" + b.account_name + "）" : "") }));
+      if (!b.ready) {
+        pane.appendChild(el("div", { "class": "banner", text: "用量保全還沒啟用。貼上用量金鑰之後，就會每 5 分鐘自動檢查。" }));
+        pane.appendChild(settings(b)); return;
+      }
+      stopped.forEach(function (a) {
+        var box = m();
+        pane.appendChild(el("div", { "class": "banner danger" }, [
+          el("b", { text: a.connected ? "「" + a.name + "」的背景工作已暫停" : "已要求暫停「" + a.name + "」，但它還沒接上自動暫停，現在停不下來，請找 Claude 處理" }),
+          el("p", { text: "原因：" + a.paused.reason + "。（" + clock(a.paused.at) + "）" }),
+          el("p", { text: "會員登入、看課程不受影響。按「恢復」就表示同意繼續使用。" }),
+          el("button", { type: "button", "class": "primary", text: "恢復", onclick: function () { send("POST", "/v1/admin/usage/resume", { app: a.id }, box, "已恢復"); } }), box
+        ]));
+      });
+      if (b.problem) pane.appendChild(el("div", { "class": "banner danger", text: b.problem === "key" ? "Cloudflare 不接受用量金鑰了，請在下面換一把。下面是最後一次查到的數字。" : "最近一次查不到用量，5 分鐘後會再試。下面是最後一次查到的數字。" }));
+      pane.appendChild(el("section", { "class": "card" }, [
+        el("h2", { text: "這期月費以外的費用（估計）" }),
+        el("p", { "class": "use-total" + (b.extra_usd >= 0.005 ? " use-bad" : " use-ok"), text: b.extra_text }),
+        b.where ? el("p", { text: "主要是 " + b.where }) : null,
+        el("p", { "class": "help", text: day(b.cycle_start) + " ～ " + day(b.cycle_end - 86400000) + "，月費 US$" + b.plan_usd + " 另計" }),
+        el("div", { "class": "chips" }, [
+          el("span", { "class": "chip" + (late ? " use-chip-bad" : ""), text: ago(b.checked_at) }),
+          el("span", { "class": "chip" + (stopped.length || late || b.problem ? " use-chip-bad" : ""), text: stopped.length ? "已暫停" : late ? "超過一小時沒檢查" : b.problem ? "查不到用量" : "正常" })
+        ])
+      ]));
+      var list = b.items.slice().sort(function (x, y) { return (over(y) ? 1 : 0) - (over(x) ? 1 : 0) || y.extra_usd - x.extra_usd || y.share - x.share; });
+      var all = el("details", { "class": "fold", open: showAll }, [el("summary", { text: "全部項目（另外 " + (list.length - 5) + " 項）" })].concat(list.slice(5).map(line)));
+      all.addEventListener("toggle", function () { showAll = all.open; });
+      pane.appendChild(card("用得最多的 5 項", [
+        el("p", { "class": "help use-legend" }, [el("i", { "class": "use-dot" }), el("span", { text: "綠色：還在免費額度內，不用多付錢" }), el("i", { "class": "use-dot over" }), el("span", { text: "紅色：超過免費額度，會另外收費" })])
+      ].concat(list.slice(0, 5).map(line), [all, el("p", { "class": "help", text: "AI 運算每天早上 8 點重新計算額度，其他項目每期重新計算。沒有算進去的：紀錄檔（Cloudflare 沒有開放查詢）、即時縮圖（免費方案，超過只會停用、不收費）。金額是照官方價目估計，實際以 Cloudflare 帳單為準。" })])));
+      pane.appendChild(card("自動暫停", [el("p", { "class": "help", text: "用量異常時，只會暫停背景工作（AI 處理、轉檔、批次、排程）。會員登入、看課程絕對不會暫停。" })].concat(b.apps.map(function (a) {
+        return el("div", { "class": "row-head" }, [el("strong", { text: a.name }), el("span", { "class": a.paused || !a.connected ? "use-bad" : "use-ok", text: a.paused ? "已暫停" : a.connected ? "運作中" : "還沒接上自動暫停" })]);
+      }))));
+      pane.appendChild(settings(b));
+    }
+    api("GET", "/v1/admin/usage").then(draw);
+  }
+
   function passkeyTab() {
     var box = m();
     function load() {
@@ -1350,7 +1446,10 @@ export const ADMIN_JS = String.raw`
     root.appendChild(pane);
     api("GET", "/v1/amway/field-definitions").then(function (d) {
       ((d.body && d.body.fields) || []).forEach(function (f) { labels[f.key] = {}; (f.options || []).forEach(function (o) { labels[f.key][o.value] = o.label; }); });
-      tab(0);
+      // A link from an email can open one tab directly (/admin#usage).
+      var want = 0;
+      visible.forEach(function (t, i) { if (t[3] && "#" + t[3] === location.hash) want = i; });
+      tab(want);
     });
   });
 })();

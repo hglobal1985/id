@@ -42,6 +42,8 @@
       "workers_dev": false,
       // 網站巡檢的 Email 通知（杜杜龍 2026-11-27）：寄件人借用行動大學已開通的網域，不需金鑰；測試環境不巡檢也不寄信。
       "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@learn.hglobal1985.com"] }],
+      // 用量保全（ADR 0070）：後台「用量」頁透過這個內部入口讀寫設定。會員中心不接 Gate，所以登入永遠不會被暫停。
+      "services": [{ "binding": "GUARD", "service": "hglobal-guard", "entrypoint": "Settings" }],
       // Production database created 2026-11-10 (APAC) with the owner's approval.
       "d1_databases": [
         { "binding": "DB", "database_name": "hglobal-id", "database_id": "c0c3f5bf-5641-4d08-b170-4243c76cc72e", "migrations_dir": "migrations" }

@@ -1,4 +1,12 @@
 import type { Grant, Role } from "./admin/roles";
+/** 用量保全（guard/，Worker hglobal-guard 的 Settings 入口）。會員中心只讀寫設定，不會問「能不能繼續」：登入不受暫停影響。 */
+export interface GuardService {
+  overview(): Promise<object>;
+  health(): Promise<{ ready: boolean; checked_at: number }>;
+  saveKey(input: { key: string; email: string }): Promise<string>;
+  resume(app: string): Promise<boolean>;
+  setCycleDay(day: number): Promise<void>;
+}
 /** Worker bindings. Secrets are set by the owner with `wrangler secret put`; never commit values. */
 export interface Env {
   /** Central member database (D1). Bound per environment in wrangler.jsonc. */
@@ -30,6 +38,8 @@ export interface Env {
   /** Cloudflare Email Service 的寄信綁定（send_email）。沒綁定就不寄 Email（站內通知照常）。 */
   EMAIL?: { send(msg: { from: { email: string; name: string }; to: string; subject: string; text: string }): Promise<unknown> };
   EMAIL_FROM?: string;
+  /** 用量保全的內部入口（只有正式站有；測試站沒有就顯示「沒有用量保全」）。 */
+  GUARD?: GuardService;
   /** Rate Limiting bindings (wrangler.jsonc `ratelimits`). */
   RL_READ?: { limit(o: { key: string }): Promise<{ success: boolean }> };
   RL_WRITE?: { limit(o: { key: string }): Promise<{ success: boolean }> };
