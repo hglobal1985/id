@@ -64,12 +64,27 @@ export async function resolveApp(c: C, deps: Deps, appId: unknown): Promise<AppE
   return app.status === "active" ? app : "unavailable";
 }
 
-/** Sign-in endpoints have no member yet, so they are limited per client address. */
-export async function limited(c: C): Promise<Response | null> {
+/**
+ * 登入類端點的次數上限（這時還不知道是哪位會員）。同一個會場 Wi-Fi、同一家電信的人對外是同一個位址，所以位址的上限很寬
+ * （RL_AUTH：每分鐘 1200 次，只擋有人整批亂打）；帶著登入憑證來的，另外照「那一個登入」算（每分鐘 30 次），
+ * 一台壞掉一直重試的裝置只會擋到自己，不會害同一個 Wi-Fi 的其他人不能登入（ADR 0071）。
+ */
+export async function limited(c: C, credential?: string): Promise<Response | null> {
   const ip = c.req.header("cf-connecting-ip") ?? "unknown";
-  if (await allowed(c.env.RL_WRITE, `auth:${ip}`)) return null;
+  // 憑證是「編號.密碼」：只拿前面的編號來計數，密碼不離開這裡。
+  const own = credential?.split(".", 1)[0]?.slice(0, 64);
+  if ((await allowed(c.env.RL_AUTH, `auth:${ip}`)) && (!own || (await allowed(c.env.RL_WRITE, `auth-own:${own}`)))) return null;
+  return tooMany(c);
+}
+
+const tooMany = (c: C): Response => {
   c.header("retry-after", "60");
   return c.json(errorBody("rate_limited", "Too many requests", c.get("requestId"), { retry_after: 60 }), 429);
+};
+
+/** 驗證沒過的登入：同一個位址每分鐘最多記 30 次，超過就直接擋、不再寫稽核，免得有人整批亂試把資料庫寫滿。正常登入不會算進來。 */
+async function limitedFailures(c: C): Promise<Response | null> {
+  return (await allowed(c.env.RL_WRITE, `auth-bad:${c.req.header("cf-connecting-ip") ?? "unknown"}`)) ? null : tooMany(c);
 }
 
 export async function tokenPair(env: Env, deps: Deps, issuer: string, session: AppSessionRow, refreshToken: string) {
@@ -292,6 +307,8 @@ export function registerAppAuthRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
       identity = await verifyGoogleIdToken({ ...deps, now: () => now }, body.id_token, [relayClient, ...a.auth.google_audiences]);
     } catch (e) {
       if (!(e instanceof GoogleSignInError)) throw e;
+      const tooManyBad = await limitedFailures(c);
+      if (tooManyBad) return tooManyBad as never;
       await writeAudit(c.env.DB, { actorType: "app", action: "app.login", appId: a.app_id, result: "denied", requestId, detail: { reason: "id_token" } }, now);
       // One answer for every failed check, so nothing reveals which check failed.
       return fail(c, 401, "invalid_token", "Sign-in could not be verified");
@@ -326,6 +343,8 @@ export function registerAppAuthRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
       if (a === "unavailable") return fail(c, 403, "app_unavailable", "This app is not available");
       if (!enabledProviders(c.env).includes(provider)) return fail(c, 503, "server_error", "Sign-in is not configured");
       const denied = async () => {
+        const tooManyBad = await limitedFailures(c);
+        if (tooManyBad) return tooManyBad as never;
         await writeAudit(c.env.DB, { actorType: "app", action: "app.login", appId: a.app_id, result: "denied", requestId, detail: { reason: "id_token", provider } }, now);
         return fail(c, 401, "invalid_token", "Sign-in could not be verified");
       };
@@ -365,7 +384,7 @@ export function registerAppAuthRoutes(app: OpenAPIHono<AppBindings>, deps: Deps)
   }
 
   app.openapi(refreshRoute, async (c) => {
-    const busy = await limited(c);
+    const busy = await limited(c, c.req.valid("json").refresh_token);
     if (busy) return busy as never;
     c.header("cache-control", "no-store");
     const r = await rotateAppRefresh(c.env.DB, c.req.valid("json").refresh_token, c.get("requestId"), deps.now());

@@ -45,7 +45,7 @@
 - **改會員編號一律走 `replaceNumbersStatements`**（`src/db/member-numbers.ts`，ADR 0043）：它會把改之前的公開網址代碼記進 `public_code_history`，舊網址才永久找得到同一位會員。不可另外直接寫 `member_numbers`；這張歷史表等同會員編號資料（不寫日誌、不寫稽核內容、後台不顯示）。
 - 資格查詢與內容權限一律 fail closed：查不到、逾時、錯誤都拒絕。
 - App 一律登記在資料庫（後台新增，ADR 0011），不寫進程式碼；App 不持有任何密碼或 client secret。改了 `src/apps/handoff.ts` 的串接指令文字，必須同時更新版本號、更新時間與測試中的摘要。
-- 新資料表必須加入 `test/tables.json`；migration 檔名 `NNNN_說明.sql`，編號連續。
+- 新資料表必須加入 `test/tables.json`，並在 `src/platform/backup.ts` 決定要「備份」還是「不備份＋原因」（新增欄位也一樣，測試會擋；ADR 0071）；migration 檔名 `NNNN_說明.sql`，編號連續。
 - 新的資料規則寫在不依賴框架的模組並附單元測試。
 - 輸入一律在後端驗證（長度、格式）；所有會顯示會員輸入的地方都要防 XSS。
 - 快取（資格等）只能放記憶體或短時效快取服務，不寫入一般資料表。

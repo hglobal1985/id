@@ -559,10 +559,9 @@ export const ME_JS = String.raw`
         if (dups.length) {
           dups.forEach(function (c) {
             cands.appendChild(el("div", { class: "banner" }, [
-              el("div", { class: "hero" }, [HG.bubble("md", c.avatar_url, c.display_name), el("p", { text: "此編號與「" + (c.display_name || "一位會員") + "」" + (c.rank ? "（" + c.rank + "）" : "") + "相同。是否與此會員綁定為夫妻？" })]),
-              el("button", { type: "button", class: "primary", text: "綁定為夫妻", onclick: function () { api("POST", "/v1/me/spouse", { candidate_id: c.candidate_id }).then(function (b) { if (b.status === 200) load(); else HG.toast(errText(b)); }); } })]));
+              el("div", { class: "hero" }, [HG.bubble("md", c.avatar_url, c.display_name), el("p", { text: "此編號與「" + (c.display_name || "一位會員") + "」相同。如果兩位是夫妻，請聯絡管理員登記；如果不是，請確認編號有沒有打錯。" })])]));
           });
-          r.stay = true; // the member must see the spouse-binding question before leaving the page
+          r.stay = true; // the member must see this before leaving the page（自己綁定夫妻先關閉，ADR 0071）
         }
         return r;
       });

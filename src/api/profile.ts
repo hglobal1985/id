@@ -162,7 +162,7 @@ const putFieldRoute = createRoute({
               duplicate_candidates: z
                 .array(
                   z.object({
-                    candidate_id: z.string().openapi({ description: "Opaque, valid 1 hour; pass to POST /v1/me/spouse" }),
+                    candidate_id: z.string().openapi({ description: "Opaque, valid 1 hour (was for POST /v1/me/spouse, closed since 2026-12-25)" }),
                     display_name: z.string().nullable(),
                     avatar_url: z.string().nullable(),
                     rank: z.string().nullable(),
@@ -170,7 +170,7 @@ const putFieldRoute = createRoute({
                   }),
                 )
                 .optional()
-                .openapi({ description: "member_number only: other members with the same number (ask whether to bind as spouses)" }),
+                .openapi({ description: "member_number only: other members with the same number. Tell the member; couples are registered by an administrator (no self-service binding since 2026-12-25)" }),
             })
             .openapi("ProfileFieldWrite")) },
     ...errors,

@@ -40,9 +40,13 @@ export interface Env {
   EMAIL_FROM?: string;
   /** 用量保全的內部入口（只有正式站有；測試站沒有就顯示「沒有用量保全」）。 */
   GUARD?: GuardService;
+  /** 會員自己綁定夫妻的開關：只有 "on" 才開放。正式站與測試站都沒有設定＝關閉（ADR 0071）；目前只有自動測試會打開。 */
+  SPOUSE_SELF_BINDING?: string;
   /** Rate Limiting bindings (wrangler.jsonc `ratelimits`). */
   RL_READ?: { limit(o: { key: string }): Promise<{ success: boolean }> };
   RL_WRITE?: { limit(o: { key: string }): Promise<{ success: boolean }> };
+  /** 登入類端點，照連線位址算的寬上限（ADR 0071）。 */
+  RL_AUTH?: { limit(o: { key: string }): Promise<{ success: boolean }> };
 }
 
 export interface AuthContext {

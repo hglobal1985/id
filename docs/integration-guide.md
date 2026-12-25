@@ -368,7 +368,7 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - 寫入轉換在中央：`writeAmwayField`、`staffAdjust`、`PUT /v1/me/amway/fields/*`、`PUT /v1/eligibility/members/{id}/profile` 都經過 `coupleValue`。
 - `field-definitions` 三個欄位多 `couple_mode`（force／optional）；`GET /v1/vocab/suggestions` 加 `couple=force|optional`（預設 optional）。
 - 管理：`GET|POST /v1/eligibility/assist/couples`、`PATCH|DELETE /v1/eligibility/assist/couples/{couple_id}`（超級管理員）；`DELETE` member_number 的那種＝解除夫妻綁定。讀取：`GET /v1/couples/resolve?name=`（服務 Token）。
-- 綁定夫妻（POST /v1/me/spouse）時自動加入名單；之前綁定的由排程（每 5 分鐘）與管理清單開啟時補建。display 改變時自動改寫會員存的舊 display，送 member.profile_changed。
+- 綁定夫妻（POST /v1/me/spouse，2026-12-25 起先關閉，見 6.73）時自動加入名單；之前綁定的由排程（每 5 分鐘）與管理清單開啟時補建。display 改變時自動改寫會員存的舊 display，送 member.profile_changed。
 - 檢查清單第 69 項（回報改為第 70 項）。
 
 ## 6.47 夫妻獎銜同步（2026-12-11.3，有獎銜欄位的 App，ADR 0055）
@@ -516,3 +516,10 @@ App 自己的管理頁（只給超級管理員）呼叫 `GET /v1/apps/{app_id}/h
 - App 接法：`services: [{ "binding": "GUARD", "service": "hglobal-guard", "entrypoint": "Gate" }]`，背景工作開始前 `await env.GUARD.paused("<App 代號>")`：`null` 照常、`{ at, reason }` 先不做。記憶體可放 60 秒；問不到就照常做。
 - 只能用在背景工作（AI、轉檔、批次、排程、佇列）；登入、看課程、報名絕對不可以受影響。工作留著不遺失，恢復後接著做。
 - 新的 App、資料庫要登記在 `guard/src/apps.ts`。設計與判斷規則見 ADR 0070、`guard/README.md`。
+
+## 6.73 四件急件（2026-12-25.1，ADR 0071）
+- **會員自己綁定夫妻先關閉**：`POST /v1/me/spouse` 一律 403 `spouse_binding_closed`；`PATCH` 不能改成共用。夫妻一律由超級管理員在夫妻名單登記，等改成雙方同意才成立再開放。讀取與解除不變。
+- **登入類的次數上限**：照每一個登入每分鐘 30 次；同一個對外位址合計每分鐘 1200 次。會場大家用同一個 Wi-Fi 不會再互相擋到。App 收到 429 照舊稍後再試，不可以當成登出。
+- **從 App 打開會員中心後台**：金鑰這類危險操作要用 passkey 確認，不會因為剛從 App 打開就放行。
+- **會員中心自己的每週備份**補齊全部永久資料（含安麗資料、審核、人名簿、夫妻名單）；App 自己的備份規則不變，仍然不可以有安麗資料。
+- App 要做的事：檢查清單第 94 項。

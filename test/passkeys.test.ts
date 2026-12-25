@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { createApp } from "../src/app";
 import { createTestD1, type TestD1 } from "./helpers/d1.mjs";
 import { createSession, upsertMemberByGoogle } from "../src/db/identity";
+import { createAppSession } from "../src/db/apps";
+import { createSsoCode, liveSso, startSso } from "../src/db/sso";
 import { base64url } from "../src/lib/crypto";
 import type { Env } from "../src/env";
 
@@ -125,5 +127,56 @@ describe("passkey replaces the re-sign-in for dangerous admin operations", () =>
   it("only staff can use passkey routes; a non-staff member gets 403", async () => {
     const m = await person("m");
     expect((await req(m, "GET", "/v1/admin/passkeys")).status).toBe(403);
+  });
+});
+
+describe("從 App 打開會員中心，不等於剛剛登入（ADR 0071）", () => {
+  /** App 裡早就登入的人按「打開會員中心」：共用登入 → 一次性代碼 → 會員中心的登入。 */
+  async function openedFromApp(memberId: string): Promise<P> {
+    const { session } = await createAppSession(db, { memberId, appId: "learn", scope: "openid", deviceLabel: null, requestId: "r", method: "google" }, now);
+    const token = await startSso(db, { memberId, sessionId: session.id, appId: "learn", previous: null, requestId: "r" }, now);
+    const sso = await liveSso(db, token, "token", now);
+    const c = await createSsoCode(db, { kind: "adopt", ssoId: sso?.id as string }, now);
+    const r = await app.request("/auth/sso/adopt?" + new URLSearchParams({ c, app_id: "learn", return: `${ISSUER}/my/edit` }).toString(), {}, env);
+    expect(r.headers.get("location")).toBe("/my/edit");
+    return { id: memberId, cookie: /__Host-hgid_session=([^;]+)/.exec(r.headers.get("set-cookie") as string)?.[1] as string };
+  }
+  const code = async (r: Response) => ((await r.json()) as { error: { code: string } }).error.code;
+
+  it("看後台照常；金鑰與登記新的 passkey 要先用 passkey 確認；確認後就可以", async () => {
+    const sa = await person("sa", ["super_admin"]);
+    const a = await authenticator();
+    expect((await addPasskey(sa, a)).status).toBe(200);
+    const viaApp = await openedFromApp(sa.id);
+    expect((await req(viaApp, "GET", "/v1/admin/me")).status).toBe(200);
+    expect((await req(viaApp, "GET", "/v1/me/profile")).status).toBe(200);
+    const blocked = await bridge(viaApp);
+    expect(blocked.status).toBe(401);
+    expect(await code(blocked)).toBe("passkey_required");
+    const more = await req(viaApp, "POST", "/v1/admin/passkeys/register/options");
+    expect(more.status).toBe(401);
+    expect(await code(more)).toBe("passkey_required");
+    expect((await confirmWith(viaApp, a)).status).toBe(200);
+    expect((await bridge(viaApp)).status).toBe(200);
+  });
+
+  it("再打開一次也一樣，不會因此變成剛登入；登入本身永遠有效", async () => {
+    const sa = await person("sa", ["super_admin"]);
+    expect((await addPasskey(sa, await authenticator())).status).toBe(200);
+    await openedFromApp(sa.id);
+    const again = await openedFromApp(sa.id);
+    expect(await code(await bridge(again))).toBe("passkey_required");
+    now = new Date(now.getTime() + 3 * 365 * 86400_000);
+    expect((await req(again, "GET", "/v1/me/profile")).status).toBe(200);
+  });
+
+  it("還沒有 passkey 的管理員：引導建立，不會卡住", async () => {
+    const sa = await person("sa", ["super_admin"]);
+    const viaApp = await openedFromApp(sa.id);
+    expect(await code(await bridge(viaApp))).toBe("passkey_setup_required");
+    const a = await authenticator();
+    expect((await addPasskey(viaApp, a)).status).toBe(200);
+    expect((await confirmWith(viaApp, a)).status).toBe(200);
+    expect((await bridge(viaApp)).status).toBe(200);
   });
 });

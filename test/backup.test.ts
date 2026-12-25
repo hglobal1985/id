@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { BACKUP_TABLES, backupsToDelete, isBackupDue, restoreReadme } from "../src/platform/backup";
+import { BACKUP_SKIPPED_COLUMNS, BACKUP_TABLES, NOT_BACKED_UP, backupsToDelete, isBackupDue, restoreReadme } from "../src/platform/backup";
 import { runWeeklyBackup } from "../src/jobs/backup";
 import { saveEcoSettings } from "../src/db/eco-features";
 import { ECO_CATALOG } from "../src/platform/eco-features";
@@ -22,6 +22,9 @@ function bucket(failPut = false) {
   return b as typeof b & R2Bucket;
 }
 
+const columnsOf = (db: ReturnType<typeof createTestD1>, table: string) =>
+  db.raw.prepare(`SELECT name, type, pk FROM pragma_table_info('${table}')`).all() as { name: string; type: string; pk: number }[];
+
 describe("每週備份：規則", () => {
   it("只在設定的星期、台北 03:00～03:04 才到備份時間", () => {
     // 2026-11-29 是星期日；台北 03:02 = 11-28 UTC 19:02
@@ -30,13 +33,27 @@ describe("每週備份：規則", () => {
     expect(isBackupDue(1, new Date("2026-11-28T19:02:00Z"))).toBe(false);
   });
 
-  it("備份範圍不含 Amway、登入暫存、密碼雜湊與圖檔；每張表都真的存在", () => {
-    const names = Object.keys(BACKUP_TABLES);
-    for (const n of names) expect(tables).toContain(n);
-    // public_code_history 是「舊的公開網址代碼」（等同會員編號資料，要跟著 member_numbers 一起備份），不是登入用的一次性代碼。
-    for (const t of names.filter((n) => n !== "public_code_history")) expect(t).not.toMatch(/amway|token|nonce|session|login|credential|webhook|code|sso/);
-    for (const cols of Object.values(BACKUP_TABLES)) for (const c of cols) expect(c).not.toMatch(/hash|secret|token|icon_data|^data$|amway/);
-    expect(BACKUP_TABLES.members).not.toContain("amway_enabled");
+  // 新增資料表或欄位時，這裡會提醒要決定「備份」還是「不備份＋原因」（ADR 0071：以前漏了 35 張表，照備份還原會員資格會全部不見）。
+  it("每一張資料表都明確決定要不要備份，不可以漏、也不可以重複", () => {
+    const yes = Object.keys(BACKUP_TABLES), no = Object.keys(NOT_BACKED_UP);
+    expect([...yes, ...no].sort()).toEqual([...tables].sort());
+    for (const why of Object.values(NOT_BACKED_UP)) expect(why.length).toBeGreaterThan(5);
+  });
+
+  it("有備份的表，每一個欄位也都明確決定", () => {
+    const db = createTestD1();
+    for (const [t, cols] of Object.entries(BACKUP_TABLES)) {
+      const real = columnsOf(db, t).map((c) => c.name);
+      expect([...cols, ...Object.keys(BACKUP_SKIPPED_COLUMNS[t] ?? {})].sort(), t).toEqual([...real].sort());
+    }
+    for (const t of Object.keys(BACKUP_SKIPPED_COLUMNS)) expect(Object.keys(BACKUP_TABLES)).toContain(t);
+  });
+
+  it("會員資格靠的資料都在備份裡；登入暫存、密碼雜湊與圖檔都不在", () => {
+    for (const t of ["amway_field_values", "amway_review_requests", "amway_options", "people", "couples", "passkeys", "member_identities"]) expect(Object.keys(BACKUP_TABLES)).toContain(t);
+    expect(BACKUP_TABLES.members).toContain("amway_enabled");
+    for (const t of Object.keys(BACKUP_TABLES)) expect(t).not.toMatch(/token|nonce|session|transfer|credential|challenge|sso/);
+    for (const cols of Object.values(BACKUP_TABLES)) for (const c of cols) expect(c).not.toMatch(/hash|^token$|icon_data|^data$/);
   });
 
   it("只留最近 keep 份，日期格式不對的資料夾不動", () => {
@@ -49,6 +66,8 @@ describe("每週備份：規則", () => {
     const t = restoreReadme("2026-11-29");
     expect(t).toContain("杜杜龍");
     expect(t).toContain("staging");
+    expect(t).toContain("ON CONFLICT");
+    expect(t).toContain("不可以用 INSERT OR REPLACE");
   });
 });
 
@@ -62,7 +81,7 @@ describe("每週備份：工作", () => {
     return db;
   }
 
-  it("到時間就備份：寫資料檔、說明與 manifest，不含 Amway 與登入資料；同一天只做一次", async () => {
+  it("到時間就備份：寫資料檔、說明與 manifest，有會員資格、沒有登入資料；同一天只做一次", async () => {
     const db = setup();
     const b = bucket();
     expect(await runWeeklyBackup(db, b, sun)).toBeGreaterThan(0);
@@ -72,8 +91,8 @@ describe("每週備份：工作", () => {
     const all = [...b.store.values()].join("\n");
     expect(all).toContain("g1");
     expect(all).not.toContain("SECRETHASH");
-    expect(all).not.toContain("AMWAYVALUE");
-    expect(all).not.toContain("amway_enabled");
+    expect(all).toContain('"amway_enabled":1');
+    expect(all).toContain('"field_key":"rank","value":"\\"gold\\""');
     const manifest = JSON.parse(b.store.get("backups/2026-11-29/manifest.json") ?? "{}");
     expect(manifest.tables.members.rows).toBe(1);
     expect(await runWeeklyBackup(db, b, new Date(sun.getTime() + 60_000))).toBe(0);
@@ -108,5 +127,82 @@ describe("每週備份：工作", () => {
     expect(db.raw.prepare("SELECT last_status FROM eco_feature_apps WHERE feature_key = 'weekly_backup'").get()).toEqual({ last_status: "fail" });
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'eco.backup_failed'").get()).toEqual({ n: 1 });
     expect(b.store.size).toBe(0);
+  });
+});
+
+describe("每週備份：真的還原得回來", () => {
+  const sun = new Date("2026-11-28T19:02:00Z");
+  type D = ReturnType<typeof createTestD1>;
+  type Row = Record<string, unknown>;
+
+  /** 每一張表都放一列假資料（全部欄位都填），被引用的欄位填同一個值。 */
+  function seedEverything(db: D) {
+    db.raw.exec("PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON;");
+    const value = (table: string, col: { name: string; type: string }): string | number | Uint8Array => {
+      const fk = (db.raw.prepare(`SELECT "table" AS t, "from" AS f, "to" AS c FROM pragma_foreign_key_list('${table}')`).all() as { t: string; f: string; c: string | null }[]).find((x) => x.f === col.name);
+      if (fk) return value(fk.t, columnsOf(db, fk.t).find((c) => (fk.c ? c.name === fk.c : c.pk === 1)) as { name: string; type: string });
+      if (/BLOB/i.test(col.type)) return new Uint8Array([7, 7]);
+      if (/INT|REAL|NUM/i.test(col.type)) return 1;
+      return `假資料-${table}-${col.name}`;
+    };
+    for (const t of tables) {
+      const cols = columnsOf(db, t);
+      db.raw.prepare(`INSERT INTO ${t} (${cols.map((c) => `"${c.name}"`).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...cols.map((c) => value(t, c)));
+    }
+    db.raw.exec("PRAGMA foreign_keys = ON;");
+  }
+
+  /** 完全照 README.txt 的步驟還原。 */
+  function restore(db: D, store: Map<string, string>) {
+    db.raw.exec("PRAGMA foreign_keys = ON; PRAGMA ignore_check_constraints = ON;");
+    const dir = "backups/2026-11-29/";
+    const manifest = JSON.parse(store.get(`${dir}manifest.json`) as string) as { tables: Record<string, { rows: number; files: string[] }> };
+    for (const [t, m] of Object.entries(manifest.tables)) {
+      const pk = columnsOf(db, t).filter((c) => c.pk).map((c) => c.name);
+      let rows = 0;
+      for (const f of m.files) {
+        for (const line of (store.get(dir + f) as string).split("\n").filter(Boolean)) {
+          const row = JSON.parse(line) as Row;
+          const cols = Object.keys(row);
+          const extra = t === "member_avatars" ? { col: ", data", val: ", X''" } : { col: "", val: "" };
+          const set = cols.filter((c) => !pk.includes(c)).map((c) => `"${c}" = excluded."${c}"`).join(", ");
+          db.raw
+            .prepare(`INSERT INTO ${t} (${cols.map((c) => `"${c}"`).join(", ")}${extra.col}) VALUES (${cols.map(() => "?").join(", ")}${extra.val}) ON CONFLICT (${pk.join(", ")}) DO ${set ? `UPDATE SET ${set}` : "NOTHING"}`)
+            .run(...(cols.map((c) => row[c]) as (string | number | null)[]));
+          rows++;
+        }
+      }
+      expect(rows, t).toBe(m.rows);
+    }
+  }
+  const rowsOf = (db: D, t: string, cols: readonly string[]) => db.raw.prepare(`SELECT ${cols.map((c) => `"${c}"`).join(", ")} FROM ${t}`).all().map((r) => JSON.stringify({ ...(r as Row) })).sort();
+
+  it("還原到全新的資料庫：每一張表、每一個欄位都一樣", async () => {
+    const src = createTestD1();
+    seedEverything(src);
+    const b = bucket();
+    expect(await runWeeklyBackup(src, b, sun)).toBeGreaterThan(Object.keys(BACKUP_TABLES).length);
+    const dst = createTestD1();
+    restore(dst, b.store);
+    for (const [t, cols] of Object.entries(BACKUP_TABLES)) {
+      const before = rowsOf(src, t, cols);
+      expect(before.length, t).toBeGreaterThan(0);
+      if (t === "eco_feature_apps") continue; // 備份完成後，來源那邊又記了一筆「最近結果」
+      expect(rowsOf(dst, t, cols), t).toEqual(expect.arrayContaining(before));
+    }
+  });
+
+  it("直接蓋回原本的資料庫：改壞的救回來，備份裡沒有的欄位不會被清掉", async () => {
+    const db = createTestD1();
+    seedEverything(db);
+    const b = bucket();
+    await runWeeklyBackup(db, b, sun);
+    const me = "假資料-members-id";
+    db.raw.prepare("UPDATE members SET amway_enabled = 0, own_numbers = NULL").run();
+    db.raw.prepare("DELETE FROM amway_field_values").run();
+    restore(db, b.store);
+    expect(db.raw.prepare("SELECT amway_enabled, own_numbers FROM members WHERE id = ?").get(me)).toEqual({ amway_enabled: 1, own_numbers: "假資料-members-own_numbers" });
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM amway_field_values WHERE member_id = ?").get(me)).toEqual({ n: 1 });
+    expect(db.raw.prepare("SELECT length(icon_data) AS n FROM social_links").get()).toEqual({ n: 2 });
   });
 });

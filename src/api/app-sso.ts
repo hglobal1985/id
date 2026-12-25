@@ -132,7 +132,7 @@ export function registerAppSsoRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
   });
 
   app.openapi(exchangeRoute, async (c) => {
-    const busy = await limited(c);
+    const busy = await limited(c, c.req.valid("json").sso_token);
     if (busy) return busy as never;
     c.header("cache-control", "no-store");
     const body = c.req.valid("json");
@@ -145,7 +145,7 @@ export function registerAppSsoRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
   });
 
   app.openapi(statusRoute, async (c) => {
-    const busy = await limited(c);
+    const busy = await limited(c, c.req.valid("json").sso_token);
     if (busy) return busy as never;
     c.header("cache-control", "no-store");
     const sso = await liveSso(c.env.DB, c.req.valid("json").sso_token, "token", deps.now());
@@ -153,7 +153,7 @@ export function registerAppSsoRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
   });
 
   app.openapi(logoutRoute, async (c) => {
-    const busy = await limited(c);
+    const busy = await limited(c, c.req.valid("json").sso_token);
     if (busy) return busy as never;
     const sso = await liveSso(c.env.DB, c.req.valid("json").sso_token, "token", deps.now());
     if (sso) await logoutSso(c.env.DB, sso, null, c.get("requestId"), deps.now());
@@ -161,7 +161,7 @@ export function registerAppSsoRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
   });
 
   app.openapi(webCodeRoute, async (c) => {
-    const busy = await limited(c);
+    const busy = await limited(c, c.req.valid("json").sso_token);
     if (busy) return busy as never;
     c.header("cache-control", "no-store");
     const now = deps.now();
@@ -218,7 +218,7 @@ export function registerAppSsoRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
   }
 
   app.openapi(restoreRoute, async (c) => {
-    const busy = await limited(c);
+    const busy = await limited(c, readCookie(c, SSO_COOKIE) ?? undefined);
     if (busy) return busy as never;
     c.header("cache-control", "no-store");
     const body = c.req.valid("json");
@@ -248,7 +248,8 @@ export function registerAppSsoRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
       c.header("cache-control", "no-store");
       if (!sso) return c.redirect(`/login?return_to=${encodeURIComponent(central)}`, 302);
       writeCookie(c, SSO_COOKIE, await adoptBrowser(c.env.DB, sso.id), COOKIE_MAX_AGE);
-      const { token } = await createSession(c.env.DB, sso.member_id, now);
+      // 從 App 帶過來的登入不算「剛剛登入」：後台的危險操作仍然要用 passkey 確認（ADR 0071）。
+      const { token } = await createSession(c.env.DB, sso.member_id, now, { carried: true });
       writeCookie(c, SESSION_COOKIE, token, COOKIE_KEEP_SECONDS);
       return c.redirect(central, 302);
     }
