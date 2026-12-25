@@ -9,7 +9,7 @@
 - 隨機規則：`<國家代碼><0 開頭的 7 位數>`（例如 `TW0112342`），以密碼學亂數拒絕抽樣；同長度連續 8 次撞號就加長到 8、9、10 位。國家用註冊時的 IP 國家，查不到用 `TW`。每位新會員註冊時就會拿到一組。
 - 會員自改 24 小時最多 3 次（超過回 429 `rate_limited` 與 `Retry-After`）；重送相同清單不算次數。系統產生的編號不算次數。全部留稽核。
 - 重複偵測：不論是否勾選 Amway，儲存時比對（國家＋編號），回傳 `duplicate_candidates`（姓名、頭像、獎銜；不遮罩）。對方會員識別碼不外流，改用 1 小時有效、只限本人使用的 `candidate_id`。
-- 夫妻綁定：`POST/GET/DELETE /v1/me/spouse`，`profile.spouse.write`（GET 也接受 `profile.read`）。單方同意即時生效、最多一人（`spouse_members` 主鍵保證）、`spouse_already_bound`。被綁定方收到站內通知（`notifications` 表）。
+- （2026-12-25 起會員自己綁定先關閉，見 ADR 0071。）夫妻綁定：`POST/GET/DELETE /v1/me/spouse`，`profile.spouse.write`（GET 也接受 `profile.read`）。單方同意即時生效、最多一人（`spouse_members` 主鍵保證）、`spouse_already_bound`。被綁定方收到站內通知（`notifications` 表）。
 - 綁定後共用編號清單：比對到的編號排第一，接著發起方、再被綁定方的其他編號，去除重複；之後任一方修改，兩人同步。上手資料不共用。
 - 解除：任一方都可解除；獎銜不變；**發起綁定的一方**換成新的隨機編號（規則中兩種情況結果都是發起方），另一方保留清單。對方收到 `spouse.unbound` 通知。
 

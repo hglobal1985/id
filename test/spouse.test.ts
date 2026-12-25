@@ -38,7 +38,8 @@ async function member(sub: string, name: string, country = "TW", scope = ALL): P
 
 beforeEach(() => {
   db = createTestD1();
-  env = { DB: db, ENVIRONMENT: "test", ISSUER, OIDC_SIGNING_JWK: jwk };
+  // 會員自己綁定夫妻已經關閉（ADR 0071）；這裡打開只為了測「綁定之後」的規則。
+  env = { DB: db, ENVIRONMENT: "test", ISSUER, OIDC_SIGNING_JWK: jwk, SPOUSE_SELF_BINDING: "on" };
   app = createApp();
   db.raw
     .prepare(
@@ -321,6 +322,45 @@ describe("spouse binding", () => {
     expect((await call(a, "POST", "/v1/me/spouse", { candidate_id: "x".repeat(32) })).status).toBe(403);
     expect((await call(a, "DELETE", "/v1/me/spouse")).status).toBe(403);
     expect((await call(a, "GET", "/v1/me/spouse")).status).toBe(200);
+  });
+});
+
+describe("會員自己綁定夫妻：先關閉（ADR 0071）", () => {
+  const code = async (r: Response) => ((await r.json()) as { error: { code: string } }).error.code;
+  const count = (t: string) => db.raw.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get()?.n;
+
+  it("沒有特別打開時，一方送出不會成立：不動編號、不動獎銜、不通知", async () => {
+    env = { DB: db, ENVIRONMENT: "production", ISSUER, OIDC_SIGNING_JWK: jwk };
+    const a = await member("g-a", "甲");
+    const b = await member("g-b", "乙");
+    amwayOn(a);
+    const theirs = give(b, "2222222");
+    db.raw.prepare("INSERT INTO amway_field_values (member_id, field_key, value, status, value_approved, updated_at) VALUES (?, 'rank', '\"Diamond\"', 'approved', 1, 'x')").run(b.id);
+    const dup = (await (await setNumbers(a, [theirs])).json()) as { duplicate_candidates: { candidate_id: string }[] };
+    expect(dup.duplicate_candidates).toHaveLength(1);
+    const r = await call(a, "POST", "/v1/me/spouse", { candidate_id: dup.duplicate_candidates[0]?.candidate_id });
+    expect(r.status).toBe(403);
+    expect(await code(r)).toBe("spouse_binding_closed");
+    expect([count("spouse_bindings"), count("spouse_members"), count("couples"), count("notifications")]).toEqual([0, 0, 0, 0]);
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM amway_field_values WHERE member_id = ? AND field_key = 'rank'").get(a.id)).toEqual({ n: 0 });
+    expect(numbersOf(b.id)).toEqual([theirs]);
+  });
+
+  it("已經綁定的照常可以看、可以解除；不能一個人把「各自維持」改成「共用獎銜」", async () => {
+    const { a, b } = await bindAtoB();
+    env = { ...env, SPOUSE_SELF_BINDING: undefined };
+    expect((await call(a, "PATCH", "/v1/me/spouse", { rank_mode: "separate" })).status).toBe(200);
+    const back = await call(a, "PATCH", "/v1/me/spouse", { rank_mode: "shared" });
+    expect(back.status).toBe(403);
+    expect(await code(back)).toBe("spouse_binding_closed");
+    expect(((await (await call(b, "GET", "/v1/me/spouse")).json()) as { spouse: { rank_mode: string } }).spouse.rank_mode).toBe("separate");
+    expect((await call(b, "DELETE", "/v1/me/spouse")).status).toBe(200);
+  });
+
+  it("會員中心的網頁沒有「綁定為夫妻」按鈕，改成請聯絡管理員", async () => {
+    const js = await (await app.request("/assets/me.js", {}, env)).text();
+    expect(js).not.toContain("綁定為夫妻");
+    expect(js).toContain("請聯絡管理員登記");
   });
 });
 

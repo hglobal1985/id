@@ -26,7 +26,9 @@
       "unsafe": {
         "bindings": [
           { "name": "RL_READ", "type": "ratelimit", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } },
-          { "name": "RL_WRITE", "type": "ratelimit", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }
+          { "name": "RL_WRITE", "type": "ratelimit", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
+          // 登入類端點照連線位址算（整個會場的 Wi-Fi 是同一個位址，所以要寬；ADR 0071）。
+          { "name": "RL_AUTH", "type": "ratelimit", "namespace_id": "1003", "simple": { "limit": 1200, "period": 60 } }
         ]
       },
       // Smart Placement: run the Worker next to the database, so a request crosses the ocean once instead of once per query.
@@ -54,7 +56,9 @@
       "unsafe": {
         "bindings": [
           { "name": "RL_READ", "type": "ratelimit", "namespace_id": "2001", "simple": { "limit": 120, "period": 60 } },
-          { "name": "RL_WRITE", "type": "ratelimit", "namespace_id": "2002", "simple": { "limit": 30, "period": 60 } }
+          { "name": "RL_WRITE", "type": "ratelimit", "namespace_id": "2002", "simple": { "limit": 30, "period": 60 } },
+          // 登入類端點照連線位址算（整個會場的 Wi-Fi 是同一個位址，所以要寬；ADR 0071）。
+          { "name": "RL_AUTH", "type": "ratelimit", "namespace_id": "2003", "simple": { "limit": 1200, "period": 60 } }
         ]
       },
       // Smart Placement: the database is in Singapore, but a visitor in Taiwan can be served from Los Angeles; without this

@@ -1,6 +1,6 @@
 // /v1/me/spouse — spouse binding (integration instruction pack 4B).
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import type { AppBindings } from "../env";
+import type { AppBindings, Env } from "../env";
 import type { Deps } from "../deps";
 import { errorBody, json, err } from "../errors";
 import { getMember } from "../db/identity";
@@ -15,6 +15,13 @@ import { notifyProfileChanged } from "../webhooks/notify";
 import { auditStatement } from "../db/audit";
 
 const security = [{ bearer: [] }];
+
+/**
+ * 會員自己綁定夫妻，2026-12-25 起先關閉（ADR 0071）：原本一方送出就成立，會直接拿到對方審核過的獎銜、還能改到對方的會員編號。
+ * 在改成「雙方都同意才成立」之前，夫妻一律由超級管理員在「夫妻名單」登記。已經綁定的照常可以看、可以解除。
+ */
+const selfBindingOpen = (env: Env): boolean => env.SPOUSE_SELF_BINDING === "on";
+const CLOSED = "夫妻綁定目前由管理員登記，請聯絡管理員";
 
 const SpouseSchema = z
   .object({
@@ -43,15 +50,16 @@ const postRoute = createRoute({
   method: "post",
   path: "/v1/me/spouse",
   tags: ["spouse"],
-  summary: "Bind as spouses (single-sided consent, effective at once). candidate_id comes from duplicate_candidates.",
+  summary: "Bind as spouses. Closed since 2026-12-25 (403 spouse_binding_closed): couples are registered by a super administrator until both sides can confirm.",
   security,
   description:
+    "Closed since 2026-12-25 (ADR 0071): always answers 403 `spouse_binding_closed`; show error.message and offer no button. How it worked before: " +
     "Ask the member first (杜杜龍 2026-12-11, ADR 0057): 「夫妻共用一個獎銜」(rank_mode shared: from now on both always have the same rank; the higher one is taken now) or 「各自維持自己的獎銜」(separate: nothing changes; the couple shows each name with （獎銜）). Default shared (older Apps).",
   request: { body: { required: true, content: json(z.object({ candidate_id: z.string().max(64), rank_mode: z.enum(["shared", "separate"]).optional() })) } },
   responses: {
     200: { description: "Bound", content: json(SpouseSchema) },
     401: err("unauthenticated"),
-    403: err("forbidden"),
+    403: err("forbidden or spouse_binding_closed"),
     404: err("not_found (candidate unknown, expired, or no longer sharing a number)"),
     409: err("spouse_already_bound"),
   },
@@ -60,10 +68,10 @@ const patchRoute = createRoute({
   method: "patch",
   path: "/v1/me/spouse",
   tags: ["spouse"],
-  summary: "Change 共用獎銜 / 各自維持 later (ADR 0057). separate → shared: both take the higher of the two ranks now (both Apps get member.profile_changed).",
+  summary: "Change 共用獎銜 / 各自維持 later (ADR 0057). separate → shared: both take the higher of the two ranks now (both Apps get member.profile_changed); closed since 2026-12-25 (403 spouse_binding_closed).",
   security,
   request: { body: { required: true, content: json(z.object({ rank_mode: z.enum(["shared", "separate"]) })) } },
-  responses: { 200: { description: "Saved", content: json(SpouseSchema) }, 401: err("unauthenticated"), 403: err("forbidden"), 404: err("not_found (not bound)") },
+  responses: { 200: { description: "Saved", content: json(SpouseSchema) }, 401: err("unauthenticated"), 403: err("forbidden or spouse_binding_closed"), 404: err("not_found (not bound)") },
 });
 const deleteRoute = createRoute({
   method: "delete",
@@ -103,6 +111,7 @@ export function registerSpouseRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
   app.openapi(postRoute, async (c) => {
     const denied = missingScope(c, ["profile.spouse.write"]);
     if (denied) return denied as never;
+    if (!selfBindingOpen(c.env)) return c.json(errorBody("spouse_binding_closed", CLOSED, c.get("requestId")), 403);
     const { memberId, clientId } = c.get("auth");
     const db = c.env.DB;
     const now = deps.now();
@@ -144,6 +153,8 @@ export function registerSpouseRoutes(app: OpenAPIHono<AppBindings>, deps: Deps) 
     if (!b) return c.json(errorBody("not_found", "Not bound", c.get("requestId")), 404);
     const mode = c.req.valid("json").rank_mode;
     const old = b.rank_mode === "separate" ? "separate" : "shared";
+    // 各自維持 → 共用：一方按了就會拿到對方的獎銜，和綁定是同一個問題，一起先關閉。
+    if (mode === "shared" && old !== "shared" && !selfBindingOpen(c.env)) return c.json(errorBody("spouse_binding_closed", CLOSED, c.get("requestId")), 403);
     if (mode !== old) {
       await db.batch([
         db.prepare("UPDATE spouse_bindings SET rank_mode = ? WHERE id = ?").bind(mode, b.id),

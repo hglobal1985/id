@@ -251,12 +251,16 @@ export interface SessionRow {
   stepup_epoch?: number | null;
 }
 
-export async function createSession(db: D1Database, memberId: string, now: Date): Promise<{ token: string; session: SessionRow }> {
+/**
+ * 建立會員中心網站的登入。`carried`＝不是本人剛剛在這裡登入，是從 App 帶過來的（共用登入）：auth_time 記 0，
+ * 所以金鑰這類危險操作一定要用 passkey 確認，不會因為「剛從 App 打開」就放行（ADR 0071）。一般使用完全一樣，也不會過期。
+ */
+export async function createSession(db: D1Database, memberId: string, now: Date, opts: { carried?: boolean } = {}): Promise<{ token: string; session: SessionRow }> {
   const token = randomToken();
   const session: SessionRow = {
     id: uuidv7(now.getTime()),
     member_id: memberId,
-    auth_time_epoch: epochSeconds(now),
+    auth_time_epoch: opts.carried ? 0 : epochSeconds(now),
     expires_epoch: epochSeconds(now) + LIFETIME.session,
     revoked_epoch: null,
   };

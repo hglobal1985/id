@@ -1,6 +1,6 @@
 // 夫妻名單回傳給 App 的樣子（杜杜龍 2026-12-11，ADR 0057）：
-//   · rank_mode shared（共用獎銜）：label＝display（「曾采婕&陳泰榮」）。
-//   · rank_mode separate（各自維持）：label＝每個人的顯示名稱後面加括弧獎銜，「曾采婕（執行專才鑽石）&陳泰榮（翡翠）」；沒有獎銜的人只顯示名字。
+//   · rank_mode shared（共用獎銜）：label＝display（「王小明&李小美」）。
+//   · rank_mode separate（各自維持）：label＝每個人的顯示名稱後面加括弧獎銜，「王小明（執行專才鑽石）&李小美（翡翠）」；沒有獎銜的人只顯示名字。
 // 已註冊的人用他自己審核通過的獎銜；還沒註冊、連到非會員人名簿的人用人名簿的獎銜（ADR 0058）；其他用名單上記的（a_rank／b_rank）。label 只在讀取時算，不存（上手欄位存的仍是 display）。
 import { shortRank } from "../amway/rank-short";
 import { listOptions } from "./amway";

@@ -670,7 +670,7 @@
               "properties": {
                 "candidate_id": {
                   "type": "string",
-                  "description": "Opaque, valid 1 hour; pass to POST /v1/me/spouse"
+                  "description": "Opaque, valid 1 hour (was for POST /v1/me/spouse, closed since 2026-12-25)"
                 },
                 "display_name": {
                   "type": [
@@ -702,7 +702,7 @@
                 "matched"
               ]
             },
-            "description": "member_number only: other members with the same number (ask whether to bind as spouses)"
+            "description": "member_number only: other members with the same number. Tell the member; couples are registered by an administrator (no self-service binding since 2026-12-25)"
           }
         },
         "required": [
@@ -1169,7 +1169,7 @@
           },
           "label": {
             "type": "string",
-            "description": "What to show for the couple (ADR 0057): shared = display; separate = each shown name with the rank in brackets, 「曾采婕（執行專才鑽石）&陳泰榮（翡翠）」. Never stored in upline fields (those keep display)."
+            "description": "What to show for the couple (ADR 0057): shared = display; separate = each shown name with the rank in brackets, 「王小明（執行專才鑽石）&李小美（翡翠）」. Never stored in upline fields (those keep display)."
           },
           "first": {
             "type": "string",
@@ -3274,13 +3274,13 @@
         "tags": [
           "spouse"
         ],
-        "summary": "Bind as spouses (single-sided consent, effective at once). candidate_id comes from duplicate_candidates.",
+        "summary": "Bind as spouses. Closed since 2026-12-25 (403 spouse_binding_closed): couples are registered by a super administrator until both sides can confirm.",
         "security": [
           {
             "bearer": []
           }
         ],
-        "description": "Ask the member first (杜杜龍 2026-12-11, ADR 0057): 「夫妻共用一個獎銜」(rank_mode shared: from now on both always have the same rank; the higher one is taken now) or 「各自維持自己的獎銜」(separate: nothing changes; the couple shows each name with （獎銜）). Default shared (older Apps).",
+        "description": "Closed since 2026-12-25 (ADR 0071): always answers 403 `spouse_binding_closed`; show error.message and offer no button. How it worked before: Ask the member first (杜杜龍 2026-12-11, ADR 0057): 「夫妻共用一個獎銜」(rank_mode shared: from now on both always have the same rank; the higher one is taken now) or 「各自維持自己的獎銜」(separate: nothing changes; the couple shows each name with （獎銜）). Default shared (older Apps).",
         "requestBody": {
           "required": true,
           "content": {
@@ -3329,7 +3329,7 @@
             }
           },
           "403": {
-            "description": "forbidden",
+            "description": "forbidden or spouse_binding_closed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3364,7 +3364,7 @@
         "tags": [
           "spouse"
         ],
-        "summary": "Change 共用獎銜 / 各自維持 later (ADR 0057). separate → shared: both take the higher of the two ranks now (both Apps get member.profile_changed).",
+        "summary": "Change 共用獎銜 / 各自維持 later (ADR 0057). separate → shared: both take the higher of the two ranks now (both Apps get member.profile_changed); closed since 2026-12-25 (403 spouse_binding_closed).",
         "security": [
           {
             "bearer": []
@@ -3414,7 +3414,7 @@
             }
           },
           "403": {
-            "description": "forbidden",
+            "description": "forbidden or spouse_binding_closed",
             "content": {
               "application/json": {
                 "schema": {

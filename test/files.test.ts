@@ -89,4 +89,10 @@ describe("avatars in R2", () => {
     expect(await sweepAvatars(db as unknown as D1Database, r2 as unknown as R2Bucket, new Date())).toBe(1);
     expect([...r2.store.keys()].sort()).toEqual([`avatars/${memberId}`, "avatars/orphan-new"].sort());
   });
+
+  it("資料庫剛重建、還沒還原（一個頭像都沒有）時，每天的清理不可以把 R2 的頭像刪光", async () => {
+    r2.store.set("avatars/someone", { bytes: PNG, uploaded: new Date(Date.now() - 48 * 3600 * 1000) });
+    expect(await sweepAvatars(db as unknown as D1Database, r2 as unknown as R2Bucket, new Date())).toBe(0);
+    expect(r2.store.has("avatars/someone")).toBe(true);
+  });
 });

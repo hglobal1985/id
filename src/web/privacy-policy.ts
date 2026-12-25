@@ -1,10 +1,10 @@
-// General privacy policy (/privacy), approved by the owner 2026-11-10; real-name wording added 2026-11-12 (owner approved, ADR 0020); ecosystem-App use of hidden data added 2026-11-13 (owner approved, ADR 0022). Separate from the Amway notice
+// General privacy policy (/privacy), approved by the owner 2026-11-10; real-name wording added 2026-11-12 (owner approved, ADR 0020); ecosystem-App use of hidden data added 2026-11-13 (owner approved, ADR 0022); weekly backups added to section 7 on 2026-12-25 (ADR 0071; under the authorization the owner gave that day). Separate from the Amway notice
 // (/privacy/amway, src/web/privacy.ts). Do not edit the wording without the owner.
 // Text is escaped when rendered; the token {{amway}} becomes a link to /privacy/amway.
 import type { PrivacySection } from "./privacy";
 
 export const POLICY_TITLE = "隱私權政策";
-export const POLICY_UPDATED = "2026 年 11 月 13 日";
+export const POLICY_UPDATED = "2026 年 12 月 25 日";
 
 export const POLICY_SECTIONS: PrivacySection[] = [
   {
@@ -59,6 +59,7 @@ export const POLICY_SECTIONS: PrivacySection[] = [
       "帳號資料保存到您申請刪除帳號為止。",
       "取消勾選「我是Amway會員」滿 1 年，系統會自動刪除您的 Amway 資料。",
       "刪除帳號後，您的基本資料、編號、通知與角色都會移除，帳號會做匿名化處理。為了安全與稽核，操作紀錄會保留，但裡面不含您的姓名、信箱與 Amway 欄位內容。",
+      "為了在系統故障時能夠復原，本網站每週備份一次資料（包含 Amway 會員資料）。您更正或刪除資料後，舊的內容最多還會在備份中保留約 3 個月，期滿自動刪除，只在復原時使用。",
     ],
   },
   {

@@ -3,6 +3,7 @@
 // published; the document's internal notes (differences, decisions, questions for the expert, reminders) are not.
 // This page is separate from the general privacy policy. Do not edit the wording without the owner.
 // 2026-12-07 杜杜龍 added the sentence about 協助窗口 to section 4 (對象).
+// 2026-12-25 first item of section 5: members' own couple binding is paused (ADR 0071; under the authorization 杜杜龍 gave that day).
 
 export const PRIVACY_VERSION = "2";
 export const PRIVACY_TITLE = "Amway 會員資料之蒐集與跨系統利用告知";
@@ -51,6 +52,7 @@ export const PRIVACY_SECTIONS: PrivacySection[] = [
   {
     heading: "5. 重複編號比對與夫妻綁定",
     items: [
+      "目前狀態（2026 年 12 月 25 日起）：暫停會員自行綁定夫妻，改由管理員登記；以下關於「詢問是否綁定」與「單方同意即立即生效」的說明，暫停期間不適用。已經綁定的，仍然可以隨時解除。",
       "適用對象：所有會員，不限是否勾選「我是Amway會員」。每位會員都有「會員編號」，用於查找公開基本資料與售後服務。",
       "比對時機：會員儲存會員編號或 Amway 會員編號時。",
       "顯示內容：發現編號與其他會員重複時，向正在輸入的會員顯示對方的姓名、頭像與獎銜（對方若有已審核獎銜），並詢問是否綁定為夫妻。",
