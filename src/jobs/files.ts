@@ -47,6 +47,8 @@ export async function moveAvatarsToR2(db: D1Database, bucket: R2Bucket | undefin
 /** Deletes R2 avatar files whose member no longer has an uploaded avatar. Returns how many were removed. */
 export async function sweepAvatars(db: D1Database, bucket: R2Bucket | undefined, now: Date): Promise<number> {
   if (!bucket) return 0;
+  // 整張表是空的＝資料庫剛重建、還沒還原：一個檔都不刪，不然備份裡只剩資料、圖救不回來（ADR 0071）。
+  if (!(await db.prepare("SELECT 1 AS x FROM member_avatars LIMIT 1").first())) return 0;
   let removed = 0;
   let cursor: string | undefined;
   do {

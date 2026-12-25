@@ -66,15 +66,15 @@ export async function resolveApp(c: C, deps: Deps, appId: unknown): Promise<AppE
 
 /**
  * 登入類端點的次數上限（這時還不知道是哪位會員）。同一個會場 Wi-Fi、同一家電信的人對外是同一個位址，所以位址的上限很寬
- * （RL_AUTH：每分鐘 1200 次，只擋有人整批亂打）；帶著登入憑證來的，另外照「那一個登入」算（每分鐘 30 次），
- * 一台壞掉一直重試的裝置只會擋到自己，不會害同一個 Wi-Fi 的其他人不能登入（ADR 0071）。
+ * （RL_AUTH：每分鐘 1200 次，只擋有人整批亂打）；帶著登入憑證來的，先照「那一個登入」算（每分鐘 30 次），
+ * 超過的直接擋、不扣大家共用的額度：一台壞掉一直重試的裝置只會擋到自己，不會害同一個 Wi-Fi 的其他人不能登入（ADR 0071）。
  */
 export async function limited(c: C, credential?: string): Promise<Response | null> {
   const ip = c.req.header("cf-connecting-ip") ?? "unknown";
   // 憑證是「編號.密碼」：只拿前面的編號來計數，密碼不離開這裡。
   const own = credential?.split(".", 1)[0]?.slice(0, 64);
-  if ((await allowed(c.env.RL_AUTH, `auth:${ip}`)) && (!own || (await allowed(c.env.RL_WRITE, `auth-own:${own}`)))) return null;
-  return tooMany(c);
+  if (own && !(await allowed(c.env.RL_WRITE, `auth-own:${own}`))) return tooMany(c);
+  return (await allowed(c.env.RL_AUTH, `auth:${ip}`)) ? null : tooMany(c);
 }
 
 const tooMany = (c: C): Response => {

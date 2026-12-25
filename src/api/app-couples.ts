@@ -58,7 +58,7 @@ const CoupleSchema = z
     rank_mode: z.enum(["shared", "separate"]),
     rank_label: z.string().nullable().openapi({ description: "shared: the couple's rank label; separate: null (see a.rank_label / b.rank_label)" }),
     rank_label_short: z.string().nullable().openapi({ description: "rank_label shortened for display (GAR / EDC / F.)" }),
-    label: z.string().openapi({ description: "What to show for the couple (ADR 0057): shared = display; separate = each shown name with the rank in brackets, 「曾采婕（執行專才鑽石）&陳泰榮（翡翠）」. Never stored in upline fields (those keep display)." }),
+    label: z.string().openapi({ description: "What to show for the couple (ADR 0057): shared = display; separate = each shown name with the rank in brackets, 「王小明（執行專才鑽石）&李小美（翡翠）」. Never stored in upline fields (those keep display)." }),
     first: z.enum(["a", "b"]),
     short_name: z.string().nullable(),
     display: z.string(),

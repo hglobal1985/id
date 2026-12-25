@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { BACKUP_SKIPPED_COLUMNS, BACKUP_TABLES, NOT_BACKED_UP, backupsToDelete, isBackupDue, restoreReadme } from "../src/platform/backup";
+import { BACKUP_SKIPPED_COLUMNS, BACKUP_TABLES, NOT_BACKED_UP, PRESEEDED_TABLES, backupsToDelete, isBackupDue, restoreReadme } from "../src/platform/backup";
 import { runWeeklyBackup } from "../src/jobs/backup";
 import { saveEcoSettings } from "../src/db/eco-features";
 import { ECO_CATALOG } from "../src/platform/eco-features";
@@ -62,12 +62,21 @@ describe("每週備份：規則", () => {
     expect(backupsToDelete(f, 12)).toEqual([]);
   });
 
-  it("還原說明要求先在測試環境驗證、需杜杜龍核准", () => {
+  it("還原說明：需杜杜龍核准、先寫進全新的空資料庫驗證、遇到錯誤要停下來", () => {
     const t = restoreReadme("2026-11-29");
-    expect(t).toContain("杜杜龍");
-    expect(t).toContain("staging");
+    expect(t).toContain("需杜杜龍核准");
+    expect(t).toContain("全新的空資料庫");
+    expect(t).toContain("驗證完就把這個資料庫刪掉");
     expect(t).toContain("ON CONFLICT");
     expect(t).toContain("不可以用 INSERT OR REPLACE");
+    expect(t).toContain("UNIQUE 或 FOREIGN KEY 錯誤就停下來");
+    for (const x of PRESEEDED_TABLES) expect(t).toContain(x);
+  });
+
+  it("更新檔會預先放資料的表都列在還原說明裡（不然刪掉的中心、獎銜會跑回來）", () => {
+    const db = createTestD1();
+    const seeded = Object.keys(BACKUP_TABLES).filter((t) => (db.raw.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n > 0);
+    expect([...PRESEEDED_TABLES].sort()).toEqual(seeded.sort());
   });
 });
 
@@ -152,9 +161,10 @@ describe("每週備份：真的還原得回來", () => {
     db.raw.exec("PRAGMA foreign_keys = ON;");
   }
 
-  /** 完全照 README.txt 的步驟還原。 */
-  function restore(db: D, store: Map<string, string>) {
+  /** 完全照 README.txt 的步驟還原；fresh＝寫進全新的資料庫（第 3 步：先清空預先放了資料的表）。 */
+  function restore(db: D, store: Map<string, string>, fresh = false) {
     db.raw.exec("PRAGMA foreign_keys = ON; PRAGMA ignore_check_constraints = ON;");
+    if (fresh) for (const t of PRESEEDED_TABLES) db.raw.prepare(`DELETE FROM ${t}`).run();
     const dir = "backups/2026-11-29/";
     const manifest = JSON.parse(store.get(`${dir}manifest.json`) as string) as { tables: Record<string, { rows: number; files: string[] }> };
     for (const [t, m] of Object.entries(manifest.tables)) {
@@ -177,18 +187,21 @@ describe("每週備份：真的還原得回來", () => {
   }
   const rowsOf = (db: D, t: string, cols: readonly string[]) => db.raw.prepare(`SELECT ${cols.map((c) => `"${c}"`).join(", ")} FROM ${t}`).all().map((r) => JSON.stringify({ ...(r as Row) })).sort();
 
-  it("還原到全新的資料庫：每一張表、每一個欄位都一樣", async () => {
+  it("還原到全新的資料庫：每一張表、每一個欄位都一樣，不多也不少", async () => {
     const src = createTestD1();
     seedEverything(src);
+    // 正式站刪掉過的中心：還原後不可以跑回來。
+    const gone = src.raw.prepare("SELECT pool, norm FROM vocab_terms WHERE pool = 'education_center' ORDER BY norm LIMIT 1").get() as { pool: string; norm: string };
+    src.raw.prepare("DELETE FROM vocab_terms WHERE pool = ? AND norm = ?").run(gone.pool, gone.norm);
     const b = bucket();
     expect(await runWeeklyBackup(src, b, sun)).toBeGreaterThan(Object.keys(BACKUP_TABLES).length);
     const dst = createTestD1();
-    restore(dst, b.store);
+    restore(dst, b.store, true);
     for (const [t, cols] of Object.entries(BACKUP_TABLES)) {
       const before = rowsOf(src, t, cols);
       expect(before.length, t).toBeGreaterThan(0);
       if (t === "eco_feature_apps") continue; // 備份完成後，來源那邊又記了一筆「最近結果」
-      expect(rowsOf(dst, t, cols), t).toEqual(expect.arrayContaining(before));
+      expect(rowsOf(dst, t, cols), t).toEqual(before);
     }
   });
 

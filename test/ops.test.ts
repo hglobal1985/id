@@ -98,6 +98,15 @@ describe("登入類端點的次數上限：照人算，不是照 Wi-Fi 算", () 
     expect((await post("/v1/auth/refresh", { refresh_token: fine })).status).toBe(200);
   });
 
+  it("壞掉的手機重試得再兇，也不會用掉大家共用的額度", async () => {
+    const { post, phone, RL_AUTH } = await venue(50);
+    const broken = await phone(1), fine = await phone(2);
+    for (let i = 0; i < 200; i++) await post("/v1/auth/refresh", { refresh_token: broken });
+    expect(RL_AUTH.used.get("auth:203.0.113.7")).toBe(30);
+    expect((await post("/v1/auth/refresh", { refresh_token: fine })).status).toBe(200);
+    expect((await post("/v1/auth/nonce", { app_id: "learn" })).status).toBe(200);
+  });
+
   it("計數用的鑰匙不含登入憑證的密碼", async () => {
     const { post, phone, RL_WRITE, RL_AUTH } = await venue();
     const token = await phone(1);

@@ -1169,7 +1169,7 @@
           },
           "label": {
             "type": "string",
-            "description": "What to show for the couple (ADR 0057): shared = display; separate = each shown name with the rank in brackets, 「曾采婕（執行專才鑽石）&陳泰榮（翡翠）」. Never stored in upline fields (those keep display)."
+            "description": "What to show for the couple (ADR 0057): shared = display; separate = each shown name with the rank in brackets, 「王小明（執行專才鑽石）&李小美（翡翠）」. Never stored in upline fields (those keep display)."
           },
           "first": {
             "type": "string",
