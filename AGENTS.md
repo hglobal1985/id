@@ -1,5 +1,7 @@
 # AGENTS.md — 寰宇 HGlobal1985 中央會員系統（hglobal1985/id）
 
+> **這個程式庫 2026-12-27 起只能看**：新的會員中心在 https://github.com/hglobal1985/HGlobal1985-apps 的 `apps/id`，守則看那邊的 `CLAUDE.md`。不要從這裡部署。
+
 本檔是此程式庫的開發規則，所有開發者（含 AI）開工前必讀。規則比照繁星 starry.phd 中央會員系統，並加上寰宇專屬規定。
 
 ## 1. 專案
